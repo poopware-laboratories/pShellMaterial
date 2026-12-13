@@ -1,7 +1,7 @@
 # Maintainer: Poopware Laboratories <poopware-laboratories@users.noreply.github.com>
 # For Alpine and postmarketOS. Build: abuild checksum && abuild -r
 pkgname=pshellmaterial
-pkgver=0.1.0
+pkgver=26.12.0
 pkgrel=0
 pkgdesc="Android-style Material 3 shell for Linux phones and tablets"
 url="https://github.com/poopware-laboratories/pShellMaterial"

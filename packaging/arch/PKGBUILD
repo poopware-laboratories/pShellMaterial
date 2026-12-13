@@ -1,7 +1,7 @@
 # Maintainer: Poopware Laboratories <poopware-laboratories@users.noreply.github.com>
 # Build and install: makepkg -si
 pkgname=pshellmaterial
-pkgver=0.1.0
+pkgver=26.12.0
 pkgrel=1
 pkgdesc='Android-style Material 3 shell for Linux phones and tablets'
 arch=('any')

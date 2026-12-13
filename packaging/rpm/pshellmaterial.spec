@@ -1,5 +1,5 @@
 Name:           pshellmaterial
-Version:        0.1.0
+Version:        26.12.0
 Release:        1
 Summary:        Android-style Material 3 shell for Linux phones and tablets
 License:        AGPL-3.0-or-later AND Apache-2.0

@@ -1,8 +1,9 @@
 #!/bin/sh
-# Sets the version everywhere: packaging/bump.sh 0.2.0. Then commit, tag v0.2.0 and push the tag to release.
+# Sets the version everywhere: packaging/bump.sh 26.12.1 (year, month, patch; the patch restarts at 0
+# each month). Then commit, tag v26.12.1 and push the tag to release.
 set -eu
 cd "$(dirname "$0")/.."
-case $1 in [0-9]*.[0-9]*.[0-9]*) ;; *) echo "Give a version such as 0.2.0"; exit 1 ;; esac
+case $1 in [0-9]*.[0-9]*.[0-9]*) ;; *) echo "Give a version such as 26.12.1"; exit 1 ;; esac
 edit() { sed "$1" "$2" >"$2.new" && cat "$2.new" >"$2" && rm "$2.new"; }
 edit "s/^VERSION = .*/VERSION = \"$1\"/" pshellmaterial/brand.py
 edit "s/^pkgver=.*/pkgver=$1/" packaging/arch/PKGBUILD

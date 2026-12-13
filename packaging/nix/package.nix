@@ -4,7 +4,7 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "pshellmaterial";
-  version = "0.1.0";
+  version = "26.12.0";
   src = lib.cleanSource ../..;
   nativeBuildInputs = [ qt6.wrapQtAppsHook makeWrapper ];
   buildInputs = [ python qt6.qtbase qt6.qtdeclarative qt6.qtwayland qt6.qtvirtualkeyboard qt6.qtsvg ];
