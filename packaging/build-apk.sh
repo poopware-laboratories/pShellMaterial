@@ -5,7 +5,7 @@ set -eu
 apk add -q alpine-sdk
 adduser -D builder; addgroup builder abuild
 su builder -c 'abuild-keygen -an -q'
-install -m644 /home/builder/.abuild/*.pub /etc/apk/keys/
+find /home/builder /root -name '*.rsa.pub' -exec install -m644 {} /etc/apk/keys/ \;       # its folder differs between abuild versions
 mkdir -p /home/builder/pkg/pshellmaterial /var/cache/distfiles; chmod 777 /var/cache/distfiles
 packaging/source.sh /var/cache/distfiles; chmod 644 /var/cache/distfiles/*
 cp packaging/alpine/APKBUILD /home/builder/pkg/pshellmaterial/; chown -R builder /home/builder

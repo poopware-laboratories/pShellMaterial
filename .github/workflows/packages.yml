@@ -90,6 +90,8 @@ jobs:
       - run: git clone --depth 1 "https://github.com/$GITHUB_REPOSITORY" /src && cd /src && git fetch --depth 1 origin "$GITHUB_SHA" && git checkout -q "$GITHUB_SHA"
       - run: |
           cd /src && nix --extra-experimental-features 'nix-command flakes' build -L
+          DBUS_CONFIG=$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths nixpkgs#dbus.out)/share/dbus-1/session.conf
+          export DBUS_CONFIG
           nix --extra-experimental-features 'nix-command flakes' shell .#default nixpkgs#dbus nixpkgs#gnugrep -c sh $SMOKE
 
   release:
