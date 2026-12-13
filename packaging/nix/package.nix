@@ -18,6 +18,11 @@ stdenvNoCC.mkDerivation {
   preFixup = ''
     qtWrapperArgs+=(--prefix PATH : ${lib.makeBinPath [ python dbus ]})
   '';
+  dontWrapQtApps = true;      # the hook only finds compiled programs; these are scripts
+  postFixup = ''
+    wrapQtApp $out/bin/pshellmaterial
+    wrapQtApp $out/bin/pshellmaterial-session
+  '';
   passthru.providedSessions = [ "pshellmaterial" ];
   meta = {
     description = "Android-style Material 3 shell for Linux phones and tablets";

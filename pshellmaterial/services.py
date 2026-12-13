@@ -326,13 +326,18 @@ class Power(QObject):
                     self.volumeKey(0 if key == Qt.Key.Key_VolumeMute else 1 if key == Qt.Key.Key_VolumeUp else -1)
                 return True
             self._seen = time.monotonic()
-            return not self._on
+            if self._on:
+                return False
+            if down:              # computers have no power button within reach: any key wakes them
+                self.setScreen(True)
+            return True
         if t in (QEvent.Type.TouchBegin, QEvent.Type.TouchUpdate, QEvent.Type.TouchEnd, QEvent.Type.MouseButtonPress,
                  QEvent.Type.MouseButtonRelease, QEvent.Type.MouseMove):
             if self._on:
                 self._seen = time.monotonic()
                 return False
-            if t in (QEvent.Type.TouchBegin, QEvent.Type.MouseButtonPress) and self._backend.cfg["tapToWake"]:
+            mouse = t == QEvent.Type.MouseButtonPress and e.source() == Qt.MouseEventSource.MouseEventNotSynthesized
+            if mouse or t == QEvent.Type.TouchBegin and self._backend.cfg["tapToWake"]:
                 self.setScreen(True)
             return True           # a touch on a dark screen must not press anything
         return False
