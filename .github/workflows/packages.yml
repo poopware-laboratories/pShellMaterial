@@ -1,0 +1,110 @@
+name: Packages
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SMOKE: packaging/smoke.sh
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    container: debian:sid
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3 python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtqml \
+            python3-pyside6.qtquick python3-pyside6.qtsvg python3-pyside6.qtwidgets python3-pyside6.qtnetwork python3-dbus python3-gi \
+            shellcheck openssl
+      - run: QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests
+      - run: shellcheck packaging/*.sh session/pshellmaterial session/pshellmaterial-session vm/start vm/ssh vm/build.sh vm/sync run
+
+  deb:
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        debian: ['trixie', 'sid']
+    runs-on: ${{ matrix.runner }}
+    container: debian:${{ matrix.debian }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: packaging/build-deb.sh
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ./dist/*.deb
+          $SMOKE
+      - uses: actions/upload-artifact@v7
+        if: matrix.runner == 'ubuntu-latest' && matrix.debian == 'trixie'
+        with: { name: deb, path: dist/*.deb }
+
+  rpm:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          dnf install -y rpm-build
+          packaging/build-rpm.sh
+          dnf install -y --setopt=install_weak_deps=False dist/*.rpm
+          $SMOKE
+      - uses: actions/upload-artifact@v7
+        with: { name: rpm, path: dist/*.rpm }
+
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel git
+      - uses: actions/checkout@v7
+      - run: |
+          useradd -m builder
+          packaging/source.sh /home/builder
+          cp packaging/arch/PKGBUILD /home/builder/ && chown -R builder /home/builder
+          su builder -c 'cd && makepkg -d'
+          mkdir -p dist && cp /home/builder/*.pkg.tar.* dist/
+          pacman -U --noconfirm dist/*.pkg.tar.*
+          $SMOKE
+      - uses: actions/upload-artifact@v7
+        with: { name: arch, path: dist/*.pkg.tar.* }
+
+  alpine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker run --rm -v "$PWD:/w" -w /w alpine:edge sh packaging/build-apk.sh
+      - uses: actions/upload-artifact@v7
+        with: { name: alpine, path: dist/*.apk }
+
+  nix:
+    runs-on: ubuntu-latest
+    container: nixos/nix:latest
+    steps:
+      - run: git clone --depth 1 "https://github.com/$GITHUB_REPOSITORY" /src && cd /src && git fetch --depth 1 origin "$GITHUB_SHA" && git checkout -q "$GITHUB_SHA"
+      - run: |
+          cd /src && nix --extra-experimental-features 'nix-command flakes' build -L
+          nix --extra-experimental-features 'nix-command flakes' shell .#default nixpkgs#dbus nixpkgs#gnugrep -c sh $SMOKE
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [tests, deb, rpm, arch, alpine, nix]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { path: dist, merge-multiple: true }
+      - run: |
+          test "v$(sed -n 's/^VERSION = "\(.*\)"/\1/p' pshellmaterial/brand.py)" = "$GITHUB_REF_NAME"
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/* --title "pShellMaterial ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

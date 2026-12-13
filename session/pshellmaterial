@@ -1,0 +1,9 @@
+#!/bin/sh
+# The shell in a window, or with --session as the Wayland session.
+#   pshellmaterial terminal install    the same for the terminal, and for theming
+cd /usr/share/pshellmaterial || exit 1
+export PYTHONPATH=/usr/share/pshellmaterial
+case ${1:-} in
+	terminal | theming) tool=$1; shift; exec python3 -m "pshellmaterial.$tool" "$@" ;;
+esac
+exec python3 -m pshellmaterial "$@"

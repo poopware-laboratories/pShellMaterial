@@ -1,0 +1,3 @@
+#!/bin/sh
+# Preview on this computer, from any folder: ./run, or ./run --size 1280x800 for the desktop layout.
+cd "$(dirname "$0")" && exec python3 -m pshellmaterial "$@"

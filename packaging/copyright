@@ -1,0 +1,13 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: pShellMaterial
+Source: https://github.com/poopware-laboratories/pShellMaterial
+
+Files: *
+Copyright: 2026 Poopware Laboratories
+License: AGPL-3.0-or-later
+ The full text is at https://www.gnu.org/licenses/agpl-3.0.txt
+
+Files: usr/share/pshellmaterial/qml/M3/Icons.js
+Copyright: Google LLC
+License: Apache-2.0
+ On Debian systems the full text is in /usr/share/common-licenses/Apache-2.0.

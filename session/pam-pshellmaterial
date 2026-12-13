@@ -1,0 +1,4 @@
+# /etc/pam.d/pshellmaterial: who may unlock the screen. Only the account password is checked here;
+# the shell's own PIN and fingerprints are separate.
+auth     include  @AUTH@
+account  include  @ACCOUNT@

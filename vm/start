@@ -1,0 +1,35 @@
+#!/bin/bash
+# Starts the Arch Linux ARM test machine in a window.
+#   vm/start                phone, 412x840
+#   vm/start --tablet       1280x760, with the taskbar and floating windows
+#   vm/start --size 900x700
+#   vm/start --headless     no window; reach it with vm/ssh
+#   vm/start -- ARGS        anything else for QEMU
+# vm/ssh opens a shell inside it, vm/sync copies your changes into it. Close the window or run `vm/ssh sudo poweroff` to stop.
+set -e
+here=$(cd "$(dirname "$0")" && pwd) size=412x840 kind=handset display="cocoa,zoom-to-fit=on"
+while [ $# -gt 0 ]; do
+  case $1 in
+    --tablet) size=1280x760 kind=tablet;;
+    --size) size=$2; shift;;
+    --headless) display=none;;
+    --) shift; break;;
+    *) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 1;;
+  esac; shift
+done
+command -v qemu-system-aarch64 >/dev/null || { echo "Install QEMU first: brew install qemu"; exit 1; }
+for f in arch.qcow2 Image initramfs-linux.img; do
+  [ -f "$here/$f" ] || { echo "vm/$f is missing. vm/build.sh makes it."; exit 1; }
+done
+accel=hvf cpu=host; [ "$(uname -s)" = Linux ] && accel=kvm
+exec qemu-system-aarch64 -name "Arch Linux ARM" -machine virt,gic-version=max -accel $accel -cpu $cpu -smp "${VM_CPUS:-6}" -m "${VM_MEMORY:-4G}" \
+  -kernel "$here/Image" -initrd "$here/initramfs-linux.img" \
+  -append "root=LABEL=archroot rw quiet loglevel=3 console=ttyAMA0 console=tty0 vt.global_cursor_default=0 systemd.set_credential_binary=tmpfiles.extra:$(printf 'f+ /etc/machine-info 0644 root root - CHASSIS=%s
+' "$kind" | base64 | tr -d '
+')" \
+  -drive if=none,id=disk,file="$here/arch.qcow2",discard=unmap -device virtio-blk-pci,drive=disk \
+  -device virtio-gpu-pci,xres="${size%x*}",yres="${size#*x}" -display "$display" \
+  -device virtio-tablet-pci -device virtio-keyboard-pci \
+  -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:"${VM_SSH_PORT:-2299}"-:22 \
+  -audiodev "$([ "$(uname -s)" = Darwin ] && echo coreaudio || echo none)",id=sound -device intel-hda -device hda-output,audiodev=sound \
+  -device virtio-rng-pci -serial "file:$here/boot.log" -monitor unix:"${TMPDIR:-/tmp}/pshellmaterial-vm.sock",server,nowait "$@"

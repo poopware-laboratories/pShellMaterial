@@ -1,0 +1,4 @@
+#!/bin/sh
+# A shell, or one command, inside the running test machine.
+here=$(cd "$(dirname "$0")" && pwd)
+exec ssh -q -i "$here/id_ed25519" -p "${VM_SSH_PORT:-2299}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null phone@127.0.0.1 "$@"

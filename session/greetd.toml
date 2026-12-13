@@ -1,0 +1,7 @@
+# /etc/greetd/config.toml: log in to the shell through greetd.
+[terminal]
+vt = 7
+
+[default_session]
+command = "sh -c 'cd /usr/share/pshellmaterial && exec python3 -m pshellmaterial --greeter --state /var/lib/pshellmaterial-greeter'"
+user = "greeter"
