@@ -1,8 +1,9 @@
 """Two gaps in Qt's Wayland compositor that keep apps from being typed in.
 
-`Keyboards` is for apps that open more than one wl_keyboard. Qt's compositor sends key events to one wl_keyboard per app. Firefox has two, its own and
-GTK's, and Qt picks the one Firefox does not type with. While keys or focus change, this
-listens to what Qt sends and passes it on to the app's other keyboards.
+`Keyboards` is for apps that open more than one wl_keyboard. Qt's compositor sends key
+events to one wl_keyboard per app. Firefox has two, its own and GTK's, and Qt picks the one
+Firefox does not type with. While keys or focus change, this listens to what Qt sends and
+passes it on to the app's other keyboards.
 
 `prime_text_input` is for the first app that wants the on-screen keyboard. Qt makes its
 text input object when an app first asks for one, but only windows made after that use it,
@@ -49,10 +50,13 @@ class Keyboards(QObject):
         self.logger, self.busy, self.callback = None, False, _Logger(self._sent)
         self.off = QTimer(self, singleShot=True, interval=0)
         self.off.timeout.connect(self._stop)
+        # The render thread sends messages too while a frame is handed over, and this thread waits for it
+        # meanwhile. Python in the middle of that can deadlock, so never listen then.
+        window.afterAnimating.connect(self._stop)
         window.installEventFilter(self)
 
     def listen(self):
-        """Until control is back in the event loop. Listening all the time would cost Python time on every frame."""
+        """Until control is back in the event loop, or a frame is drawn. Listening all the time would cost Python time on every frame."""
         if self.display and not self.logger:
             self.logger = self.wl.wl_display_add_protocol_logger(self.display, self.callback, None)
         self.off.start()
