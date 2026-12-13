@@ -1,10 +1,19 @@
-"""Keys for apps that open more than one wl_keyboard.
+"""Two gaps in Qt's Wayland compositor that keep apps from being typed in.
 
-Qt's compositor sends key events to one wl_keyboard per app. Firefox has two, its own and
+`Keyboards` is for apps that open more than one wl_keyboard. Qt's compositor sends key events to one wl_keyboard per app. Firefox has two, its own and
 GTK's, and Qt picks the one Firefox does not type with. While keys or focus change, this
 listens to what Qt sends and passes it on to the app's other keyboards.
+
+`prime_text_input` is for the first app that wants the on-screen keyboard. Qt makes its
+text input object when an app first asks for one, but only windows made after that use it,
+so the first app would never get the keyboard. This asks first.
 """
 import ctypes as C
+import os
+import socket
+import struct
+import sys
+import threading
 
 from PySide6.QtCore import QEvent, QObject, QTimer
 
@@ -74,3 +83,48 @@ class Keyboards(QObject):
         for resource in others:
             wl.wl_resource_post_event_array(resource, m.opcode, m.arguments)
         self.busy = False
+
+
+def prime_text_input(name):
+    """Be the first client to ask for text input, then leave."""
+    def words(*values):
+        return struct.pack(f"={len(values)}I", *values)
+
+    def request(target, opcode, body=b""):
+        return words(target, (8 + len(body)) << 16 | opcode) + body
+
+    def run():
+        display, registry, seat = 1, 2, 4
+        managers = ("zwp_text_input_manager_v3", "zwp_text_input_manager_v2")
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(10)
+                s.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], name))
+                files = s.makefile("rb")
+
+                def events_until_done(callback):
+                    while True:
+                        target, size = struct.unpack("=2I", files.read(8))
+                        body = files.read((size >> 16) - 8)
+                        if target == callback:
+                            return
+                        if target == registry and size & 0xffff == 0:          # global: name, interface, version
+                            number, length = struct.unpack_from("=2I", body)
+                            found[body[8:8 + length - 1].decode()] = number
+
+                def bind(interface, new):
+                    text = interface.encode() + b"\0"
+                    return request(registry, 0, words(found[interface], len(text)) + text.ljust((len(text) + 3) // 4 * 4, b"\0") + words(1, new))
+                found = {}
+                s.sendall(request(display, 1, words(registry)) + request(display, 0, words(3)))
+                events_until_done(3)
+                out, new = bind("wl_seat", seat), seat + 1
+                for manager in managers:
+                    if manager in found:
+                        out += bind(manager, new) + request(new, 1, words(new + 1, seat))          # get_text_input
+                        new += 2
+                s.sendall(out + request(display, 0, words(new)))
+                events_until_done(new)
+        except (OSError, KeyError, struct.error) as e:
+            print(f"Warning: the first app may not get the on-screen keyboard: {e!r}", file=sys.stderr)
+    threading.Thread(target=run, daemon=True).start()

@@ -328,7 +328,8 @@ class Backend(QObject):
 
     @Slot(QObject, QObject)
     def watchKeys(self, compositor, window):
-        from .wayland import Keyboards
+        from .wayland import Keyboards, prime_text_input
+        prime_text_input(self._socket)
         try:
             self._keyboards = Keyboards(compositor, window, self)
         except (OSError, AttributeError) as e:
