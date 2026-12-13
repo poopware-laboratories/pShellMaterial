@@ -19,6 +19,9 @@ p.add_argument("--app", help="run one bundled app in its own window")
 p.add_argument("--state", type=Path, help="folder for settings and app data")
 p.add_argument("--scale", type=int, default=int(os.environ.get("QT_SCALE_FACTOR", "1").split(".")[0] or 1))
 
+p.add_argument("--skip-setup", action="store_true", default=os.environ.get("PSHELLMATERIAL_SKIP_SETUP", "") not in ("", "0"),
+               help="start without the first-start setup; PSHELLMATERIAL_SKIP_SETUP=1 does the same")
+
 
 def gpu_name():
     """What draws the screen, such as "FD640" or "llvmpipe (LLVM 19, 128 bits)"."""
@@ -66,12 +69,12 @@ def make(args):
     state = args.state or saved
     if args.app:
         qapp.setDesktopFileName(f"{brand.ID}.{args.app}")
-    backend = Backend(state, preview, args.app or ("greeter" if greeter else None), f"{brand.ID}-0", nested, args.scale)
+    backend = Backend(state, preview, args.app or ("greeter" if greeter else None), f"{brand.ID}-0", nested, args.scale, args.skip_setup)
     from . import services
     shell = not args.app and not greeter
     parts = {"Lock": services.Lock(state, preview, fingerprints=shell or args.app == "settings"),
              "Tel": services.Phone(state, preview, watch=shell), "Media": services.Media(preview or not shell),
-             "Droid": services.Android(backend, preview),
+             "Nets": services.Nets(backend, preview), "Droid": services.Android(backend, preview),
              "Power": services.Power(backend, preview or not shell), "Term": services.Term(backend, preview, daily=shell)}
     backend.parts = parts                     # keeps them alive as long as the Backend
     engine = QQmlApplicationEngine()

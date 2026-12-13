@@ -32,6 +32,10 @@ DEFAULTS = {
     "termAuto": False, "termColors": True, "termSize": 13.0, "termKeys": True,
     # a page another app asked Settings to open
     "settingsPage": "",
+    # language for apps and dates, such as pt_PT.UTF-8; empty follows the system
+    "language": "",
+    # False only while the first-start setup is still to be done; see first_start()
+    "setupDone": True,
 }
 CHOICES = {
     "effects": {"auto", "full", "reduced"}, "kbdBack": {"solid", "glass", "picture"}, "desktop": {"auto", "on", "off"}, "windowMode": {"auto", "full", "float"},
@@ -63,6 +67,8 @@ def coerce(key, value):
         return dict(value) if isinstance(value, dict) and all(isinstance(x, dict) for x in value.values()) else None
     if not isinstance(value, str) or value not in CHOICES.get(key, {value}):
         return None
+    if key == "language":
+        return value if re.fullmatch(r"([a-z]{2,3}(_[A-Z]{2})?(\.(UTF|utf)-?8)?(@[a-z]+)?)?", value) else None
     if key == "seed":
         return value.lower() if re.fullmatch(r"#[0-9a-fA-F]{6}", value) else None
     return value
@@ -92,3 +98,14 @@ def load(path):
 
 def save(path, cfg):
     write(path, json.dumps(cfg, indent=2, ensure_ascii=False))
+
+
+def first_start(state, skip=False):
+    """Ask for the setup when nobody used the shell here before. Whoever did has settings, or at least one of the other files."""
+    path = state / "settings.json"
+    used = any((state / f).exists() for f in ("settings.json", "terminal.toml", "lock.json", "apps"))
+    cfg = load(path)
+    if skip and (not used or not cfg["setupDone"]):
+        save(path, dict(cfg, setupDone=True))
+    elif not used:
+        save(path, dict(cfg, setupDone=False))

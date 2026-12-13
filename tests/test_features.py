@@ -8,8 +8,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from pshellmaterial import config, device, notifications
-from pshellmaterial.system import UsageMeter, parse_modem
+from pshellmaterial import config, device, notifications, wifi
+from pshellmaterial.system import UsageMeter, languages, parse_modem
 from pshellmaterial.theming import scheme
 
 
@@ -75,6 +75,81 @@ class Config(unittest.TestCase):
                 f.write_text(text)
                 self.assertEqual(config.load(f)["columns"], 4)
             self.assertTrue(config.load(f)["dark"])
+
+
+    def test_language(self):
+        for ok in ("", "pt_PT.utf8", "en_GB.UTF-8", "ca_ES.utf8@valencia", "eo"):
+            self.assertEqual(config.coerce("language", ok), ok)
+        for bad in ("C; rm -rf", "../x", "pt_PT\nA=b", "PT"):
+            self.assertIsNone(config.coerce("language", bad), bad)
+
+
+class FirstStart(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.state = Path(d.name)
+
+    def done(self, skip=False):
+        config.first_start(self.state, skip)
+        return config.load(self.state / "settings.json")["setupDone"]
+
+    def test_asked_until_finished(self):
+        (self.state / "icons").mkdir()           # made before anything else
+        self.assertFalse(self.done())
+        (self.state / "terminal.toml").write_text("")
+        self.assertFalse(self.done(), "a restart halfway does not skip it")
+        config.save(self.state / "settings.json", dict(config.load(self.state / "settings.json"), setupDone=True))
+        self.assertTrue(self.done())
+
+    def test_not_after_an_update(self):
+        (self.state / "settings.json").write_text('{"dark": true}')
+        self.assertTrue(self.done())
+        self.assertTrue(config.load(self.state / "settings.json")["dark"])
+
+    def test_not_for_somebody_who_never_changed_a_setting(self):
+        for f in ("terminal.toml", "lock.json"):
+            (self.state / f).write_text("")
+            self.assertTrue(self.done(), f)
+            (self.state / f).unlink()
+
+    def test_not_with_broken_settings(self):
+        (self.state / "settings.json").write_text("{")
+        self.assertTrue(self.done())
+
+    def test_skip(self):
+        self.assertTrue(self.done(skip=True))
+        self.assertTrue(self.done(), "and it stays skipped")
+
+    def test_skip_ends_one_that_was_begun(self):
+        self.assertFalse(self.done())
+        self.assertTrue(self.done(skip=True))
+
+    def test_reset_does_not_bring_it_back(self):
+        self.assertTrue(config.DEFAULTS["setupDone"])
+
+
+class Wifi(unittest.TestCase):
+    def test_kinds(self):
+        for flags, wpa, rsn, want in ((0, 0, 0, "open"), (1, 0, 0x188, "wpa-psk"), (1, 0x108, 0, "wpa-psk"), (1, 0, 0x588, "wpa-psk"), (1, 0, 0x488, "sae"),
+                                      (1, 0, 0x288, "other"), (1, 0, 0, "other"), (0, 0, 0x888, "open")):
+            self.assertEqual(wifi.kind(flags, wpa, rsn), want, (flags, wpa, rsn))
+
+    def test_one_entry_per_network(self):
+        def ap(raw, strength, path):
+            return {"raw": raw, "strength": strength, "path": path, "kind": "open"}
+        nets = wifi.merge([ap(b"a", 90, "/1"), ap(b"b", 20, "/2"), ap(b"b", 70, "/3"), ap(b"c", 10, "/4"), ap(b"c", 80, "/5"), ap(b"", 99, "/6"), ap(b"d\xff", 5, "/7")], "/4", {b"b": "/s"})
+        self.assertEqual([(n["ssid"], n["path"]) for n in nets], [("c", "/4"), ("b", "/3"), ("a", "/1"), ("d\ufffd", "/7")])
+        self.assertEqual((nets[0]["active"], nets[1]["known"], nets[2]["bars"], nets[3]["bars"]), (True, True, 4, 1))
+
+    def test_requests(self):
+        self.assertNotIn("802-11-wireless-security", wifi.request(b"x", "open", ""))
+        c = wifi.request(b"x", "sae", "secret", "ana")
+        self.assertEqual(c["802-11-wireless-security"], {"key-mgmt": "sae", "psk": "secret"})
+        self.assertEqual(c["connection"]["permissions"], ["user:ana:"])
+
+    def test_languages(self):
+        self.assertEqual(languages("C\nC.utf8\nPOSIX\npt_PT.utf8\nen_US.ISO8859-1\nen_GB.UTF-8\nC.UTF-8"), ["en_GB.UTF-8", "pt_PT.utf8"])
 
 
 class Styles(unittest.TestCase):

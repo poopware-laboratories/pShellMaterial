@@ -20,7 +20,7 @@ log = out / "qt.log"
 os.environ["QT_LOGGING_TO_CONSOLE"] = "1"
 os.dup2(os.open(log, os.O_CREAT | os.O_TRUNC | os.O_WRONLY), 2)
 state = tempfile.TemporaryDirectory()
-qapp, engine, backend = make(p.parse_args(["--state", state.name, "--size", os.environ.get("SIZE", "412x892")]))
+qapp, engine, backend = make(p.parse_args(["--state", state.name, "--size", os.environ.get("SIZE", "412x892"), *([] if os.environ.get("SETUP") else ["--skip-setup"])]))
 win = engine.rootObjects()[0]
 shell = win.findChild(object, "shell")
 W, H = win.width(), win.height()
@@ -75,7 +75,7 @@ def check(what, ok):
 
 
 def finish():
-    noise = ("propertyCache.append: Member contentWidth of the object PopupList",)      # inside Qt's own keyboard
+    noise = ("propertyCache.append: Member contentWidth of the object PopupList", "Hunspell dictionary is missing")      # inside Qt's own keyboard
     text = [x for x in log.read_text().splitlines() if x.strip() and not any(n in x for n in noise)]
     check("no QML warnings", not text)
     print("\n".join(text[:20]))

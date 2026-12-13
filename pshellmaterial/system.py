@@ -20,7 +20,8 @@ def run(*argv, timeout=5):
     if not shutil.which(argv[0]):
         return ""
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=timeout,
+                           env=dict(os.environ, LC_ALL="C.UTF-8"))      # nmcli translates even what scripts read
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return r.stdout if r.returncode == 0 else ""
@@ -86,6 +87,11 @@ def net_counters():
         if len(f) >= 9 and name.strip() != "lo":
             out[name.strip()] = (int(f[0]), int(f[8]))
     return out
+
+
+def languages(listed):
+    """`locale -a` -> the ones worth offering: UTF-8, and not the C locale."""
+    return sorted({x for x in listed.split() if re.fullmatch(r"[a-z]{2,3}(_[A-Z]{2})?\.(utf|UTF)-?8(@[a-z]+)?", x)})
 
 
 class UsageMeter:

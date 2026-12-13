@@ -7,7 +7,7 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import (Property, QCoreApplication, QEvent, Qt, QFileSystemWatcher, QObject, QStandardPaths, QTimer, QUrl, Signal, Slot,
+from PySide6.QtCore import (Property, QCoreApplication, QEvent, QLocale, Qt, QFileSystemWatcher, QObject, QStandardPaths, QTimer, QUrl, Signal, Slot,
                             qVersion)
 from PySide6.QtGui import QKeyEvent, QFontDatabase, QGuiApplication, QIcon, QImage
 
@@ -69,16 +69,20 @@ class Backend(QObject):
     _incoming = Signal(int, object)
     _outgoing = Signal(int)
 
-    def __init__(self, state, preview, app_id=None, socket="", nested=False, scale=1):
+    def __init__(self, state, preview, app_id=None, socket="", nested=False, scale=1, skip_setup=False):
         super().__init__()
         self._state, self._preview, self._app_id = Path(state), preview, app_id
         self._socket, self._nested, self._scale = socket, nested, scale
         self._keyboards = None
         (self._state / "icons").mkdir(parents=True, exist_ok=True)
+        if not app_id:
+            config.first_start(self._state, skip_setup)
         self._gpu, self._activities = os.environ.get("PSHELLMATERIAL_GPU", ""), {}
         if not app_id:
             (self._state / "activities.json").unlink(missing_ok=True)      # nothing survives a restart
         self._cfg = config.load(self._file)
+        self._system_locale = QLocale()
+        self._use_language()
         self._scheme = self._build_scheme()
         self._system_theme = QIcon.themeName()
         self._library = icons.Library(self._state / "icons")
@@ -137,6 +141,10 @@ class Backend(QObject):
     def _file(self):
         return self._state / "settings.json"
 
+    def _use_language(self):
+        name = self._cfg["language"].split(".")[0].split("@")[0]
+        QLocale.setDefault(QLocale(name) if name else self._system_locale)
+
     def _build_scheme(self):
         return scheme.build(self._cfg["seed"], self._cfg["dark"], self._cfg["style"])
 
@@ -169,6 +177,8 @@ class Backend(QObject):
             self._apply_timer.start()
         if diff & {"icons", "iconPack", "iconTheme", "iconShape", "cropIcons", "home", "dock"}:
             self._icons_changed()
+        if "language" in diff:
+            self._use_language()
         if "showSpeed" in diff:
             self._toggle_speed()
         self.changed.emit()
@@ -281,6 +291,21 @@ class Backend(QObject):
                     out.add(f.parent.name)
         return sorted(out)
 
+    @Property("QVariantList", constant=True)
+    def languages(self):
+        """[{id, name}] of what is installed, in each language's own words."""
+        listed = "en_GB.utf8 en_US.utf8 de_DE.utf8 es_ES.utf8 fr_FR.utf8 it_IT.utf8 nl_NL.utf8 pt_BR.utf8 pt_PT.utf8" if self._preview else system.run("locale", "-a")
+        return [{"id": x, "name": self._language_name(QLocale(x.split(".")[0]))} for x in system.languages(listed)]
+
+    @staticmethod
+    def _language_name(q):
+        name = q.nativeLanguageName()
+        return name[:1].upper() + name[1:] + ("" if " " in name else f" ({q.nativeTerritoryName()})")      # "British English" says it already
+
+    @Property(str, notify=changed)
+    def languageName(self):
+        return self._language_name(QLocale()) if QLocale().language() != QLocale.Language.C else "Choose a language"
+
     @Slot(str, result="QVariant")
     def app(self, app_id):
         return self._apps.get(app_id)
@@ -318,6 +343,10 @@ class Backend(QObject):
             env.update(WAYLAND_DISPLAY=self._socket, QT_QPA_PLATFORM="wayland", GDK_BACKEND="wayland", MOZ_ENABLE_WAYLAND="1", ELECTRON_OZONE_PLATFORM_HINT="wayland")
         for k in ("QT_IM_MODULE", "QT_NO_GLIB", "DISPLAY"):
             env.pop(k, None)
+        if self._cfg["language"]:
+            env["LANG"] = self._cfg["language"]
+            for k in ("LC_ALL", "LC_MESSAGES", "LANGUAGE"):
+                env.pop(k, None)
         if self._cfg["themeApps"]:
             env.update(self._themer.env())
         return env
@@ -399,6 +428,8 @@ class Backend(QObject):
             finally:
                 self._polling.release()
         threading.Thread(target=work, daemon=True).start()
+
+    refreshSystem = _refresh
 
     def _got_snapshot(self, s):
         if s != self._now:

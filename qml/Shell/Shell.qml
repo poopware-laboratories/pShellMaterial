@@ -21,8 +21,10 @@ Item {
     readonly property real navHeight: wide ? 52 : 24
     property real keyboardHeight: 0
     property real keyboardPush: 0          // how much of it apps must make room for
-    readonly property bool keyboardMayCover: { const a = activeFrame ? Backend.app(activeFrame.appId) : null; return !a || !["terminal", "language"].includes(a.glyph) }
-    readonly property Item keyboardGlass: locked ? null : stage       // never what is behind the lock
+    readonly property bool keyboardMayCover: { if (settingUp) return false; const a = activeFrame ? Backend.app(activeFrame.appId) : null; return !a || !["terminal", "language"].includes(a.glyph) }
+    readonly property bool settingUp: !Theme.cfg.setupDone        // the first-start steps, over everything but the lock and calls
+    onSettingUpChanged: if (settingUp) { popup.shown = false; goHome() }
+    readonly property Item keyboardGlass: locked || settingUp ? null : stage       // never what is behind the lock
     readonly property alias stage: stage
     // Calls and videos keep the screen on.
     readonly property bool keepAwake: callScreen.live || !locked && !!activeFrame && !!activeFrame.keepAwake
@@ -223,6 +225,7 @@ Item {
         surfaceActivated(surfaces[wid] || null)
     }
     function back() {
+        if (settingUp) return setup.item && setup.item.back()
         if (popup.shown) popup.shown = false
         else if (iconPicker.shown) iconPicker.shown = false
         else if (shade.progress > 0) settleShade(false)
@@ -282,7 +285,7 @@ Item {
     Item {
     id: stage
     anchors.fill: parent
-    visible: !lockScreen.covering          // nothing behind the lock screen is drawn
+    visible: !lockScreen.covering && !(setup.item && setup.item.covering)         // nothing behind the lock screen or setup is drawn
     layer.enabled: Theme.fx && (shade.progress > 0 || powerMenu.visible)
     layer.effect: MultiEffect { blurEnabled: true; blurMax: 48; blur: Math.max(shade.progress, powerMenu.opacity); autoPaddingEnabled: false }
     Item {
@@ -346,10 +349,11 @@ Item {
     PopupMenu { id: popup }
     IconPicker { id: iconPicker }
     HeadsUp { id: headsUp; shell: root }
-    LockScreen { id: lockScreen; shell: root; Component.onCompleted: if (!Theme.cfg.lockOnStart && !Lock.secure) unlock() }
-    StatusBar { width: parent.width; cut: island.cut; now: root.now; notes: []; ink: Theme.text; visible: lockScreen.locked && lockScreen.y === 0 }
-    Loader { active: root.wide; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } visible: !lockScreen.locked && !root.barHidden; sourceComponent: Taskbar { shell: root } }
-    NavBar { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } shell: root; ink: root.navInk; visible: !lockScreen.locked && !root.wide }
+    Loader { id: setup; anchors.fill: parent; enabled: !lockScreen.locked; active: root.settingUp; source: active ? "../Setup/Setup.qml" : ""; onLoaded: item.shell = root; onStatusChanged: if (status === Loader.Error) Backend.set("setupDone", true) }
+    LockScreen { id: lockScreen; shell: root; Component.onCompleted: if ((!Theme.cfg.lockOnStart || root.settingUp) && !Lock.secure) unlock() }
+    StatusBar { width: parent.width; cut: island.cut; now: root.now; notes: []; ink: Theme.text; visible: lockScreen.locked && lockScreen.y === 0 || root.settingUp && !root.locked }
+    Loader { active: root.wide; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } visible: !lockScreen.locked && !root.barHidden && !root.settingUp; sourceComponent: Taskbar { shell: root } }
+    NavBar { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } shell: root; ink: root.navInk; visible: !lockScreen.locked && !root.wide && !root.settingUp }
     CallScreen { id: callScreen; shell: root }
     Island { id: island; anchors.fill: parent; shell: root }
     VolumePanel {}

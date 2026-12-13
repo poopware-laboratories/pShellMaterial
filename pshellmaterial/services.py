@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Property, QEvent, QFileSystemWatcher, QObject, Qt, QTimer, Signal, Slot
 
-from . import auth, bus, device, fingerprint, media, phone, system, terminal, users, waydroid
+from . import auth, bus, device, fingerprint, media, phone, system, terminal, users, waydroid, wifi
 
 
 def thread(f):
@@ -619,3 +619,54 @@ class Android(QObject):
     stage = Property(str, lambda self: self._s["stage"], notify=changed)
     androidVersion = Property(str, lambda self: self._s["version"], notify=changed)
     busy = Property(bool, lambda self: self._busy, notify=changed)
+
+
+class Nets(QObject):
+    """Wi-Fi networks in range. Only looks while a page that shows them is open."""
+    changed = Signal()
+    joined = Signal(str, str)                  # network, error or ""
+    _seen = Signal(object)
+
+    def __init__(self, backend, preview):
+        super().__init__()
+        self._backend, self._list, self._joining, self._ticks, self._preview = backend, [], "", 0, preview
+        self._nm = None                        # made on first use
+        self._seen.connect(self._got_list)
+        self.joined.connect(self._got_joined)
+        self._timer = QTimer(self, interval=3000)
+        self._timer.timeout.connect(self._look)
+
+    def _look(self):
+        self._nm.look(scan=self._ticks % 5 == 0)
+        self._ticks += 1
+
+    @Slot(bool)
+    def watch(self, on):
+        if not on:
+            return self._timer.stop()
+        self._nm = self._nm or (wifi.Pretend if self._preview else wifi.Networks)(self._seen.emit, self.joined.emit)
+        self._ticks = 0
+        self._timer.start()
+        self._look()
+
+    def _got_list(self, nets):
+        if nets != self._list:
+            self._list = nets
+            self.changed.emit()
+
+    @Slot(str, str)
+    def join(self, ssid, password):
+        net = next((n for n in self._list if n["ssid"] == ssid), None)
+        if net and not self._joining:
+            self._joining = ssid
+            self.changed.emit()
+            self._nm.join(net, password)
+
+    def _got_joined(self, _ssid, _error):
+        self._joining = ""
+        self.changed.emit()
+        self._nm.look()
+        self._backend.refreshSystem()
+
+    list = Property("QVariantList", lambda self: self._list, notify=changed)
+    joining = Property(str, lambda self: self._joining, notify=changed)

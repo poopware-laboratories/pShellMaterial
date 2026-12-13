@@ -1,5 +1,6 @@
 import QtQuick
 import M3
+import "parts"
 SettingsPage {
     id: root
     component HardwareRow: ListRow {
@@ -9,8 +10,9 @@ SettingsPage {
         onClicked: Backend.setToggle(key, !st.on)
         MSwitch { checked: parent.parent.st.on; enabled: parent.parent.st.available; onToggled: on => Backend.setToggle(parent.parent.key, on) }
     }
+    Loader { width: parent.width; active: Backend.toggles.wifi.available; visible: active; sourceComponent: Networks {} }
+    Section { visible: !Backend.toggles.wifi.available; HardwareRow { key: "wifi"; icon: "wifi"; title: "Wi-Fi"; subtitle: "Not available" } }
     Section {
-        HardwareRow { key: "wifi"; icon: "wifi"; title: "Wi-Fi"; subtitle: !st.available ? "Not available" : !st.on ? "Off" : Backend.wifi.ssid || "Not connected" }
         HardwareRow { key: "mobile"; icon: "swap_vert"; title: "Mobile data"; subtitle: !st.available ? "No modem" : Backend.mobile.note || Backend.mobile.operator }
         HardwareRow { key: "bluetooth"; icon: "bluetooth"; title: "Bluetooth"; subtitle: st.available ? "" : "Not available" }
         HardwareRow { key: "airplane"; icon: "flight"; title: "Airplane mode"; subtitle: st.available ? "" : "Not available" }

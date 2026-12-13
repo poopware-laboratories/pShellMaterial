@@ -4,7 +4,7 @@ Rectangle {
     id: root
     clip: true
     color: Theme.dark ? Theme.surface : Theme.mix(Theme.surface, Theme.primaryContainer, 0.45)
-    readonly property string style: Theme.cfg.wallpaper
+    property string style: Theme.cfg.wallpaper
     readonly property color a: Theme.dark ? Theme.mix(Theme.surface, Theme.primaryContainer, 0.75) : Theme.mix(Theme.primaryContainer, Theme.primary, 0.12)
     readonly property color b: Theme.dark ? Theme.mix(Theme.surface, Theme.tertiaryContainer, 0.6) : Theme.tertiaryContainer
     readonly property color c: Theme.dark ? Theme.mix(Theme.surface, Theme.secondaryContainer, 0.7) : Theme.mix(Theme.secondaryContainer, Theme.primary, 0.08)

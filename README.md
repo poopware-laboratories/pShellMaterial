@@ -90,6 +90,21 @@ says at the top what it needs; first create a key with
 | Swipe in from either edge, or Esc | Back |
 | Hold an icon or the wallpaper | Menu |
 
+## First start
+
+The first time someone uses the shell it walks them through language, Wi-Fi, colours and
+wallpaper, phone, tablet or desktop layout, and the screen lock. Every choice applies at
+once and is in Settings too, and every step can be passed. Wi-Fi is left out on a device
+without it, and fingerprints without a reader. It is asked once per user, not after an
+update, and never on the login screen. Settings > About this device > "Run the setup
+again" brings it back.
+
+For ready-made images, set `PSHELLMATERIAL_SKIP_SETUP=1` in `/etc/environment`, start with
+`--skip-setup`, or ship a `~/.local/state/pshellmaterial/settings.json` in `/etc/skel`.
+
+The language is for dates, and for apps from their next start; the shell's own words are
+only in English so far.
+
 ## Looks
 
 With a working GPU the shell uses blurred glass for the app drawer, quick settings,
@@ -167,6 +182,7 @@ Flatpak apps cannot see these files unless you allow it.
     pshellmaterial/backend.py  settings, app list, launching; what QML talks to
     pshellmaterial/config.py   every setting, its default and its limits
     pshellmaterial/system.py   Wi-Fi, mobile data, Bluetooth, torch, battery, brightness
+    pshellmaterial/wifi.py     finding and joining networks through NetworkManager
     pshellmaterial/device.py   what "About this device" shows
     pshellmaterial/services.py  lock, power, sound, calls, users, terminal, Android for QML
     pshellmaterial/auth.py, fingerprint.py, users.py   who may unlock, and logging in
@@ -177,6 +193,7 @@ Flatpak apps cannot see these files unless you allow it.
     pshellmaterial/icons.py    icon folder, packs, shapes
     qml/M3/                 Material 3 components
     qml/Shell/              home, drawer, shade, recents, lock screen, windows, taskbar
+    qml/Setup/              the first-start steps; their controls are Settings' own, in qml/Apps/settings/parts
     qml/Apps/               the bundled apps and Settings
     qml/Keyboard.qml        the on-screen keyboard and its glass
     qml/Compositor.qml      the Wayland compositor (Linux only)
@@ -196,6 +213,7 @@ On any computer, with real gestures and screenshots:
     python3 tests/drive.py out/         # home, drawer, shade, settings
     python3 tests/drive_phone.py out/   # lock, calls, messages, keyboard, island
     python3 tests/drive_wide.py out/    # taskbar and floating windows
+    python3 tests/drive_setup.py out/   # the first-start setup; SIZE=1280x800 for a tablet
 
 On Linux, the Wayland session (needs xvfb):
 

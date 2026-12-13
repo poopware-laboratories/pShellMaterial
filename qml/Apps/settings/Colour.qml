@@ -1,32 +1,12 @@
 import QtQuick
 import M3
 import "../../Shell"
+import "parts"
 SettingsPage {
     id: root
-    readonly property var seeds: ["#4285f4", "#6750a4", "#b3261e", "#c2571a", "#8a7a00", "#3c7d3f", "#00796b", "#b0418f"]
     Section {
         title: "Accent"
-        Rectangle {
-            width: parent.width; height: 138
-            color: Theme.containerLow
-            Grid {
-                anchors.centerIn: parent
-                columns: 4; columnSpacing: 26; rowSpacing: 12
-                Repeater {
-                    model: root.seeds
-                    Rectangle {
-                        id: swatch
-                        required property string modelData
-                        readonly property bool on: Theme.cfg.seed === modelData
-                        width: 50; height: 50; radius: on ? 16 : 25
-                        color: modelData
-                        Behavior on radius { NumberAnimation { duration: Theme.fast } }
-                        MIcon { anchors.centerIn: parent; visible: swatch.on; name: "check"; color: "white" }
-                        MouseArea { anchors.fill: parent; onClicked: Backend.set("seed", swatch.modelData) }
-                    }
-                }
-            }
-        }
+        Accents {}
         Rectangle {
             width: parent.width; height: 76; color: Theme.containerLow
             Label { x: 18; y: 10; text: "Any colour"; size: 13; color: Theme.textDim }
@@ -65,6 +45,6 @@ SettingsPage {
         ToggleRow { key: "dark"; icon: "dark_mode"; title: "Dark theme" }
         ToggleRow { key: "themeApps"; icon: "apps"; title: "Theme other apps"; subtitle: "GTK and Qt apps, from their next start" }
     }
-    Section { title: "Wallpaper"; ChoiceRow { key: "wallpaper"; options: [["bloom", "Bloom"], ["arches", "Arches"], ["waves", "Waves"], ["dunes", "Dunes"], ["orbit", "Orbit"], ["petals", "Petals"], ["sunrise", "Sunrise"], ["plain", "Plain"]] } }
+    Section { title: "Wallpaper"; Wallpapers {} }
     PictureStrip { onPicked: url => Backend.useImage(url) }
 }

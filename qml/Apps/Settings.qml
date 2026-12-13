@@ -25,6 +25,7 @@ Page {
         { id: "Users", icon: "group", name: "Users", about: "People who use this device", words: "accounts add person switch" },
         { id: "Keys", icon: "keyboard", name: "Keyboard", about: "Glass, pictures, key size", words: "typing gboard blur translucent" },
         { id: "Gestures", icon: "smartphone", name: "Gestures", about: "Back edges, navigation pill", words: "swipe navigation" },
+        { id: "Language", icon: "language", name: "Language", about: "For apps and dates", words: "locale region translation" },
         { id: "Terminal", icon: "terminal", name: "Terminal", about: "Text size, extra keys, updates", words: "shell poopterm console version" },
         { id: "Android", icon: "android", name: "Android apps", about: "Waydroid", words: "waydroid play container" },
         { id: "About", icon: "info", name: "About this " + Backend.deviceModel, about: "Hardware, software, battery health, network", words: "device phone version kernel imei storage memory model reset" }

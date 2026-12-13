@@ -50,7 +50,8 @@ SettingsPage {
         }
     }
     Section {
-        title: "Reset"
+        title: "Start over"
+        ListRow { icon: "restart_alt"; title: "Run the setup again"; subtitle: "Goes through the first-start steps. Nothing is lost."; onClicked: Backend.set("setupDone", false) }
         ListRow {
             icon: "replay"; title: root.sure ? "Tap again to reset every setting" : "Reset settings"; subtitle: "Colours, layout and icons. Notes and files stay."
             onClicked: { if (root.sure) Backend.resetSettings(); root.sure = !root.sure }

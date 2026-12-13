@@ -42,7 +42,7 @@ from pshellmaterial.__main__ import close, make, p
 
 log = out / "session.log"
 os.dup2(os.open(log, os.O_CREAT | os.O_TRUNC | os.O_WRONLY), 2)
-qapp, engine, backend = make(p.parse_args(["--session", "--scale", "1", "--state", home + "/state"]))
+qapp, engine, backend = make(p.parse_args(["--session", "--scale", "1", "--state", home + "/state", *([] if os.environ.get("SETUP") else ["--skip-setup"])]))
 failures = []
 backend.set("kbdAuto", False)      # virtual machines have a "real" keyboard
 

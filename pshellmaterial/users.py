@@ -26,7 +26,8 @@ def _root(password, argv, stdin=""):
     """Run one command as root with sudo. The password goes through a pipe, never the command line."""
     if not shutil.which("sudo"):
         raise OSError("Managing users needs sudo")
-    r = subprocess.run(["sudo", "-S", "-k", "-p", "", "--", *argv], input=f"{password}\n{stdin}", capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["sudo", "-S", "-k", "-p", "", "--", *argv], input=f"{password}\n{stdin}", capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, LC_ALL="C.UTF-8"))       # its messages are read below
     if r.returncode:
         last = (r.stderr.strip().splitlines() or ["It did not work"])[-1]
         raise OSError("That is not your password" if "incorrect password" in r.stderr or "no password" in r.stderr else last)

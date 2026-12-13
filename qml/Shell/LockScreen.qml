@@ -17,7 +17,7 @@ Item {
     Behavior on y { enabled: !drag.active; NumberAnimation { duration: Theme.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.emphasized } }
 
     function lock() { if (!locked) { locked = true; y = 0 } reset(); forceActiveFocus(); Lock.startFinger() }
-    function unlock() { locked = false; y = -height; reset(); Lock.stopFinger(); shell.unlocked() }
+    function unlock() { locked = false; y = Qt.binding(() => -height); reset(); Lock.stopFinger(); shell.unlocked() }
     function reset() { asking = false; pin = ""; wrong = false; hint = ""; field.text = ""; typePassword = Qt.binding(() => Lock.method === "password") }
     function ask() { if (!Lock.secure) unlock(); else asking = true }
     function type(k) { if (wrong) { pin = ""; wrong = false } if (pin.length < 16) pin += k }
