@@ -73,7 +73,7 @@ class Networks:
                 return self.on_list([])
             if scan:
                 try:
-                    self._call(self._dev, NM + ".Device.Wireless").RequestScan({}, timeout=10)
+                    self._call(self._dev, NM + ".Device.Wireless").RequestScan(self._bus.dbus.Dictionary({}, signature="sv"), timeout=10)
                 except self._bus.dbus.DBusException:
                     pass                       # it just did, or the radio is off
             wireless = NM + ".Device.Wireless"
@@ -100,7 +100,7 @@ class Networks:
                 raw = bytes(self._get(net["path"], NM + ".AccessPoint", "Ssid"))
                 saved, new = self._saved().get(raw), None
                 if saved and not password:
-                    active = self._call(ROOT, NM).ActivateConnection(saved, self._dev, net["path"], timeout=20)
+                    active = self._call(ROOT, NM).ActivateConnection(saved, self._dev, dbus.ObjectPath(net["path"]), timeout=20)
                 else:
                     new, active = self._add(raw, net, password)
             except dbus.DBusException as e:
@@ -135,7 +135,8 @@ class Networks:
             c["802-11-wireless"]["ssid"] = dbus.ByteArray(raw)
             if user:
                 c["connection"]["permissions"] = dbus.Array(c["connection"]["permissions"], signature="s")
-            return self._call(ROOT, NM).AddAndActivateConnection({k: dbus.Dictionary(v, signature="sv") for k, v in c.items()}, self._dev, net["path"], timeout=20)
+            return self._call(ROOT, NM).AddAndActivateConnection({k: dbus.Dictionary(v, signature="sv") for k, v in c.items()},
+                                                                self._dev, dbus.ObjectPath(net["path"]), timeout=20)
         try:
             return add()
         except dbus.DBusException as e:

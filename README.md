@@ -92,6 +92,8 @@ says at the top what it needs; first create a key with
 
 ## First start
 
+![The steps of the setup on a phone](screenshots/setup-phone.png)
+
 The first time someone uses the shell it walks them through language, Wi-Fi, colours and
 wallpaper, phone, tablet or desktop layout, and the screen lock. Every choice applies at
 once and is in Settings too, and every step can be passed. Wi-Fi is left out on a device
@@ -219,6 +221,7 @@ On Linux, the Wayland session (needs xvfb):
 
     python3 tests/session.py out/           # GTK and Qt apps
     python3 tests/session_phone.py out/     # pretend modem, fingerprint reader, power button
+    python3 tests/session_setup.py out/     # the setup, and starting it again from Settings
     python3 tests/session_terminal.py out/  # needs the terminal installed
     python3 tests/session_apps.py out/      # Firefox
     python3 tests/session_waydroid.py out/  # needs `waydroid init` done
