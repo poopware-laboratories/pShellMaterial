@@ -8,7 +8,7 @@ from pathlib import Path
 
 from unittest import mock
 
-from pshellmaterial import agenda, files, gallery, sounds
+from pshellmaterial import agenda, files, folders, gallery, sounds
 from pshellmaterial.theming import scheme
 
 
@@ -101,6 +101,37 @@ class TestWallpapers(unittest.TestCase):
         credits = (root / "Wallpapers/README.md").read_text()
         self.assertEqual(names, offered)
         self.assertEqual([n for n in names if n not in credits], [])
+
+
+class TestFolders(unittest.TestCase):
+    def setUp(self):
+        self.cfg = {"home": ["a", "b", "c"], "folders": {}, "homeAt": {"b": {"page": 0, "column": 1, "row": 2}}}
+
+    def do(self, what, *a):
+        self.cfg.update(what(self.cfg, *a))
+        return self.cfg["home"], {k: v["apps"] for k, v in self.cfg["folders"].items()}
+
+    def test_together_and_apart(self):
+        self.assertEqual(self.do(folders.put, "a", "b"), (["folder-1", "c"], {"folder-1": ["b", "a"]}))
+        self.assertEqual(self.cfg["homeAt"], {"folder-1": {"page": 0, "column": 1, "row": 2}})
+        self.assertEqual(self.do(folders.put, "folder-1", "c")[0], ["folder-1", "c"])       # no folders in folders
+        self.assertEqual(self.do(folders.put, "c", "folder-1"), (["folder-1"], {"folder-1": ["b", "a", "c"]}))
+        self.assertEqual(self.do(folders.take, "b"), (["folder-1", "b"], {"folder-1": ["a", "c"]}))
+        self.assertEqual(self.do(folders.take, "a"), (["c", "b", "a"], {}))
+        self.assertEqual(self.cfg["homeAt"], {"c": {"page": 0, "column": 1, "row": 2}})
+
+    def test_undo_and_names(self):
+        self.do(folders.put, "a", "b")
+        self.do(folders.name, "folder-1", "  Work ")
+        self.assertEqual(self.cfg["folders"]["folder-1"]["name"], "Work")
+        self.assertEqual(self.do(folders.undo, "folder-1"), (["b", "a", "c"], {}))
+        self.assertEqual(folders.name(self.cfg, "folder-9", "x"), {})
+
+    def test_shown(self):
+        self.do(folders.put, "a", "b")
+        apps = {"a": {"id": "a"}, "c": {"id": "c"}}                 # b was removed from the system
+        self.assertEqual([(i["id"], [x["id"] for x in i.get("folder", [])]) for i in folders.shown(self.cfg, apps)], [("folder-1", ["a"]), ("c", [])])
+        self.assertEqual([i["id"] for i in folders.shown(self.cfg, {"c": {"id": "c"}})], ["c"])
 
 
 class TestFiles(unittest.TestCase):

@@ -88,7 +88,7 @@ Item {
         function onMissed(number, name) { Backend.notify("phone", "Missed call", name || number || "Unknown number") }
     }
     // --- lock and calls ---------------------------------------------------
-    function lock() { popup.shown = false; iconPicker.shown = false; settleShade(false); settleDrawer(false); surfaceActivated(null); lockScreen.lock() }
+    function lock() { popup.shown = false; folderView.close(); iconPicker.shown = false; settleShade(false); settleDrawer(false); surfaceActivated(null); lockScreen.lock() }
     function whenUnlocked(f) { if (!lockScreen.locked) return f(); pending = f; lockScreen.ask() }
     function unlocked() {
         if (Theme.fx && activeWid < 0) arrive.restart()
@@ -130,7 +130,7 @@ Item {
     function openById(id) { open(Backend.app(id)) }
     function open(app, origin) {
         if (!app) return
-        settleShade(false); settleDrawer(false); popup.shown = false
+        settleShade(false); settleDrawer(false); popup.shown = false; folderView.close()
         recentsOpen = false; recentsAnim.run(0)
         for (let i = 0; i < windows.count; i++)
             if (windows.get(i).appId === app.id) {
@@ -195,7 +195,7 @@ Item {
         navDrag = 0; recentsOpen = false; recentsAnim.run(0)
         activeWid = -1
         if (floats) for (let i = 0; i < windows.count; i++) frames.itemAt(i).minimised = true
-        settleDrawer(false); settleShade(false)
+        settleDrawer(false); settleShade(false); folderView.close()
         surfaceActivated(null)
     }
     function openRecents() {
@@ -231,6 +231,7 @@ Item {
     function back() {
         if (settingUp) return setup.item && setup.item.back()
         if (popup.shown) popup.shown = false
+        else if (folderView.shown) folderView.close()
         else if (iconPicker.shown) iconPicker.shown = false
         else if (shade.progress > 0) settleShade(false)
         else if (recentsOpen) goHome()
@@ -272,7 +273,13 @@ Item {
         }
     }
 
+    function openFolder(app, r) { folderView.open(app, r) }
+    function changeIcon(id) { iconPicker.open(id) }
     function iconMenu(app, cx, top) {
+        if (app.folder) {
+            popup.show(cx, top, [{ text: "Open", icon: "folder", run: () => folderView.open(app, Qt.rect(cx, top, 0, 0)) }, { text: "Take apart", icon: "apps", run: () => Backend.undoFolder(app.id) }])
+            return
+        }
         const has = (list, id) => list.some(a => a.id === id)
         const onHome = has(Backend.home, app.id), docked = has(Backend.dock, app.id), items = []
         items.push(onHome ? { text: "Remove from home", icon: "close", run: () => Backend.setPinned("home", app.id, false) }
@@ -369,6 +376,7 @@ Item {
             onReleased: e => { if ((e.x - from) * way > 50) root.back() }
         }
     }
+    FolderView { id: folderView; shell: root }
     PopupMenu { id: popup }
     IconPicker { id: iconPicker }
     HeadsUp { id: headsUp; shell: root }

@@ -38,10 +38,23 @@ Item {
     readonly property real cellWidth: (pager.width - 24) / columns
     readonly property real cellHeight: pager.height / rows
 
+    // Pins every icon where it is, so that one leaving doesn't move the others.
+    function keep() {
+        const at = {}
+        for (const i of placed) at[i.app.id] = { page: i.page, column: i.column, row: i.row }
+        Backend.set("homeAt", at)
+    }
     function drop(app, x, y) {
         const p = pager.mapFromItem(null, x, y), page = pager.currentIndex
         const column = Math.max(0, Math.min(columns - 1, Math.floor((p.x - 12) / cellWidth)))
         const row = Math.max(0, Math.min(rows - 1, Math.floor(p.y / cellHeight)))
+        const under = placed.find(i => i.page === page && i.column === column && i.row === row && i.app.id !== app.id)
+        // On the middle of another icon: into a folder. Next to it: they change places.
+        const off = Math.hypot(p.x - 12 - (column + 0.5) * cellWidth, p.y - ((row + 1) * cellHeight - 8 - (Theme.cfg.labels ? 28 : 0) - Theme.cfg.iconSize / 2))
+        if (under && !app.folder && off < Theme.cfg.iconSize * 0.4) {
+            keep(); Backend.putInFolder(app.id, under.app.id)
+            return
+        }
         const old = placed.find(i => i.app.id === app.id), other = placed.find(i => i.page === page && i.column === column && i.row === row)
         const at = {}
         for (const i of placed) at[i.app.id] = { page: i.page, column: i.column, row: i.row }        // the others stay where they are
@@ -56,7 +69,8 @@ Item {
     MouseArea {
         anchors.fill: parent
         onPressAndHold: e => root.shell.popup.show(e.x, e.y, [
-            { text: "Wallpaper & style", icon: "palette", run: () => root.shell.openById("settings") },
+            { text: "Wallpaper and colour", icon: "palette", run: () => root.shell.openSettings("Colour") },
+            { text: "Home settings", icon: "settings", run: () => root.shell.openSettings("Home") },
             { text: "All apps", icon: "apps", run: () => root.shell.settleDrawer(true) }])
     }
     Column {
@@ -95,7 +109,7 @@ Item {
                     opacity: moving ? 0 : 1
                     movable: true
                     ink: Theme.wallInk
-                    onLaunch: r => root.shell.open(app, r)
+                    onLaunch: r => app.folder ? root.shell.openFolder(app, r) : root.shell.open(app, r)
                     onMenu: (cx, top) => root.shell.iconMenu(app, cx, top)
                     onMoved: (x, y) => {
                         if (!root.carried) { root.shell.popup.shown = false; root.carried = app }

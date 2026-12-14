@@ -6,6 +6,7 @@ import os
 
 os.environ["SIZE"] = "1280x800"
 from ui import *
+from PySide6.QtGui import QGuiApplication
 
 wait(800)
 
@@ -15,6 +16,29 @@ check("a big screen gets the taskbar", get("wide") and get("navHeight") == 52)
 shot("60-home")
 def place(app):
     return backend.property("cfg")["homeAt"].get(app)
+
+
+def icon(app):
+    """Middle of an icon on the home screen, without its name."""
+    from PySide6.QtCore import QPointF
+
+    def walk(item):
+        if item.isVisible() and item.property("iconSize") and item.property("movable"):
+            a = item.property("app")
+            a = a.toVariant() if hasattr(a, "toVariant") else a
+            if a and a["id"] == app:
+                p = item.mapToScene(QPointF(item.width() / 2, item.property("iconSize") / 2))
+                return p.x(), p.y()
+        return next((x for x in map(walk, item.childItems()) if x), None)
+    return walk(win.contentItem())
+
+
+def type_in(text):
+    from PySide6.QtGui import QInputMethodEvent
+    e = QInputMethodEvent()
+    e.setCommitString(text)
+    QGuiApplication.sendEvent(win.activeFocusItem(), e)
+    wait()
 
 
 at = find("Clock")
@@ -29,9 +53,30 @@ check("an empty page closes again", place("notes")["page"] == 1)
 carry(*find("Notes"), (4, 400, 900), (300, 400, 100))
 check("and back to the first page", place("notes")["page"] == 0 and find("Clock") is not None)
 clock, notes = place("clock"), place("notes")
-carry(*find("Notes"), (*find("Clock"), 100))
-check("dropping on an icon swaps the two", place("notes") == clock and place("clock") == notes)
+x, y = find("Clock")
+carry(*find("Notes"), (x + 46, y, 100))
+check("dropping beside an icon swaps the two", place("notes") == clock and place("clock") == notes)
 shot("60-home-moved")
+carry(*find("Notes"), (*icon("clock"), 100))
+made = backend.property("cfg")["folders"]
+check("dropping on an icon makes a folder", list(made.values()) == [{"name": "", "apps": ["clock", "notes"]}] and place("folder-1") == notes)
+shot("60-home-folder")
+tap(*icon("folder-1"), 900)
+check("a tap opens it", find("Name this folder") is not None and find("Notes") is not None)
+shot("60-home-folder-open")
+tap_on("Name this folder", 900)
+type_in("Time")
+call("goHome")
+wait(900)
+check("a folder keeps its name", backend.property("cfg")["folders"]["folder-1"]["name"] == "Time" and find("Time") is not None)
+tap(*icon("folder-1"), 900)
+tap_on("Notes", 1500)
+check("its apps start", get("activeWid") >= 0 and find("Name this folder") is None)
+call("goHome")
+wait(900)
+backend.takeFromFolder("notes")
+wait()
+check("a folder of one becomes the app", backend.property("cfg")["folders"] == {} and place("clock") == notes)
 backend.set("homeAt", {})
 call("settleDrawer", True, False)
 wait(500)

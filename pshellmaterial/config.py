@@ -9,11 +9,12 @@ DEFAULTS = {
     # colour
     "seed": "#4285f4", "style": "tonal", "dark": False, "wallpaper": "bloom", "wallpaperInk": "", "themeApps": True,
     # display
-    "fontScale": 1.0, "animScale": 1.0, "effects": "auto", "screenTimeout": 60, "sleepAfter": 0, "tapToWake": False, "autoRotate": True,
+    "fontScale": 1.0, "animScale": 1.0, "effects": "auto", "screenTimeout": 60, "sleepAfter": 0, "powerSleeps": False, "tapToWake": False, "autoRotate": True,
     # home
     "columns": 4, "rows": 4, "drawerColumns": 5, "desktop": "auto", "windowMode": "auto", "labels": True, "showSearch": True, "showGlance": True,
     "home": ["calculator", "clock", "files", "notes", "settings"], "dock": ["phone", "messages", "firefox-esr", "org.mozilla.firefox", "firefox", "poopterm"],
     "homeAt": {},           # app id: its page, column and row, for icons moved by hand
+    "folders": {},          # folder-N on the home screen: its name and apps
     # icons
     "themedIcons": True, "iconSize": 56, "iconShape": "circle", "cropIcons": True,
     "iconPack": "", "iconTheme": "", "icons": {},

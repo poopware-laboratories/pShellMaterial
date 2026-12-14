@@ -197,7 +197,7 @@ Flatpak apps cannot see these files unless you allow it.
     pshellmaterial/wayland.py   keys for apps with several keyboards, such as Firefox
     pshellmaterial/notifications.py  the notification service for other apps
     pshellmaterial/sounds.py    event sounds where feedbackd is missing
-    pshellmaterial/gallery.py, agenda.py, files.py  what Gallery, Calendar and Files show
+    pshellmaterial/gallery.py, agenda.py, files.py, folders.py  what Gallery, Calendar, Files and home folders show
     pshellmaterial/icons.py    icon folder, packs, shapes
     qml/M3/                 Material 3 components
     qml/Shell/              home, drawer, shade, recents, lock screen, windows, taskbar

@@ -12,7 +12,7 @@ from PySide6.QtCore import (Property, QCoreApplication, QEvent, QFile, QDate, QD
                             qVersion)
 from PySide6.QtGui import QKeyEvent, QFontDatabase, QGuiApplication, QIcon, QImage
 
-from . import agenda, apps, brand, config, device, files, gallery, icons, notifications, system, terminal
+from . import agenda, apps, brand, config, device, files, folders, gallery, icons, notifications, system, terminal
 from .theming import scheme
 from .theming.apply import Themer
 
@@ -185,7 +185,7 @@ class Backend(QObject):
             self._scheme = self._build_scheme()
         if not self._app_id and diff & {"seed", "dark", "style", "themeApps", "termColors", "termSize"}:
             self._apply_timer.start()
-        if diff & {"icons", "iconPack", "iconTheme", "iconShape", "cropIcons", "home", "dock"}:
+        if diff & {"icons", "iconPack", "iconTheme", "iconShape", "cropIcons", "home", "dock", "folders"}:
             self._icons_changed()
         if "language" in diff:
             self._use_language()
@@ -291,7 +291,7 @@ class Backend(QObject):
     rotates = Property(bool, lambda self: bool(os.environ.get("PSHELLMATERIAL_ROTATES")), constant=True)    # the session turns the screen
     software = Property(bool, lambda self: self._gpu == "software", constant=True)
     apps = Property("QVariantList", lambda self: self._sorted, notify=appsChanged)
-    home = Property("QVariantList", lambda self: [self._apps[i] for i in self._cfg["home"] if i in self._apps], notify=appsChanged)
+    home = Property("QVariantList", lambda self: folders.shown(self._cfg, self._apps), notify=appsChanged)
     dock = Property("QVariantList", lambda self: [self._apps[i] for i in self._cfg["dock"] if i in self._apps], notify=appsChanged)
     iconPacks = Property("QStringList", lambda self: self._library.packs(), notify=appsChanged)
     iconFiles = Property("QStringList", lambda self: [QUrl.fromLocalFile(f).toString() for f in self._library.user_files()], notify=appsChanged)
@@ -427,8 +427,26 @@ class Backend(QObject):
     @Slot(str, str, bool)
     def setPinned(self, where, app_id, on):
         """where: home or dock"""
+        if where == "home":
+            self._change(**folders.take(self._cfg, app_id, False))
         ids = [x for x in self._cfg[where] if x != app_id]
         self._change(**{where: ids + [app_id] if on else ids})
+
+    @Slot(str, str)
+    def putInFolder(self, app_id, target):
+        self._change(**folders.put(self._cfg, app_id, target))
+
+    @Slot(str)
+    def takeFromFolder(self, app_id):
+        self._change(**folders.take(self._cfg, app_id))
+
+    @Slot(str)
+    def undoFolder(self, folder_id):
+        self._change(**folders.undo(self._cfg, folder_id))
+
+    @Slot(str, str)
+    def nameFolder(self, folder_id, text):
+        self._change(**folders.name(self._cfg, folder_id, text))
 
     # --- hardware ---------------------------------------------------------
     def _refresh(self):

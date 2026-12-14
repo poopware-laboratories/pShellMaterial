@@ -56,7 +56,7 @@ Item {
         }
         GridView {
             id: grid
-            anchors { top: search.bottom; topMargin: 18; left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 10; rightMargin: 10 }
+            anchors { top: search.bottom; topMargin: 18; left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 10; rightMargin: letters.shown ? 30 : 10 }
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             interactive: contentHeight > height
@@ -73,8 +73,53 @@ Item {
                 onMenu: (cx, top) => root.shell.iconMenu(modelData, cx, top)
             }
         }
+        // Slide along the letters to get to an app.
+        Item {
+            id: letters
+            readonly property var all: {
+                const out = [], seen = {}
+                root.results.forEach((a, i) => { let c = a.name.normalize("NFD").charAt(0).toUpperCase(); if (c < "A" || c > "Z") c = "#"; if (!seen[c]) { seen[c] = true; out.push({ letter: c, at: i }) } })
+                return out
+            }
+            readonly property bool shown: !field.text && grid.visibleArea.heightRatio < 1 && all.length > 4
+            property int now: -1
+            visible: shown
+            anchors { right: parent.right; top: grid.top; bottom: parent.bottom; bottomMargin: 40 }
+            width: 30
+            readonly property real step: Math.min(26, height / all.length)
+            Repeater {
+                model: letters.all
+                Label {
+                    required property var modelData
+                    required property int index
+                    width: letters.width; height: letters.step; y: index * letters.step
+                    horizontalAlignment: Text.AlignHCenter
+                    text: modelData.letter; size: 11; strong: true
+                    color: index === letters.now ? Theme.primary : Theme.textDim
+                }
+            }
+            MouseArea {
+                anchors.fill: parent
+                preventStealing: true
+                function go(y) {
+                    const i = Math.max(0, Math.min(letters.all.length - 1, Math.floor(y / letters.step)))
+                    if (i !== letters.now) { letters.now = i; grid.positionViewAtIndex(letters.all[i].at, GridView.Beginning) }
+                }
+                onPressed: e => go(e.y)
+                onPositionChanged: e => go(e.y)
+                onReleased: letters.now = -1
+                onCanceled: letters.now = -1
+            }
+            Rectangle {
+                visible: letters.now >= 0
+                x: -72; y: Math.max(0, letters.now * letters.step - 20)
+                width: 56; height: 56; radius: 28; bottomRightRadius: 6
+                color: Theme.primary
+                Label { anchors.centerIn: parent; text: letters.now >= 0 ? letters.all[letters.now].letter : ""; size: 26; color: Theme.primaryInk }
+            }
+        }
         Rectangle {
-            visible: grid.visibleArea.heightRatio < 1
+            visible: grid.visibleArea.heightRatio < 1 && !letters.shown
             anchors.right: parent.right; width: 4; radius: 2
             color: Theme.textDim
             y: grid.y + grid.visibleArea.yPosition * grid.height; height: grid.visibleArea.heightRatio * grid.height

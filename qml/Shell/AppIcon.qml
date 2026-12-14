@@ -6,8 +6,7 @@ Item {
     property color ink: Theme.text
     property bool showLabel: Theme.cfg.labels
     property real iconSize: Theme.cfg.iconSize
-    readonly property bool themed: Theme.cfg.themedIcons && !(app && app.always)
-    readonly property bool picture: !themed && !!(app && app.image)
+    readonly property bool folder: !!(app && app.folder)
     signal launch(rect origin)
     signal menu(real cx, real top)
     // Hold, then move. Positions are in the window.
@@ -26,22 +25,18 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         scale: area.pressed ? 0.9 : 1
         Behavior on scale { NumberAnimation { duration: area.pressed ? Theme.fast : Theme.fx ? Theme.medium : Theme.fast; easing.type: Easing.BezierSpline; easing.bezierCurve: area.pressed ? Theme.emphasized : Theme.springyFast } }
-        IconPlate {
+        AppFace { anchors.fill: parent; visible: !root.folder; app: root.folder ? null : root.app }
+        Loader {
             anchors.fill: parent
-            visible: !root.picture
-            color: root.themed ? (Theme.dark ? Theme.secondaryContainer : Theme.primaryContainer) : root.app && root.app.shownColor || "transparent"
-            MIcon {
-                anchors.centerIn: parent
-                name: root.app ? root.app.shownGlyph : ""
-                size: root.iconSize * 0.5
-                color: root.themed ? (Theme.dark ? Theme.secondaryContainerInk : Theme.primaryContainerInk) : "white"
+            active: root.folder
+            sourceComponent: Item {
+                IconPlate { anchors.fill: parent; color: Theme.surface }
+                Grid {
+                    anchors.centerIn: parent
+                    columns: 2; spacing: root.iconSize * 0.04
+                    Repeater { model: root.app.folder.slice(0, 4); AppFace { required property var modelData; app: modelData; width: root.iconSize * 0.33; height: width } }
+                }
             }
-        }
-        Image {
-            anchors.fill: parent
-            visible: root.picture
-            source: root.picture ? root.app.image : ""
-            sourceSize: Qt.size(Math.ceil(root.iconSize * Screen.devicePixelRatio), Math.ceil(root.iconSize * Screen.devicePixelRatio))
         }
     }
     Label {
@@ -49,7 +44,7 @@ Item {
         anchors { top: plate.bottom; topMargin: 6; horizontalCenter: parent.horizontalCenter }
         width: parent.width - 4
         horizontalAlignment: Text.AlignHCenter
-        text: root.app ? root.app.name : ""
+        text: !root.app ? "" : root.folder ? root.app.label : root.app.name
         size: 12
         color: root.ink
     }

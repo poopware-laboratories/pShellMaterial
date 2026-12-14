@@ -308,6 +308,10 @@ class Power(QObject):
         self._player, self._plugged, self._low = sounds.Player(), None, False
         backend.systemChanged.connect(self._battery)
         self._can_sleep, self._busy, self._dark = False, False, time.monotonic()
+        self._presses, self._woke = None, -9.0
+        # A moment for the lock screen to be drawn, so that it is the first thing seen on waking.
+        self._nap = QTimer(self, singleShot=True, interval=1200)
+        self._nap.timeout.connect(lambda: None if self._on or self._busy else self.act("Suspend"))
         if not preview:
             self._idle.start()
             self.refreshVolume()
@@ -348,7 +352,7 @@ class Power(QObject):
 
     def _power_key(self, down):
         if down:
-            self._was_on = self._on
+            self._was_on = self._on and time.monotonic() - self._woke > 1      # not the press that just woke it
             if not self._on:
                 self.setScreen(True)
             self._hold.start()
@@ -356,6 +360,8 @@ class Power(QObject):
             self._hold.stop()
             if getattr(self, "_was_on", False):
                 self.setScreen(False)
+                if self._can_sleep and self._backend.cfg["powerSleeps"]:
+                    self._nap.start()
 
     def _held(self):
         self.setScreen(True)
@@ -463,11 +469,28 @@ class Power(QObject):
                 pass
             self.sleepChanged.emit()
 
+    @staticmethod
+    def _button_presses():
+        """How often a button woke the device or could have. A short press can be over before it arrives as a key."""
+        n = 0
+        for p in Path("/sys/class/wakeup").glob("*"):
+            try:
+                if any(w in (p / "name").read_text().lower() for w in ("pwrbutton", "pwrkey", "pwrctl", "powerkey", "gpio_keys", "gpio-keys")):
+                    n += int((p / "event_count").read_text())
+            except (OSError, ValueError):
+                pass
+        return n
+
     def _sleeping(self, going):
         if going:
+            self._presses = self._button_presses()
             self.lockNow.emit()
-        else:
-            self._dark = time.monotonic()
+            return
+        self._dark = time.monotonic()
+        if self._presses is not None and self._button_presses() > self._presses and not self._on:
+            self._woke = time.monotonic()
+            self.setScreen(True)
+        self._presses = None
 
     @Slot(str)
     def act(self, what):
