@@ -12,7 +12,7 @@ from PySide6.QtCore import (Property, QCoreApplication, QEvent, QFile, QDate, QD
                             qVersion)
 from PySide6.QtGui import QKeyEvent, QFontDatabase, QGuiApplication, QIcon, QImage
 
-from . import agenda, apps, brand, config, device, gallery, icons, notifications, system, terminal
+from . import agenda, apps, brand, config, device, files, gallery, icons, notifications, system, terminal
 from .theming import scheme
 from .theming.apply import Themer
 
@@ -641,7 +641,52 @@ class Backend(QObject):
 
     @Slot(str, result=bool)
     def trash(self, path):
-        return Path(path).is_file() and bool(QFile(path).moveToTrash())
+        return os.path.lexists(path) and bool(QFile(path).moveToTrash())
+
+    folderChanged = Signal()
+    transferred = Signal(str)          # empty, or what went wrong
+
+    @Slot(str, str, bool, str, result="QVariantList")
+    def folder(self, path, order, hidden, words):
+        """What the Files app lists. From then on, folderChanged tells when this folder changes."""
+        if not hasattr(self, "_folder_watch"):
+            self._folder_watch = QFileSystemWatcher(self)
+            self._folder_watch.directoryChanged.connect(lambda _: self.folderChanged.emit())
+        if self._folder_watch.directories() != [path]:
+            if self._folder_watch.directories():
+                self._folder_watch.removePaths(self._folder_watch.directories())
+            self._folder_watch.addPath(path)
+        return [dict(e, url=QUrl.fromLocalFile(e["path"]).toString()) for e in files.listing(path, order, hidden, words)]
+
+    @Slot(result="QVariantList")
+    def places(self):
+        """Folders people look for first, then the device and its memory cards."""
+        found = [{"name": name, "icon": icon, "path": str(path)} for name, icon, path in files.shelves(Path.home())]
+        for name, icon, path in [("This device", "smartphone", str(Path.home()))] + [(Path(c).name, "sd_card", c) for c in files.cards(Path.home().name)]:
+            try:
+                found.append(dict(files.space(path), name=name, icon=icon, path=path))
+            except OSError:
+                pass
+        return found
+
+    @Slot("QStringList", str, bool)
+    def transfer(self, paths, folder, move):
+        def work():
+            try:
+                files.transfer(paths, folder, move)
+                said = ""
+            except OSError as e:
+                said = str(e)
+            self.transferred.emit(said)
+        threading.Thread(target=work, daemon=True).start()
+
+    @Slot(str, str, result=bool)
+    def rename(self, path, name):
+        return files.rename(path, name)
+
+    @Slot(str, str, result=bool)
+    def makeFolder(self, folder, name):
+        return files.make(folder, name)
 
     @Slot(str, str, str, result="QVariantList")
     def events(self, text, first, last):

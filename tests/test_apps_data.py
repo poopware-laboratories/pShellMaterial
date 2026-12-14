@@ -6,7 +6,9 @@ import unittest
 from datetime import date, datetime
 from pathlib import Path
 
-from pshellmaterial import agenda, gallery, sounds
+from unittest import mock
+
+from pshellmaterial import agenda, files, gallery, sounds
 from pshellmaterial.theming import scheme
 
 
@@ -100,6 +102,69 @@ class TestWallpapers(unittest.TestCase):
         self.assertEqual(names, offered)
         self.assertEqual([n for n in names if n not in credits], [])
 
+
+class TestFiles(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.top = Path(self.tmp.name)
+        for name, text in (("b.txt", "1"), ("A.jpg", "22"), (".secret", ""), ("in/deep/b two.txt", "333")):
+            (self.top / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.top / name).write_text(text)
+        (self.top / "to").mkdir()
+
+    def names(self, *a, **k):
+        return [e["name"] for e in files.listing(str(self.top), *a, **k)]
+
+    def test_listing(self):
+        (self.top / "broken").symlink_to("/nowhere")
+        self.assertEqual(self.names(), ["in", "to", "A.jpg", "b.txt", "broken"])
+        self.assertEqual(self.names("large")[:3], ["in", "to", "A.jpg"])
+        self.assertIn(".secret", self.names(hidden=True))
+        self.assertEqual(self.names(words="B txt"), ["b two.txt", "b.txt"])
+        self.assertEqual(files.listing("/nowhere"), [])
+
+    def test_copy_keeps_both(self):
+        for _ in range(2):
+            files.transfer([self.top / "b.txt", self.top / "in"], self.top / "to")
+        self.assertEqual(sorted(os.listdir(self.top / "to")), ["b (2).txt", "b.txt", "in", "in (2)"])
+        self.assertTrue((self.top / "to/in (2)/deep/b two.txt").exists() and (self.top / "b.txt").exists())
+
+    def test_move(self):
+        files.transfer([self.top / "in"], self.top / "to", True)
+        self.assertTrue((self.top / "to/in/deep/b two.txt").exists() and not (self.top / "in").exists())
+        with self.assertRaisesRegex(OSError, "inside itself"):
+            files.transfer([self.top / "to"], self.top / "to/in", True)
+        files.transfer([self.top / "b.txt"], self.top, True)        # to where it already is
+        self.assertTrue((self.top / "b.txt").exists())
+
+    def test_move_to_another_drive(self):
+        away = mock.patch("os.rename", side_effect=OSError(18, "another drive"))
+        with away:
+            files.transfer([self.top / "in"], self.top / "to", True)
+        self.assertTrue((self.top / "to/in/deep/b two.txt").exists() and not (self.top / "in").exists())
+        # A full drive leaves the original alone and no half copy.
+        with away, mock.patch("shutil.copy2", side_effect=OSError(28, "No space left")), self.assertRaisesRegex(OSError, "doesn't fit"):
+            files.transfer([self.top / "b.txt"], self.top / "to", True)
+        self.assertTrue((self.top / "b.txt").exists() and not (self.top / "to/b.txt").exists())
+        # An original that can't be deleted never costs the copy.
+        with away, mock.patch("pathlib.Path.unlink"), self.assertRaisesRegex(OSError, "was copied"):
+            files.transfer([self.top / "b.txt"], self.top / "to", True)
+        self.assertEqual((self.top / "to/b.txt").read_text(), "1")
+
+    def test_shelves(self):
+        (self.top / "Pictures").mkdir()
+        (self.top / ".config").mkdir()
+        (self.top / ".config/user-dirs.dirs").write_text('# x\nXDG_DOWNLOAD_DIR="$HOME/in"\nXDG_MUSIC_DIR="$HOME/"\n')
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": ""}):
+            self.assertEqual([(n, p.name) for n, _, p in files.shelves(self.top)], [("Downloads", "in"), ("Pictures", "Pictures")])
+
+    def test_names(self):
+        self.assertFalse(files.rename(self.top / "b.txt", "A.jpg"))
+        self.assertFalse(files.rename(self.top / "b.txt", "../x"))
+        self.assertTrue(files.rename(self.top / "b.txt", "c.txt"))
+        self.assertTrue(files.make(self.top, "new"))
+        self.assertFalse(files.make(self.top, "new"))
 
 if __name__ == "__main__":
     unittest.main()

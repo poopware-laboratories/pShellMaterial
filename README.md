@@ -197,7 +197,7 @@ Flatpak apps cannot see these files unless you allow it.
     pshellmaterial/wayland.py   keys for apps with several keyboards, such as Firefox
     pshellmaterial/notifications.py  the notification service for other apps
     pshellmaterial/sounds.py    event sounds where feedbackd is missing
-    pshellmaterial/gallery.py, agenda.py  what Gallery and Calendar show
+    pshellmaterial/gallery.py, agenda.py, files.py  what Gallery, Calendar and Files show
     pshellmaterial/icons.py    icon folder, packs, shapes
     qml/M3/                 Material 3 components
     qml/Shell/              home, drawer, shade, recents, lock screen, windows, taskbar
@@ -226,7 +226,7 @@ On any computer, with real gestures and screenshots. The test's window must stay
     python3 tests/drive.py out/         # home, drawer, shade, settings
     python3 tests/drive_phone.py out/   # lock, calls, messages, keyboard, island
     python3 tests/drive_wide.py out/    # taskbar and floating windows
-    python3 tests/drive_apps.py out/    # Gallery and Calendar
+    python3 tests/drive_apps.py out/    # Gallery, Files and Calendar
     python3 tests/drive_setup.py out/   # the first-start setup; SIZE=1280x800 for a tablet
 
 On Linux, the Wayland session (needs xvfb):

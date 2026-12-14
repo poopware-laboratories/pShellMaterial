@@ -1,4 +1,4 @@
-"""Gallery and Calendar, by touch.
+"""Gallery, Files and Calendar, by touch.
 
     python3 tests/drive_apps.py OUT_DIR          SIZE=1280x800 for a tablet"""
 import json
@@ -67,6 +67,45 @@ tap(W / 2, H / 2, 900)
 g.back()
 wait()
 check("back returns to all pictures", g.property("current") == -1)
+call("goHome")
+wait(900)
+
+for name in ("Downloads", "Documents"):
+    (Path(home.name) / name).mkdir(exist_ok=True)
+(Path(home.name) / "Downloads/list.txt").write_text("milk")
+call("openById", "files")
+wait(1200)
+f = app(trail=..., carried=...)
+if any(not p["path"].startswith(home.name) for p in backend.places() if not p["path"].startswith(("/media", "/run/media"))):
+    raise SystemExit("Files would work outside the test's own folder")
+check("files starts with the places", find("Pictures") is not None and find("This device") is not None)
+shot("68-places")
+tap_on("Downloads", 700)
+x, y = find("list.txt")
+swipe(x, y, x, y, steps=2, hold=1000)
+check("holding a file picks it", f.property("count") == 1)
+shot("69-picked")
+tap_on("content_copy", 500)
+f.back()
+wait()
+tap_on("Documents", 700)
+tap_on("Copy here", 900)
+check("a file is copied", (Path(home.name) / "Documents/list.txt").read_text() == "milk" and (Path(home.name) / "Downloads/list.txt").exists())
+check("and the list shows it", find("list.txt") is not None)
+tap_on("create_new_folder", 700)
+app(hint="Name").setProperty("text", "Old")
+shot("70-new-folder")
+tap_on("Create", 700)
+check("a folder is made", (Path(home.name) / "Documents/Old").is_dir() and find("Old") is not None)
+f.back()
+wait()
+tap_on("Pictures", 900)
+tap_on("grid_view", 1500)
+check("the keyboard is gone", not f.property("activeFocus") or not app(hint="Name").property("input").property("activeFocus"))
+shot("71-grid")
+f.back()
+wait()
+check("back returns to the places", f.property("folder") == "")
 call("goHome")
 wait(900)
 
