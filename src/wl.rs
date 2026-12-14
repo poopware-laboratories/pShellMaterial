@@ -3,7 +3,7 @@
 //! Apps draw into shared memory. What changed is copied into the launcher's `App` layer, and nothing else is.
 
 use crate::apps::App;
-use crate::launcher::{Key, Touch};
+use crate::launcher::{Key, Touch, key_for};
 use crate::surface::{Rect, Surface};
 use std::collections::HashMap;
 use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
@@ -260,6 +260,8 @@ pub struct State {
     clipboard: Option<WlDataSource>,
     fingers: HashMap<i32, (ObjectId, (f32, f32))>,
     keymap: Option<(OwnedFd, u32)>,
+    /// Keys like Shift that are down on a real keyboard, and Caps Lock.
+    mods: (u32, u32),
 }
 
 struct Visitor;
@@ -289,18 +291,6 @@ fn keymap() -> Option<(OwnedFd, u32)> {
 }
 
 /// The key that makes this character on a US keyboard, and whether with shift.
-fn key_for(c: char) -> Option<(u32, bool)> {
-    const ROWS: [(u32, &str, &str); 4] = [(2, "1234567890-=", "!@#$%^&*()_+"), (16, "qwertyuiop[]", "QWERTYUIOP{}"), (30, "asdfghjkl;'`", "ASDFGHJKL:\"~"), (43, "\\zxcvbnm,./", "|ZXCVBNM<>?")];
-    for (from, plain, shifted) in ROWS {
-        for (row, shift) in [(plain, false), (shifted, true)] {
-            if let Some(i) = row.chars().position(|x| x == c) {
-                return Some((from + i as u32, shift));
-            }
-        }
-    }
-    (c == ' ').then_some((57, false))
-}
-
 fn now() -> u32 {
     let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: the kernel fills in the one struct given.
@@ -340,7 +330,7 @@ impl Server {
         dh.create_global::<State, ZwpTextInputManagerV2, ()>(1, ());
         let s = State {
             dh, k: scale.round().max(1.0) as i32, size: (w, h), area, surfs: HashMap::new(), order: vec![], tasks: vec![], next: 1, front: None, focus: None, damage: vec![], news: vec![], serial: 1,
-            keyboards: vec![], touches: vec![], texts: vec![], devices: vec![], clipboard: None, fingers: HashMap::new(), keymap: keymap(),
+            keyboards: vec![], touches: vec![], texts: vec![], devices: vec![], clipboard: None, fingers: HashMap::new(), keymap: keymap(), mods: (0, 0),
         };
         Ok(Server { display, socket, name, s })
     }
@@ -741,6 +731,34 @@ impl State {
         }
     }
 
+    /// A key of a real keyboard, as it is.
+    pub fn hard_key(&mut self, code: u16, v: i32) {
+        let bit = match code {
+            42 | 54 => 1,
+            29 | 97 => 4,
+            56 => 8,
+            125 | 126 => 64,
+            100 => 128,
+            _ => 0,
+        };
+        if v == 1 && code == 58 {
+            self.mods.1 ^= 2;
+        }
+        if v == 1 { self.mods.0 |= bit } else if v == 0 { self.mods.0 &= !bit }
+        if v > 1 {
+            return; // apps repeat keys themselves
+        }
+        let Some(f) = self.focus.as_ref().and_then(|o| self.surfs.get(o)).map(|s| s.res.id()) else { return };
+        let (t, mods) = (now(), self.mods);
+        let serial = self.serial();
+        for k in self.keyboards.iter().filter(|k| k.id().same_client_as(&f)) {
+            k.key(serial, t, code as u32, if v == 1 { wl_keyboard::KeyState::Pressed } else { wl_keyboard::KeyState::Released });
+            if bit != 0 || code == 58 {
+                k.modifiers(serial, mods.0, 0, mods.1, 0);
+            }
+        }
+    }
+
     pub fn back(&mut self) {
         self.press(KEY_BACK, false);
     }
@@ -1114,7 +1132,7 @@ impl Dispatch<WlSeat, ()> for State {
                     k.keymap(wl_keyboard::KeymapFormat::XkbV1, fd.as_fd(), *size);
                 }
                 if k.version() >= 4 {
-                    k.repeat_info(0, 400);
+                    k.repeat_info(25, 500);
                 }
                 if let Some(s) = st.focus.as_ref().and_then(|f| st.surfs.get(f)).filter(|s| s.res.id().same_client_as(&k.id())) {
                     k.enter(st.serial, &s.res, vec![]);

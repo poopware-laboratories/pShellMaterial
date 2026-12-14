@@ -29,6 +29,8 @@ mod recents;
 mod shade;
 mod settings;
 mod window;
+#[cfg(target_os = "linux")]
+pub use keys::key_for;
 pub use keys::{Key, Typing};
 pub use locker::Leave;
 pub use pop::Media;
@@ -115,6 +117,8 @@ pub enum Action {
     Quiet(&'static str),
     /// To the player: PlayPause, Next or Previous.
     Play(&'static str),
+    /// A key of a real keyboard, for the app in front.
+    Key(u16, i32),
     /// Ends an app.
     Close(String),
     /// Whether the fingerprint reader should wait for a finger.

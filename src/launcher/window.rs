@@ -269,6 +269,17 @@ impl Launcher {
         }
     }
 
+    /// Up and away, as if a finger had done it.
+    pub(super) fn leave_window(&mut self) {
+        let h = self.h as f32;
+        self.stamp_list();
+        self.stamp_host();
+        self.hide_keys(true);
+        if let Some(w) = self.window.as_mut() {
+            w.lift.go(h, 0.0);
+        }
+    }
+
     pub(super) fn window_tick(&mut self, dt: f32) -> bool {
         let h = self.h as f32;
         let Some(w) = self.window.as_mut() else { return false };

@@ -1,4 +1,4 @@
-//! Touchscreens and the power button, straight from the kernel.
+//! Touchscreens, buttons and keyboards, straight from the kernel. The pointer of a virtual machine counts as a finger.
 
 use crate::launcher::Touch;
 use std::fs::File;
@@ -12,6 +12,12 @@ const SLOT: u16 = 0x2f;
 const X: u16 = 0x35;
 const Y: u16 = 0x36;
 const FINGER: u16 = 0x39;
+const PEN_X: u16 = 0;
+const PEN_Y: u16 = 1;
+const KEY_A: usize = 30;
+const BUTTON: u16 = 0x110;
+const ON_PAD: usize = 0x145;
+const TOUCHING: u16 = 0x14a;
 const KEY_POWER: u16 = 116;
 const KEY_QUIETER: u16 = 114;
 const KEY_LOUDER: u16 = 115;
@@ -22,6 +28,9 @@ const SIZE: usize = WORDS + 8;
 pub struct Device {
     pub file: File,
     range: Option<[(i32, i32); 2]>,
+    keyboard: bool,
+    /// One pointer instead of fingers.
+    pointer: bool,
     slot: usize,
     fingers: [Finger; 10],
 }
@@ -42,6 +51,8 @@ pub enum Event {
     Power(bool),
     /// A volume button: -1 or 1 while it is held, then 0.
     Volume(i32),
+    /// A key of a real keyboard: its code, and 0 for up, 1 for down, 2 while it repeats.
+    Key(u16, i32),
 }
 
 fn range(f: &File, axis: u16) -> Option<(i32, i32)> {
@@ -53,6 +64,16 @@ fn range(f: &File, axis: u16) -> Option<(i32, i32)> {
     (ok && v[2] > v[1]).then_some((v[1], v[2]))
 }
 
+/// The keys and buttons a device has, as bits.
+fn keys(f: &File) -> [u8; 96] {
+    let mut v = [0u8; 96];
+    // EVIOCGBIT(EV_KEY).
+    let ask = 2u32 << 30 | (v.len() as u32) << 16 | (b'E' as u32) << 8 | (0x20 + EV_KEY as u32);
+    // SAFETY: the kernel writes at most the length given.
+    unsafe { libc::ioctl(f.as_raw_fd(), ask as _, v.as_mut_ptr()) };
+    v
+}
+
 pub fn devices() -> Vec<Device> {
     let mut out = vec![];
     for e in std::fs::read_dir("/dev/input").into_iter().flatten().flatten() {
@@ -61,8 +82,19 @@ pub fn devices() -> Vec<Device> {
         }
         use std::os::unix::fs::OpenOptionsExt;
         let Ok(file) = File::options().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(e.path()) else { continue };
-        let range = range(&file, X).zip(range(&file, Y)).map(|(x, y)| [x, y]);
-        out.push(Device { file, range, slot: 0, fingers: Default::default() });
+        let bits = keys(&file);
+        let has = |k: usize| bits[k / 8] >> (k % 8) & 1 == 1;
+        let axes = |x, y| range(&file, x).zip(range(&file, y)).map(|(x, y)| [x, y]);
+        let fingers = axes(X, Y);
+        let pointer = fingers.is_none() && (has(BUTTON as usize) || has(TOUCHING as usize)) && !has(ON_PAD);
+        let range = if pointer { axes(PEN_X, PEN_Y) } else { fingers };
+        let keyboard = has(KEY_A);
+        if keyboard {
+            // Otherwise what is typed, passwords too, also goes to the text console below.
+            // SAFETY: EVIOCGRAB takes a number.
+            unsafe { libc::ioctl(file.as_raw_fd(), 0x4004_4590u32 as _, 1) };
+        }
+        out.push(Device { file, range, keyboard, pointer, slot: 0, fingers: Default::default() });
     }
     out
 }
@@ -86,6 +118,10 @@ impl Device {
         match (kind, code) {
             (EV_KEY, KEY_POWER) if v < 2 => out.push(Event::Power(v == 1)),
             (EV_KEY, KEY_QUIETER | KEY_LOUDER) if v < 2 => out.push(Event::Volume(if v == 0 { 0 } else if code == KEY_LOUDER { 1 } else { -1 })),
+            (EV_KEY, BUTTON | TOUCHING) if self.pointer => self.fingers[0].down = v > 0,
+            (EV_ABS, PEN_X) if self.pointer => (self.fingers[0].at.0, self.fingers[0].moved) = (v, true),
+            (EV_ABS, PEN_Y) if self.pointer => (self.fingers[0].at.1, self.fingers[0].moved) = (v, true),
+            (EV_KEY, 1..=255) if self.keyboard => out.push(Event::Key(code, v)),
             (EV_ABS, SLOT) => self.slot = v.max(0) as usize,
             (EV_ABS, FINGER | X | Y) => {
                 let Some(f) = self.fingers.get_mut(self.slot) else { return };
@@ -120,11 +156,21 @@ mod tests {
 
     #[test]
     fn two_fingers() {
-        let mut d = Device { file: File::open("/dev/null").unwrap(), range: Some([(0, 1023), (0, 1023)]), slot: 0, fingers: Default::default() };
+        let mut d = Device { file: File::open("/dev/null").unwrap(), range: Some([(0, 1023), (0, 1023)]), keyboard: false, pointer: false, slot: 0, fingers: Default::default() };
         let mut out = vec![];
         for (k, c, v) in [(3, FINGER, 5), (3, X, 512), (3, Y, 256), (0, 0, 0), (3, SLOT, 1), (3, FINGER, 6), (3, X, 1), (0, 0, 0), (3, SLOT, 0), (3, X, 0), (0, 0, 0), (3, FINGER, -1), (0, 0, 0), (1, KEY_POWER, 1)] {
             d.take(k, c, v, 1280, 800, &mut out);
         }
         assert_eq!(out, [Event::Touch(Touch::Down, 0, 640.0, 200.0), Event::Touch(Touch::Down, 1, 1.25, 0.0), Event::Touch(Touch::Move, 0, 0.0, 200.0), Event::Touch(Touch::Up, 0, 0.0, 200.0), Event::Power(true)]);
+    }
+
+    #[test]
+    fn a_virtual_machine() {
+        let mut d = Device { file: File::open("/dev/null").unwrap(), range: Some([(0, 1023), (0, 1023)]), keyboard: true, pointer: true, slot: 0, fingers: Default::default() };
+        let mut out = vec![];
+        for (k, c, v) in [(3, PEN_X, 512), (3, PEN_Y, 256), (0, 0, 0), (1, BUTTON, 1), (0, 0, 0), (1, BUTTON, 0), (0, 0, 0), (1, 30, 1)] {
+            d.take(k, c, v, 1280, 800, &mut out);
+        }
+        assert_eq!(out, [Event::Touch(Touch::Down, 0, 640.0, 200.0), Event::Touch(Touch::Up, 0, 640.0, 200.0), Event::Key(30, 1)]);
     }
 }

@@ -12,6 +12,19 @@ pub enum Key {
     Hide,
 }
 
+/// The kernel's codes of the keys that write something, on an American keyboard.
+const ROWS: [(u16, &str, &str); 4] = [(2, "1234567890-=", "!@#$%^&*()_+"), (16, "qwertyuiop[]", "QWERTYUIOP{}"), (30, "asdfghjkl;'`", "ASDFGHJKL:\"~"), (43, "\\zxcvbnm,./", "|ZXCVBNM<>?")];
+/// The key for a letter, and whether it needs Shift.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn key_for(c: char) -> Option<(u32, bool)> {
+    let find = |(from, plain, shifted): (u16, &str, &str)| [(plain, false), (shifted, true)].into_iter().find_map(|(row, shift)| Some(((from as usize + row.find(c)?) as u32, shift)));
+    if c == ' ' { Some((57, false)) } else { ROWS.into_iter().find_map(find) }
+}
+fn char_for(code: u16, shift: bool) -> Option<char> {
+    let find = |(from, plain, shifted): (u16, &str, &str)| if shift { shifted } else { plain }.chars().nth(code.checked_sub(from)? as usize);
+    if code == 57 { Some(' ') } else { ROWS.into_iter().find_map(find) }
+}
+
 /// Who gets what is typed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Typing {
@@ -33,12 +46,14 @@ pub struct Keys {
     shift: u8, // 1: for one letter, 2: until pressed again
     shift_at: f64,
     page: usize,
+    /// Shift and Caps Lock of a real keyboard.
+    hard: (bool, bool),
     down: Vec<(i32, usize, f64)>, // finger, key, when it does its thing again
 }
 
 impl Keys {
     pub fn new() -> Keys {
-        Keys { up: Spring::new(0.0, 22.0, 0.5), to: Typing::Nobody, list: vec![], shift: 0, shift_at: -1.0, page: 0, down: vec![] }
+        Keys { up: Spring::new(0.0, 22.0, 0.5), to: Typing::Nobody, list: vec![], shift: 0, shift_at: -1.0, page: 0, hard: (false, false), down: vec![] }
     }
 }
 
@@ -258,6 +273,62 @@ impl Launcher {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn written(&self, code: u16) -> Option<char> {
+        let (shift, caps) = self.keys.hard;
+        let c = char_for(code, shift)?;
+        Some(if caps && c.is_ascii_alphabetic() { (c as u8 ^ 32) as char } else { c })
+    }
+    /// A key of a real keyboard, which is taken for an American one.
+    pub fn hard_key(&mut self, code: u16, v: i32) {
+        const ESC: u16 = 1;
+        const META: u16 = 125;
+        let down = v > 0;
+        match code {
+            42 | 54 => self.keys.hard.0 = down,
+            58 if v == 1 => self.keys.hard.1 ^= true,
+            _ => {}
+        }
+        if v == 1 {
+            self.set_screen(true);
+        }
+        if code == META && v == 1 && !self.locked() {
+            return if self.window.is_some() { self.leave_window() } else { self.home() };
+        }
+        let app = self.window.as_ref().is_some_and(|w| !w.id.starts_with('@')) && !self.locked() && self.shade.open.x == 0.0 && !self.recents.on;
+        if app {
+            return self.actions.push(Action::Key(code, v));
+        }
+        if !down {
+            return;
+        }
+        if self.locked() {
+            let k = match code {
+                14 => Key::Back,
+                28 | 96 => Key::Enter,
+                _ => match self.written(code) {
+                    Some(c) => Key::Char(c),
+                    None => return,
+                },
+            };
+            return self.lock_hard(k);
+        }
+        match (code, self.keys.to) {
+            (ESC, _) if self.shade.open.to > 0.0 => self.shade.open.go(0.0, 0.0),
+            (ESC, _) => match self.window.as_ref().map(|w| w.id.as_str()) {
+                Some(super::settings::PANEL) => self.settings_back(),
+                Some(id) if id.starts_with('@') => self.host_back(),
+                _ => self.home(),
+            },
+            (14, _) => self.typed(Key::Back),
+            (28 | 96, _) => self.typed(Key::Enter),
+            _ => {
+                if let Some(c) = self.written(code) {
+                    self.typed(Key::Char(c));
+                }
+            }
         }
     }
 

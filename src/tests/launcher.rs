@@ -1019,3 +1019,52 @@ fn the_first_setup_ends() {
         assert!(a.l.front().is_none() && a.l.cfg.on("setupDone"), "{w}x{h}");
     }
 }
+
+#[test]
+fn a_real_keyboard() {
+    let mut a = launcher(1280, 800, 3, &[]);
+    let press = |a: &mut Hand, codes: &[u16]| {
+        for &c in codes {
+            a.l.hard_key(c, 1);
+            a.l.hard_key(c, 0);
+        }
+        a.wait(0.8);
+    };
+    // Into a search field, with Shift and Caps Lock, which leaves digits alone.
+    let (x, y) = a.l.d.search.middle();
+    a.press(x, y);
+    a.wait(1.5);
+    a.l.hard_key(42, 1);
+    press(&mut a, &[30]);
+    a.l.hard_key(42, 0);
+    press(&mut a, &[48, 58, 46, 3, 58, 57, 32, 14]);
+    assert_eq!(a.l.query, "AbC2 ");
+    // The app in front gets its keys raw, and the key with the logo goes home.
+    a.l.launch("x1");
+    a.l.window_ready("x1");
+    a.wait(1.0);
+    a.l.actions();
+    press(&mut a, &[30]);
+    assert_eq!(a.l.actions(), [Action::Key(30, 1), Action::Key(30, 0)]);
+    press(&mut a, &[125]);
+    a.wait(0.6);
+    assert!(a.l.front().is_none());
+    // Escape goes back, and out.
+    a.l.show("notes", "");
+    a.wait(1.0);
+    press(&mut a, &[1]);
+    assert!(a.l.front().is_none());
+    a.l.lock_now();
+    a.wait(0.3);
+    press(&mut a, &[57]);
+    assert!(!a.l.locked());
+    for c in "aZ 1!\\|`~?".chars() {
+        let (code, shift) = keys::key_for(c).unwrap();
+        a.l.show_keys(Typing::Search);
+        a.l.query.clear();
+        if shift { a.l.hard_key(42, 1) }
+        a.l.hard_key(code as u16, 1);
+        a.l.hard_key(42, 0);
+        assert_eq!(a.l.query, c.to_string());
+    }
+}

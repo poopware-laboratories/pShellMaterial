@@ -438,6 +438,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                     l.finger(what, id, x, y, t);
                 }
                 Event::Volume(by) => l.volume_button(by, t),
+                Event::Key(code, v) => l.hard_key(code, v),
                 Event::Power(down) => l.power_button(down, t),
             }
             dirty = true;
@@ -459,6 +460,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 (Action::Launch(a), None) => l.window_gone(&a.id),
                 (Action::Finger(what, id, x, y), Some(s)) => s.s.finger(what, id, x, y),
                 (Action::Type(k), Some(s)) => s.s.typed(k),
+                (Action::Key(code, v), Some(s)) => s.s.hard_key(code, v),
                 (Action::Back, Some(s)) => s.s.back(),
                 (Action::Home, Some(s)) => s.s.go_home(),
                 (Action::Change(c), _) => device.change(c),

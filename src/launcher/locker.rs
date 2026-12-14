@@ -391,6 +391,19 @@ impl Launcher {
         }
         self.draw_lock();
     }
+    /// From a real keyboard: no need to swipe first.
+    pub(super) fn lock_hard(&mut self, k: Key) {
+        if self.lock.menu {
+            return;
+        }
+        if !self.lock.asking && !self.greeting() {
+            if !self.lock.vault.secure() {
+                return self.unlock();
+            }
+            self.lock.asking = true;
+        }
+        self.lock_key(k);
+    }
     fn lock_check(&mut self) {
         if self.lock.typed.is_empty() {
             return;
