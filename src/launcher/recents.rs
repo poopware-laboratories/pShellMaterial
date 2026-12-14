@@ -70,7 +70,10 @@ impl Launcher {
     }
     /// A finger came up from the bottom and rests there.
     fn recents_wanted(&mut self) -> bool {
-        let from_below = self.down.1 >= (self.h - self.nav()) as f32 - 4.0 * self.k && self.owners.iter().any(|o| o.1 == Owner::Shell);
+        let low = self.down.1 >= (self.h - self.nav()) as f32 - 4.0 * self.k;
+        // On the home screen the bar is hard to hit below the search bar, so the dock counts as well.
+        let dock = self.window.is_none() && self.grip == Grip::Sheet && self.down.1 >= (self.d.dock.y - self.px(12.0)) as f32 && self.sheet.x < self.h as f32 * 0.7;
+        let from_below = (low || dock) && self.owners.iter().any(|o| o.1 == Owner::Shell);
         let up = match (&self.window, self.mode) {
             (Some(_), Mode::Window) => self.lifted(),
             (None, Mode::Home) if self.grip == Grip::Sheet => self.sheet.x,
@@ -82,7 +85,7 @@ impl Launcher {
             return true;
         }
         let held = from_below && up > 50.0 * self.k;
-        if held && self.clock - self.recents.rest.2 > 0.18 {
+        if held && self.clock - self.recents.rest.2 > if low { 0.18 } else { 0.25 } {
             self.grip = Grip::None;
             self.open_recents();
         }

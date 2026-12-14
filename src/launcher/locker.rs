@@ -27,6 +27,9 @@ pub enum Leave {
     Off,
 }
 
+/// Seconds from turning the screen off by the button to sleeping.
+const NAP: f64 = 6.0;
+
 pub(super) struct Locker {
     pub(super) on: bool,
     pub(super) vault: Vault,
@@ -59,6 +62,8 @@ pub(super) struct Locker {
     held: Option<f64>,
     was_on: bool,
     woke: f64,
+    /// When the device was last back from sleeping.
+    back: f64,
     /// An app wants the screen to stay on.
     pub(super) awake: bool,
 
@@ -72,7 +77,7 @@ impl Locker {
     pub(super) fn new(vault: Vault) -> Locker {
         Locker {
             on: false, vault, asking: false, account: false, typed: String::new(), hint: String::new(), busy: None, hits: vec![], up: Spring::new(0.0, 16.0, 0.5), from: None, lit: None, scan: false, again: 0.0, misses: 0, people: vec![], who: 0, waited: 0,
-            dark: false, seen: 0.0, since: 0.0, nap: None, held: None, was_on: true, woke: -9.0, awake: false, menu: false, sure: None, choices: vec![],
+            dark: false, seen: 0.0, since: 0.0, nap: None, held: None, was_on: true, woke: -9.0, back: -9.0, awake: false, menu: false, sure: None, choices: vec![],
         }
     }
 }
@@ -484,15 +489,19 @@ impl Launcher {
         self.clock = t;
         if down {
             // Not the press that just woke it: that one can arrive late.
-            self.lock.was_on = !self.lock.dark && t - self.lock.woke > 5.0;
+            // Several presses while it was still waking up all mean the same.
+            self.lock.was_on = !self.lock.dark && t - self.lock.woke > 5.0 && t - self.lock.back > 1.5;
             self.lock.woke = -9.0;
             self.set_screen(true);
             self.lock.held = Some(t);
         } else if self.lock.held.take().is_some() && self.lock.was_on {
             self.set_screen(false);
             if self.system.can_sleep && self.cfg.on("powerSleeps") {
-                // Long enough to draw the lock screen, which is then the first thing seen on waking.
-                self.lock.nap = Some(t + 1.2);
+                // Falling asleep takes seconds in which no button works: only once nobody seems to want it back.
+                self.lock.nap = Some(t + NAP);
+                // What isn't on the disk yet would keep it from sleeping for seconds more.
+                // SAFETY: sync takes nothing and can't fail.
+                std::thread::spawn(|| unsafe { libc::sync() });
             }
         }
     }
@@ -502,7 +511,7 @@ impl Launcher {
             self.lock_now();
             return;
         }
-        self.lock.since = self.clock;
+        (self.lock.since, self.lock.back) = (self.clock, self.clock);
         if button && self.lock.dark {
             self.set_screen(true);
             self.lock.woke = self.clock;

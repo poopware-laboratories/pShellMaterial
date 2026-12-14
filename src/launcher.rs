@@ -1431,6 +1431,8 @@ impl Launcher {
                 }
                 self.show_keys(Typing::Search);
             }
+            // The bar at the bottom has nothing else to do here.
+            (_, Hit::Nothing) if !self.opened() && self.down.1 >= (self.h - self.nav()) as f32 => self.open_recents(),
             _ => {}
         }
     }

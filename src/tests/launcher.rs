@@ -798,13 +798,24 @@ fn the_power_button() {
     click(&mut a, 0.1);
     a.wait(1.0);
     assert_eq!(a.l.actions(), [Action::Screen(false)]);
-    a.wait(0.5);
+    for on in [true, false, true, false] {
+        click(&mut a, 0.1);
+        a.wait(1.4);
+        let turned: Vec<_> = a.l.actions().into_iter().filter(|a| !matches!(a, Action::Scan(_))).collect();
+        assert_eq!(turned, [Action::Screen(on)], "every press counts until it falls asleep");
+    }
+    a.wait(5.0);
     assert_eq!(a.l.actions(), [Action::Leave(Leave::Sleep)]);
     a.l.sleeps(true, false);
     a.l.sleeps(false, true);
     assert!(!a.l.is_dark());
-    click(&mut a, 0.1);
-    assert!(!a.l.is_dark(), "that press belongs to waking up");
+    for _ in 0..3 {
+        click(&mut a, 0.1);
+        a.wait(0.1);
+        assert!(!a.l.is_dark(), "those presses belong to waking up");
+    }
+    a.wait(6.0);
+    a.l.set_screen(true);
     a.l.actions();
     click(&mut a, 0.8);
     assert!(a.l.lock.menu && !a.l.is_dark());
@@ -1188,5 +1199,39 @@ fn the_device_is_turned() {
             a.l.home();
             a.wait(1.0);
         }
+    }
+}
+
+#[test]
+fn recents_from_home() {
+    for (w, h) in [(412, 869), (869, 412), (1280, 800)] {
+        let mut a = launcher(w, h, 10, &[]);
+        a.l.launch("notes");
+        a.l.window_ready("notes");
+        a.wait(1.0);
+        a.l.home();
+        a.wait(1.5);
+        let (x, dock) = (w as f32 / 2.0, a.l.d.dock.y as f32 + 4.0);
+        for (from, hold) in [(h as f32 - 2.0, true), (dock, true), (dock, false)] {
+            a.l.finger(Touch::Down, 1, x, from, a.t);
+            for i in 1..=10 {
+                a.wait(1.01 / 60.0);
+                a.l.finger(Touch::Move, 1, x, from - 20.0 * i as f32, a.t);
+            }
+            if hold {
+                a.wait(0.4);
+            }
+            a.l.finger(Touch::Up, 1, x, from - 200.0, a.t);
+            a.wait(1.0);
+            assert_eq!((a.l.recents.on, a.l.opened()), (hold, !hold), "{w}x{h} from {from}");
+            if hold {
+                assert_eq!(a.l.recents.list.len(), 1);
+            }
+            a.l.home();
+            a.wait(1.0);
+        }
+        a.press(x, h as f32 - 8.0);
+        a.wait(0.5);
+        assert!(a.l.recents.on, "a tap on the bar");
     }
 }
