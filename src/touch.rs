@@ -38,7 +38,8 @@ struct Finger {
 pub enum Event {
     /// What, which finger, and where.
     Touch(Touch, i32, f32, f32),
-    Power,
+    /// The power button, and whether it went down.
+    Power(bool),
     /// A volume button: -1 or 1 while it is held, then 0.
     Volume(i32),
 }
@@ -83,7 +84,7 @@ impl Device {
 
     fn take(&mut self, kind: u16, code: u16, v: i32, w: i32, h: i32, out: &mut Vec<Event>) {
         match (kind, code) {
-            (EV_KEY, KEY_POWER) if v == 1 => out.push(Event::Power),
+            (EV_KEY, KEY_POWER) if v < 2 => out.push(Event::Power(v == 1)),
             (EV_KEY, KEY_QUIETER | KEY_LOUDER) if v < 2 => out.push(Event::Volume(if v == 0 { 0 } else if code == KEY_LOUDER { 1 } else { -1 })),
             (EV_ABS, SLOT) => self.slot = v.max(0) as usize,
             (EV_ABS, FINGER | X | Y) => {
@@ -124,6 +125,6 @@ mod tests {
         for (k, c, v) in [(3, FINGER, 5), (3, X, 512), (3, Y, 256), (0, 0, 0), (3, SLOT, 1), (3, FINGER, 6), (3, X, 1), (0, 0, 0), (3, SLOT, 0), (3, X, 0), (0, 0, 0), (3, FINGER, -1), (0, 0, 0), (1, KEY_POWER, 1)] {
             d.take(k, c, v, 1280, 800, &mut out);
         }
-        assert_eq!(out, [Event::Touch(Touch::Down, 0, 640.0, 200.0), Event::Touch(Touch::Down, 1, 1.25, 0.0), Event::Touch(Touch::Move, 0, 0.0, 200.0), Event::Touch(Touch::Up, 0, 0.0, 200.0), Event::Power]);
+        assert_eq!(out, [Event::Touch(Touch::Down, 0, 640.0, 200.0), Event::Touch(Touch::Down, 1, 1.25, 0.0), Event::Touch(Touch::Move, 0, 0.0, 200.0), Event::Touch(Touch::Up, 0, 0.0, 200.0), Event::Power(true)]);
     }
 }

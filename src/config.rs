@@ -24,6 +24,9 @@ fn defaults() -> Map<String, Value> {
         "homeAt": {}, "folders": {}, "themedIcons": true, "iconSize": 56, "iconShape": "circle", "cropIcons": true,
         "iconTheme": "", "icons": {}, "statusPad": 20, "clockPos": "left", "clockSeconds": false,
         "cutout": "none", "cutX": 0.5, "cutY": 8.0, "cutW": 24.0, "cutH": 24.0, "cutOutline": false, "batteryStyle": "pill", "showNotifIcons": true, "fontScale": 1.0,
+        "screenTimeout": 60, "sleepAfter": 0, "powerSleeps": false, "tapToWake": false, "lockOnStart": true, "lockNotes": true,
+        "headsUp": true, "dnd": false, "sounds": true, "soundTheme": "", "muted": [], "themeApps": true, "island": true,
+        "showMobile": true, "showSpeed": false, "language": "", "setupDone": true, "animScale": 1.0,
         "backEdge": "both", "pill": true, "kbdHeight": 1.0, "kbdBorders": true,
         "termSize": 13.0, "termKeys": true, "termColors": true, "termAuto": false,
         "tiles": ["wifi","mobile","bluetooth","dnd","torch","airplane","dark","themed","rotate"]
@@ -75,7 +78,8 @@ impl Config {
 
     /// Only changes to painted content invalidate cached home layers.
     pub fn redraw_needed(&self, next: &Self) -> bool {
-        defaults().keys().any(|key| self.all.get(key) != next.all.get(key))
+        const UNSEEN: [&str; 14] = ["screenTimeout", "sleepAfter", "powerSleeps", "tapToWake", "lockOnStart", "headsUp", "dnd", "sounds", "soundTheme", "muted", "themeApps", "language", "setupDone", "animScale"];
+        defaults().keys().filter(|k| !UNSEEN.contains(&k.as_str())).any(|key| self.all.get(key) != next.all.get(key))
             || self.all.get("fontScale") != next.all.get("fontScale")
             || self.all.get("tiles") != next.all.get("tiles")
     }

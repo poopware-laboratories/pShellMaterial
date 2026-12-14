@@ -1,7 +1,7 @@
 //! The device's switches, sound and network, and notifications from other programs. Everything here may take
 //! long, so it happens on threads of its own and the results come back through a channel.
 
-use crate::launcher::{Change, Note, System};
+use crate::launcher::{Change, Leave, Note, System};
 use crate::line::{Heard, Order};
 use std::collections::HashMap;
 use std::io::Write;
@@ -16,6 +16,9 @@ pub enum Report {
     Note(Note),
     NoteGone(u32),
     Phone(Heard),
+    CanSleep(bool),
+    /// Going to sleep, or back and whether a button did that.
+    Sleeps(bool, bool),
 }
 
 /// Sends a report and wakes up the main loop.
@@ -127,6 +130,12 @@ impl Device {
         let light = light.and_then(|l| Some((l.join("brightness"), read(&l.join("max_brightness")).parse::<f32>().ok().filter(|m| *m > 0.0)?)));
         let tell = std::sync::Mutex::new(out.clone());
         let phone = crate::modem::start(move |h| drop(tell.lock().map(|t| t.send(Report::Phone(h)))));
+        let mine = out.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = logind(mine) {
+                eprintln!("no sleep or power button handling: {e}");
+            }
+        });
         let bus = listen(out).map_err(|e| eprintln!("notifications from apps are off: {e}")).ok();
         Ok(Device { changes, reports, wake, light, bus, phone })
     }
@@ -155,6 +164,52 @@ impl Device {
             eprintln!("notifications: {e}");
         }
     }
+}
+
+// --- org.freedesktop.login1 ----------------------------------------------
+
+const LOGIN: &str = "org.freedesktop.login1";
+fn manager(b: &zbus::blocking::Connection) -> zbus::Result<zbus::blocking::Proxy<'static>> {
+    zbus::blocking::Proxy::new(b, LOGIN, "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
+}
+
+/// How often a button woke the device or could have. A short press can be over before it arrives as a key.
+fn presses() -> u64 {
+    let names = ["pwrbutton", "pwrkey", "pwrctl", "powerkey", "gpio_keys", "gpio-keys"];
+    let all = std::fs::read_dir("/sys/class/wakeup").into_iter().flatten().flatten().map(|e| e.path());
+    all.filter(|p| names.iter().any(|n| read(&p.join("name")).to_lowercase().contains(n))).filter_map(|p| read(&p.join("event_count")).parse::<u64>().ok()).sum()
+}
+
+fn logind(out: Out) -> zbus::Result<()> {
+    let b = zbus::blocking::Connection::system()?;
+    let m = manager(&b)?;
+    // The shell decides what the button does. Held as long as this thread lives.
+    let _mine: zbus::zvariant::OwnedFd = m.call("Inhibit", &("handle-power-key:handle-suspend-key", "pShellMaterial", "The shell handles the buttons", "block"))?;
+    out.send(Report::CanSleep(m.call::<_, _, String>("CanSuspend", &())? == "yes"));
+    let mut before = 0;
+    for s in m.receive_signal("PrepareForSleep")? {
+        let going: bool = s.body().deserialize()?;
+        if going {
+            before = presses();
+        }
+        out.send(Report::Sleeps(going, !going && presses() > before));
+    }
+    Ok(())
+}
+
+pub fn leave(what: Leave) {
+    let name = match what {
+        Leave::Sleep => "Suspend",
+        Leave::Restart => "Reboot",
+        Leave::Off => "PowerOff",
+        Leave::Lock => return,
+    };
+    std::thread::spawn(move || {
+        let r = zbus::blocking::Connection::system().and_then(|b| manager(&b)?.call::<_, _, ()>(name, &false));
+        if let Err(e) = r {
+            eprintln!("{name}: {e}");
+        }
+    });
 }
 
 // --- org.freedesktop.Notifications --------------------------------------

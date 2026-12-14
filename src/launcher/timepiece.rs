@@ -15,10 +15,10 @@ use Button::*;
 pub(super) struct Clock {
     tab: usize,
     minutes: i32,
-    end: Option<f64>,
+    pub(super) end: Option<f64>,
     paused: Option<f64>,
     rang: bool,
-    start: Option<f64>,
+    pub(super) start: Option<f64>,
     elapsed: f64,
     hits: Vec<(Rect, Button)>,
     held: Option<(i32, Button)>,
@@ -98,7 +98,7 @@ impl Clock {
 impl Launcher {
     #[cfg(target_os = "linux")]
     pub fn clock_wait(&self) -> f64 {
-        if self.front() == Some(ID) && self.watch.tab == 2 && self.watch.start.is_some() { 0.1 } else { self.host_wait() }
+        if self.front() == Some(ID) && self.watch.tab == 2 && self.watch.start.is_some() { 0.1 } else { self.host_wait().min(self.lock_wait()) }
     }
     pub(super) fn timepiece_tick(&mut self, t: f64) {
         if self.watch.end.is_some_and(|e| t >= e) {

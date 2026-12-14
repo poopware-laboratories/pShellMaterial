@@ -44,6 +44,7 @@ struct Screen {
     w: i32,
     h: i32,
     crtc: crtc::Handle,
+    con: connector::Handle,
     planes: Vec<Plane>,
     /// The display controller wants colours that aren't multiplied with their opacity.
     straight: bool,
@@ -105,7 +106,7 @@ impl Screen {
         }
         let (w, h) = (mode.size().0 as i32, mode.size().1 as i32);
         let layered = planes.len() >= 3 && std::env::var_os("PSHELL_NO_PLANES").is_none();
-        let mut s = Screen { w, h, crtc, planes, straight: driver == "tegra", layered, card, pictures: Default::default(), whole: vec![], composite: Surface::default(), front: 0 };
+        let mut s = Screen { w, h, crtc, con: con.handle(), planes, straight: driver == "tegra", layered, card, pictures: Default::default(), whole: vec![], composite: Surface::default(), front: 0 };
         let first = s.picture(w,h,true)?;
         s.whole.push(first);
         // Light the screen with an empty picture; everything after this only changes planes.
@@ -124,6 +125,24 @@ impl Screen {
         s.card.atomic_commit(Flags::ALLOW_MODESET, r).map_err(|e| format!("can't take over the screen: {e}"))?;
         eprintln!("{driver} {w}x{h}, {} planes, {}", s.planes.len(), if s.layered { "layers in hardware" } else { "layers put together by the processor" });
         Ok(s)
+    }
+
+    /// The backlight, where there is one. Other screens are told to show nothing.
+    fn light(&self, on: bool) {
+        let mut any = false;
+        for e in std::fs::read_dir("/sys/class/backlight").into_iter().flatten().flatten() {
+            any |= std::fs::write(e.path().join("bl_power"), if on { "0" } else { "4" }).is_ok();
+        }
+        if !any {
+            let Ok(props) = self.card.get_properties(self.con) else { return };
+            for (&id, _) in props.iter() {
+                if self.card.get_property(id).is_ok_and(|p| p.name().to_bytes() == b"DPMS")
+                    && let Err(e) = self.card.set_property(self.con, id, if on { 0 } else { 3 })
+                {
+                    eprintln!("the screen doesn't turn {}: {e}", if on { "on" } else { "off" });
+                }
+            }
+        }
     }
 
     fn picture(&self, w: i32, h: i32, opaque: bool) -> Result<Picture, String> {
@@ -337,6 +356,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     let mut screen = Screen::open()?;
     let scale=o.display_scale(screen.w,screen.h);
     let mut l = Launcher::new(screen.w, screen.h, scale, cfg, apps)?;
+    l.lock_at_start();
     let mut hands = touch::devices();
     let device = Device::new().map_err(|e| e.to_string())?;
     if !o.open_settings || !l.open_settings() {
@@ -412,7 +432,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                     l.finger(what, id, x, y, t);
                 }
                 Event::Volume(by) => l.volume_button(by, t),
-                Event::Power => return Ok(()), // until there is a lock screen, this is the way out
+                Event::Power(down) => l.power_button(down, t),
             }
             dirty = true;
         }
@@ -438,6 +458,8 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 (Action::Change(c), _) => device.change(c),
                 (Action::Open(p), _) => crate::system::open_file(&p),
                 (Action::Run(a), _) => crate::system::start(&a),
+                (Action::Screen(on), _) => screen.light(on),
+                (Action::Leave(w), _) => crate::system::leave(w),
                 (Action::Phone(o), _) => drop(device.phone.send(o)),
                 (Action::NoteOpen(n), _) => device.note(n, true),
                 (Action::NoteGone(n), _) => device.note(n, false),
@@ -456,6 +478,8 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 }
                 Report::Note(n) => l.note(n),
                 Report::Phone(h) => l.hear(h),
+                Report::CanSleep(c) => l.set_can_sleep(c),
+                Report::Sleeps(going, button) => l.sleeps(going, button),
                 Report::NoteGone(n) => l.note_gone(n),
             }
         }
@@ -487,7 +511,11 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             }
             s.flush();
         }
-        if !waiting {
+        // In the dark there is nothing to draw for, only the clock goes on.
+        if l.is_dark() && !waiting {
+            l.tick(t, 1.0 / 60.0);
+            (moving, last, dirty) = (false, t, true);
+        } else if !waiting {
             let begin = Instant::now();
             let was = moving;
             moving = l.tick(t, if was { (t - last).min(0.1) as f32 } else { 1.0 / 60.0 });
@@ -551,6 +579,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             }
         }
     }
+    screen.light(true);
     if !steps.is_empty() {
         work.sort_by(f64::total_cmp);
         let (n, all) = (steps.len(), steps.iter().sum::<u32>());

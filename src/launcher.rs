@@ -23,10 +23,12 @@ pub mod cutout;
 mod timepiece;
 mod host;
 mod keys;
+mod locker;
 mod shade;
 mod settings;
 mod window;
 pub use keys::{Key, Typing};
+pub use locker::Leave;
 pub use shade::{Change, Note, System};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,8 +44,11 @@ pub enum Id {
     Level,
     List,
     Fab,
+    Lock,
+    /// A picture of the screen with something in front: the menu of the power button.
+    Cover,
 }
-pub const LAYERS: usize = 11;
+pub const LAYERS: usize = 13;
 
 /// A picture, and which part of it changed since the screen last took it.
 #[derive(Default)]
@@ -99,6 +104,9 @@ pub enum Action {
     Open(std::path::PathBuf),
     Run(Vec<String>),
     Phone(Order),
+    /// On or off.
+    Screen(bool),
+    Leave(Leave),
     Back,
     /// No app is in front any more.
     Home,
@@ -113,6 +121,7 @@ enum Owner {
     Shell,
     Keys,
     App,
+    Lock,
 }
 
 /// What the shell's own finger is for.
@@ -249,6 +258,7 @@ pub struct Launcher {
     window: Option<window::Window>,
     hosts: host::Hosts,
     pub line: Line,
+    lock: locker::Locker,
     /// Until when the calendar was looked at.
     reminded: Option<chrono::NaiveDateTime>,
     actions: Vec<Action>,
@@ -267,13 +277,14 @@ impl Launcher {
     pub fn new(w: i32, h: i32, k: f32, cfg: Config, apps: Vec<App>) -> Result<Launcher, String> {
         let theme = Theme::new(cfg.seed(), cfg.on("dark"), cfg.str("style"));
         let line = Line::load(cfg.dir());
+        let lock = locker::Locker::new(crate::lock::Vault::load(cfg.dir()));
         let mut l = Launcher {
             w, h, k, theme, apps, text: Text::new()?, faces: HashMap::new(), wall: Surface::default(), wall_under: None, layers: Default::default(),
             d: Self::dims(w, h, k, &cfg), cfg, placed: vec![], pages: 1, first: 0, now: String::new(), date: Default::default(), battery: None, wifi: false,
             page: Spring::new(0.0, 15.0, 0.5), sheet: Spring::new(0.0, 15.0, 0.5), roll: Roll::default(), letters: vec![], letter: None,
             stamped: false, square: false, flat: None, flat_left: 0, caught: false, over: Over::None, over_at: Rect::default(), over_from: (0.0, 0.0), zoom: Spring::new(1.0, 26.0, 0.004), grip: Grip::None, hit: Hit::Nothing,
             lit: None, down: (0.0, 0.0), last: (0.0, 0.0), from: 0.0, since: 0.0, edge: 0.0, speed: Speed::default(), clock: 0.0, carried: None,
-            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(), line, reminded: None,
+            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(), line, lock, reminded: None,
             actions: vec![], redraws: 0,
         };
         for id in [Id::Base, Id::App, Id::Keys, Id::List] {
@@ -300,6 +311,7 @@ impl Launcher {
         self.draw_calculator();
         self.draw_clock();
         self.host_again();
+        self.lock_changed();
     }
 
     fn dims(w: i32, h: i32, k: f32, cfg: &Config) -> Dims {
@@ -1033,19 +1045,32 @@ impl Launcher {
     /// Any finger on the screen. Typing and apps use them all, the shell itself only the first.
     pub fn finger(&mut self, what: Touch, id: i32, x: f32, y: f32, t: f64) {
         self.clock = t;
+        if self.wakes(what) {
+            self.owners.retain(|o| o.0 != id);
+            return;
+        }
+        if self.lock.menu {
+            return self.menu_touch(what, x, y);
+        }
+        let locked = self.locked();
         let owner = if what == Touch::Down {
-            let busy = self.owners.iter().any(|o| o.1 == Owner::Shell);
+            let busy = self.owners.iter().any(|o| matches!(o.1, Owner::Shell | Owner::Lock));
             let a = self.app_area();
-            let o = if self.shade.open.x > 0.0 {
+            let keys = self.keys.to != Typing::Nobody && y >= self.h as f32 - self.keys.up.x && y < (self.h - self.nav()) as f32;
+            let o = if locked {
+                if keys { Owner::Keys } else { Owner::Lock }
+            } else if self.lock.on && y < self.d.status as f32 {
+                return; // a call in front of the lock: nothing else is open
+            } else if self.shade.open.x > 0.0 {
                 Owner::Shell
-            } else if self.keys.to != Typing::Nobody && y >= self.h as f32 - self.keys.up.x && y < (self.h - self.nav()) as f32 {
+            } else if keys {
                 Owner::Keys
             } else if self.settled() && a.has(x, y) && !self.at_edge(x) {
                 Owner::App
             } else {
                 Owner::Shell
             };
-            if o == Owner::Shell && busy {
+            if matches!(o, Owner::Shell | Owner::Lock) && busy {
                 return;
             }
             self.owners.retain(|o| o.0 != id);
@@ -1060,6 +1085,7 @@ impl Launcher {
         };
         match owner {
             Owner::Keys => self.keys_touch(what, id, x, y),
+            Owner::Lock => self.lock_touch(what, x, y),
             Owner::App if self.front() == Some(timepiece::ID) => self.clock_touch(what,id,x,y),
             Owner::App if self.front() == Some(calculator::ID) => self.calc_touch(what,id,x,y),
             Owner::App if self.front() == Some(settings::PANEL) => self.settings_touch(what,id,x,y),
@@ -1427,7 +1453,7 @@ impl Launcher {
         }
         self.shade.open.step(dt);
         let others = self.keys_tick(dt) | self.window_tick(dt) | self.shade.open.moving();
-        let others = self.settings_tick(dt) | self.host_tick(dt) | self.level_tick() | others;
+        let others = self.settings_tick(dt) | self.host_tick(dt) | self.lock_tick(dt) | self.level_tick() | others;
         let above = self.over != Over::None || self.shade.open.x > 0.0 || self.shade.level_until > self.clock;
         let flat = above && !self.page.moving() && self.grip != Grip::Pages && !self.opened();
         match (flat, self.flat.is_some()) {
@@ -1474,6 +1500,7 @@ impl Launcher {
         }
         self.draw_frame();
         self.shade_changed();
+        self.lock_changed();
     }
     /// For finding faults.
     pub fn state(&self) -> String {
@@ -1488,8 +1515,27 @@ impl Launcher {
     /// What is on the screen now, bottom to top, never more than three.
     pub fn scene(&mut self) -> Vec<Put> {
         let (w, h) = (self.w, self.h);
+        if self.lock.menu {
+            let all = Rect::new(0, 0, w, h);
+            return vec![Put { id: Id::Cover, from: all, to: all }];
+        }
         let up = self.keys.up.x.round() as i32;
         let keys = (up > 0).then_some(Put { id: Id::Keys, from: Rect::new(0, 0, w, up), to: Rect::new(0, h - up, w, up) });
+        if let Some(lock) = self.lock_put() {
+            if lock.from.y == 0 {
+                return [Some(lock), keys.or_else(|| self.level_put())].into_iter().flatten().collect();
+            }
+            // On its way up: what comes out below it.
+            let mut out = self.scene_below(None);
+            out.truncate(2);
+            out.push(lock);
+            return out;
+        }
+        self.scene_below(keys)
+    }
+
+    fn scene_below(&mut self, keys: Option<Put>) -> Vec<Put> {
+        let (w, h) = (self.w, self.h);
         let shade = self.shade_put();
         let level = if shade.is_none() { self.level_put() } else { None };
         if self.settled() {

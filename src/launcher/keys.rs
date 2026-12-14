@@ -21,6 +21,8 @@ pub enum Typing {
     App,
     /// One of the shell's own apps.
     Native,
+    /// The password on the lock screen.
+    Lock,
 }
 
 pub struct Keys {
@@ -235,6 +237,7 @@ impl Launcher {
         match (self.keys.to, k) {
             (Typing::Settings, _) => self.settings_key(k),
             (Typing::Native, _) => self.host_key(k),
+            (Typing::Lock, _) => self.lock_key(k),
             (Typing::App, _) => self.actions.push(Action::Type(k)),
             (Typing::Search, Key::Char(c)) => {
                 self.query.push(c);

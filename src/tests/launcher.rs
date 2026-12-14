@@ -705,3 +705,119 @@ fn random_fingers_in_our_apps() {
         }
     }
 }
+
+/// A shell with a PIN of 1234, in a folder of its own.
+fn pinned(name: &str, w: i32, h: i32) -> (Hand, std::path::PathBuf) {
+    let d = std::env::temp_dir().join(format!("pshell-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    crate::lock::Vault::load(&d).change("", crate::lock::Method::Pin, "1234").unwrap();
+    let l = Launcher::new(w, h, 1.0, Config::load(&d.join("settings.json")), crate::apps::all(false)).unwrap();
+    (Hand { l, t: 1.0 }, d)
+}
+impl Hand {
+    fn pin(&mut self, digits: &str) {
+        let (w, h) = (self.l.w as f32, self.l.h as f32);
+        self.pull((w / 2.0, h * 0.9), (w / 2.0, h * 0.5));
+        for c in digits.chars().chain(['>']) {
+            let r = self.l.lock.hits[match c { '0' => 10, '>' => 11, c => c as usize - '1' as usize }].0;
+            self.press((r.x + r.w / 2) as f32, (r.y + r.h / 2) as f32);
+        }
+        while self.l.lock.busy.is_some() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.wait(0.02);
+        }
+        self.wait(1.0);
+    }
+}
+
+#[test]
+fn locking() {
+    for (w, h) in [(412, 869), (1280, 800), (720, 1280)] {
+        let (mut a, d) = pinned(&format!("lock{w}"), w, h);
+        a.l.launch("notes");
+        a.l.lock_at_start();
+        a.wait(1.0);
+        let only = |a: &mut Hand| a.l.scene().iter().all(|p| p.id == Id::Lock);
+        assert!(only(&mut a));
+        // Nothing gets past it: not the panel, not home, not the app.
+        a.pull((w as f32 / 2.0, 3.0), (w as f32 / 2.0, h as f32 * 0.8));
+        a.pull((w as f32 / 2.0, h as f32 - 3.0), (w as f32 / 2.0, 100.0));
+        a.l.typed(Key::Char('x'));
+        a.wait(1.0);
+        assert!(only(&mut a) && a.l.shade.open.x == 0.0 && a.l.front() == Some("@notes"));
+        a.pull((w as f32 / 2.0, h as f32 * 0.3), (w as f32 / 2.0, h as f32 * 0.6));
+        a.pin("1235");
+        assert!(a.l.lock.on && a.l.lock.hint == "That is not right");
+        a.l.lock_now();
+        a.pin("1234");
+        assert!(!a.l.lock.on && a.l.scene()[0].id == Id::App);
+        assert_eq!(a.l.layers[Id::Lock as usize].s.w, 1);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}
+
+#[test]
+fn calls_while_locked() {
+    use crate::line::{Heard, State};
+    let (mut a, d) = pinned("lockcall", 412, 869);
+    a.l.lock_now();
+    a.l.hear(Heard::Modem(true));
+    a.l.hear(Heard::Call { number: "123".into(), incoming: true, state: State::Incoming });
+    let seen = |a: &mut Hand| a.l.scene().into_iter().map(|p| p.id).collect::<Vec<_>>();
+    for _ in 0..60 {
+        a.wait(0.02);
+        assert!(!seen(&mut a).contains(&Id::Pages), "home shows behind the call");
+    }
+    assert!(seen(&mut a).contains(&Id::App));
+    a.pull((200.0, 3.0), (200.0, 700.0));
+    assert!(a.l.shade.open.x == 0.0);
+    a.l.hear(Heard::State(State::Ended));
+    for _ in 0..60 {
+        a.wait(0.02);
+        assert!(!seen(&mut a).contains(&Id::Pages));
+    }
+    assert!(a.l.lock.on && seen(&mut a) == [Id::Lock]);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn the_power_button() {
+    let mut a = launcher(412, 869, 0, &[("screenTimeout", 5.into()), ("powerSleeps", true.into())]);
+    a.l.set_can_sleep(true);
+    a.wait(1.0);
+    a.l.actions();
+    let click = |a: &mut Hand, s: f64| {
+        a.l.power_button(true, a.t);
+        a.wait(s);
+        a.l.power_button(false, a.t);
+    };
+    a.wait(6.0);
+    assert!(a.l.is_dark() && a.l.actions().contains(&Action::Screen(false)), "goes off by itself");
+    a.press(200.0, 400.0);
+    assert!(a.l.is_dark());
+    click(&mut a, 0.1);
+    assert!(!a.l.is_dark() && a.l.lock.on, "the press that wakes doesn't turn it off again");
+    a.pull((200.0, 800.0), (200.0, 100.0));
+    a.wait(1.0);
+    assert!(!a.l.lock.on, "without a PIN a swipe is enough");
+    a.l.actions();
+    click(&mut a, 0.1);
+    a.wait(1.0);
+    assert_eq!(a.l.actions(), [Action::Screen(false)]);
+    a.wait(0.5);
+    assert_eq!(a.l.actions(), [Action::Leave(Leave::Sleep)]);
+    a.l.sleeps(true, false);
+    a.l.sleeps(false, true);
+    assert!(!a.l.is_dark());
+    click(&mut a, 0.1);
+    assert!(!a.l.is_dark(), "that press belongs to waking up");
+    a.l.actions();
+    click(&mut a, 0.8);
+    assert!(a.l.lock.menu && !a.l.is_dark());
+    let off = a.l.lock.choices.last().unwrap().0;
+    let at = ((off.x + 20) as f32, (off.y + 20) as f32);
+    a.press(at.0, at.1);
+    assert!(a.l.lock.menu && !a.l.actions().contains(&Action::Leave(Leave::Off)), "asks first");
+    a.press(at.0, at.1);
+    assert!(!a.l.lock.menu && a.l.actions().contains(&Action::Leave(Leave::Off)));
+}
