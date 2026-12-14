@@ -97,6 +97,7 @@ impl Launcher {
         s.clear(s.bounds(), 0);
         let k = self.k;
         let px = |v: f32| (v * k).round() as i32;
+        let battery = if wide {None} else {self.battery.map(|(n,c)|self.battery_icon(n,c,self.theme.text))};
         let t = &self.theme;
         let solid = |c: u32| 0xff00_0000 | c;
         let (ink, dim) = (solid(t.text), solid(t.text_dim));
@@ -127,12 +128,15 @@ impl Launcher {
         let r = px(28.0) as f32;
         self.shade.card = Rect::new(0, 0, at.w, h);
         s.round_corners(self.shade.card, [if wide { r } else { 0.0 }, if wide { r } else { 0.0 }, r, r], solid(t.container));
+        if let Some(g)=battery {
+            s.draw(&g,g.bounds(),at.w-px(20.)-g.w,(self.d.status-g.h)/2,1.);
+        }
         let mut hits = vec![];
         let mut y = top;
 
-        let l = self.text.line(&self.now, 36.0 * k, Weight::Regular, w as f32);
+        let l = self.text.line(&self.now, if self.now.len()>5 {24.0*k} else {32.0*k}, Weight::Regular, w as f32*0.48);
         self.text.draw(&mut s, &l, (pad + px(6.0)) as f32, (y + px(42.0)) as f32, ink);
-        let l = self.text.line(&format!("{}, {}", self.date.0, self.date.1), 13.5 * k, Weight::Medium, w as f32 * 0.6);
+        let l = self.text.line(&format!("{}, {}", self.date.0, self.date.1), 13.5 * k, Weight::Medium, (w-px(68.)) as f32-l.width);
         self.text.draw(&mut s, &l, (pad + w - px(52.0)) as f32 - l.width, (y + px(38.0)) as f32, dim);
         let gear = Rect::new(pad + w - px(44.0), y + px(10.0), px(44.0), px(44.0));
         let g = icons::glyph("settings", px(22.0), t.text_dim);
@@ -229,6 +233,7 @@ impl Launcher {
                 }
             }
             self.settings_slider(settings::Control::Brightness);
+            self.refresh_network_page();
             self.settings_slider(settings::Control::Volume);
             self.shade_changed();
         }

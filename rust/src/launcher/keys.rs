@@ -16,6 +16,7 @@ pub enum Key {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Typing {
     Nobody,
+    Settings,
     Search,
     App,
 }
@@ -40,13 +41,18 @@ impl Keys {
 const PAGES: [[&str; 3]; 3] = [["qwertyuiop", "asdfghjkl", "zxcvbnm"], ["1234567890", "@#$%&-+()", "*\"':;!?"], ["~`|<>[]{}^", "€£¥°§_=/\\", "«»¿¡…–•"]];
 
 impl Launcher {
+    fn key_row(&self) -> i32 {
+        let factor=self.cfg.all["kbdHeight"].as_f64().unwrap_or(1.).clamp(0.8,1.3) as f32;
+        self.px(56.*factor).min(((self.h-self.d.status-self.nav()-self.px(132.))/4).max(self.px(30.)))
+    }
+
     pub(super) fn keys_height(&self) -> i32 {
-        4 * self.px(56.0) + self.px(8.0) + self.nav()
+        4 * self.key_row() + self.px(8.0) + self.nav()
     }
 
     /// Draws all keys: when it comes up and when they change.
     fn draw_keys(&mut self) {
-        let (w, h, row, side) = (self.w, self.keys_height(), self.px(56.0), self.px(4.0));
+        let (w, h, row, side) = (self.w, self.keys_height(), self.key_row(), self.px(4.0));
         let unit = (w - 2 * side) as f32 / 10.0;
         self.keys.list.clear();
         let mut put = |line: i32, at: &mut f32, wide: f32, k: Key| {
@@ -99,6 +105,7 @@ impl Launcher {
         if pressed {
             back = mix(back, ink, 0.25);
         }
+        if plain && !pressed && !self.cfg.on("kbdBorders") {back=t.container;}
         let under = 0xff00_0000 | t.container;
         let (word, glyph) = match key {
             Key::Char(' ') => (String::new(), ""),
@@ -221,6 +228,7 @@ impl Launcher {
 
     fn typed(&mut self, k: Key) {
         match (self.keys.to, k) {
+            (Typing::Settings, _) => self.settings_key(k),
             (Typing::App, _) => self.actions.push(Action::Type(k)),
             (Typing::Search, Key::Char(c)) => {
                 self.query.push(c);

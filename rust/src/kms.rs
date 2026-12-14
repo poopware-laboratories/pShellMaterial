@@ -51,6 +51,7 @@ struct Screen {
     layered: bool,
     pictures: [Option<Picture>; LAYERS],
     whole: Vec<Picture>,
+    composite: Surface,
     front: usize,
 }
 
@@ -104,11 +105,9 @@ impl Screen {
         }
         let (w, h) = (mode.size().0 as i32, mode.size().1 as i32);
         let layered = planes.len() >= 3 && std::env::var_os("PSHELL_NO_PLANES").is_none();
-        let mut s = Screen { w, h, crtc, planes, straight: driver == "tegra", layered, card, pictures: Default::default(), whole: vec![], front: 0 };
-        for _ in 0..2 {
-            let p = s.picture(w, h, true)?;
-            s.whole.push(p);
-        }
+        let mut s = Screen { w, h, crtc, planes, straight: driver == "tegra", layered, card, pictures: Default::default(), whole: vec![], composite: Surface::default(), front: 0 };
+        let first = s.picture(w,h,true)?;
+        s.whole.push(first);
         // Light the screen with an empty picture; everything after this only changes planes.
         let mut r = AtomicModeReq::new();
         let cp = named(&s.card, s.card.get_properties(con.handle()).map_err(text)?)?;
@@ -199,11 +198,24 @@ impl Screen {
                 Ok(()) => return Ok(()),
             }
         }
+        // Allocate the second scanout buffer only when we actually need software composition.
+        if self.whole.len() == 1 {
+            let next = self.picture(self.w,self.h,true).map_err(bad)?;
+            self.whole.push(next);
+        }
         self.front ^= 1;
-        let mut s = Surface::new(self.w, self.h);
-        l.compose(&mut s);
-        let all = s.bounds();
-        copy(&self.card, &mut self.whole[self.front], &s, all, false)?;
+        let all = Rect::new(0,0,self.w,self.h);
+        if let [p] = scene.as_slice() && p.id == Id::App && p.from == all && p.to == all {
+            copy(&self.card,&mut self.whole[self.front], &l.layers[Id::App as usize].s,all,false)?;
+        } else {
+            if self.composite.w != self.w || self.composite.h != self.h {
+                self.composite = Surface::new(self.w,self.h);
+            }
+            l.compose_scene(&mut self.composite,&scene);
+            copy(&self.card,&mut self.whole[self.front],&self.composite,all,false)?;
+        }
+        // Software composition always consumes the complete scene.
+        for layer in &mut l.layers {layer.damage.clear();}
         let mut r = AtomicModeReq::new();
         self.plane(&mut r, 0, Some((self.whole[self.front].fb, all, all))).map_err(bad)?;
         for i in 1..self.planes.len() {
@@ -323,13 +335,14 @@ extern "C" fn shot(_: libc::c_int) {
 
 pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     let mut screen = Screen::open()?;
-    let mut l = Launcher::new(screen.w, screen.h, o.scale, cfg, apps)?;
+    let scale=o.display_scale(screen.w,screen.h);
+    let mut l = Launcher::new(screen.w, screen.h, scale, cfg, apps)?;
     let mut hands = touch::devices();
     let device = Device::new().map_err(|e| e.to_string())?;
     if !o.open_settings || !l.open_settings() {
         device.change(Change::Refresh);
     }
-    let mut apps = match Server::new(screen.w, screen.h, o.scale, l.app_area()) {
+    let mut apps = match Server::new(screen.w, screen.h, scale, l.app_area()) {
         Ok(s) => Some(s),
         Err(e) => {
             eprintln!("apps can't open: {e}");
@@ -364,7 +377,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             }
         }
         if t >= minute {
-            let (time, day, date) = clock(l.cfg.on("clock24"));
+            let (time, day, date) = clock(l.cfg.on("clock24"),l.cfg.on("clockSeconds"));
             l.set_time(&time, &day, &date);
             if t >= slow {
                 if std::env::var_os("PSHELL_STILL").is_none() {
@@ -385,7 +398,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                     }
                 }
             }
-            (minute, dirty) = (t + 1.0, true);
+            minute=t+1.;
         }
         if o.seconds.is_some_and(|s| t - 1.0 > s) || demo.as_ref().is_some_and(|d| d.next >= d.steps.len() && !moving) {
             break;
@@ -482,7 +495,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                     Err(e) => return Err(text(e)),
                 }
                 dirty = false;
-                if moving {
+                if moving && demo.is_some() {
                     work.push(begin.elapsed().as_secs_f64() * 1000.0);
                 } else {
                     seen = None;
@@ -499,7 +512,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
         }
         let mut fds: Vec<libc::pollfd> = std::iter::once(screen.card.0.as_raw_fd()).chain(hands.iter().map(|d| d.file.as_raw_fd())).chain([device.wake.as_raw_fd()]).chain(apps.iter_mut().flat_map(|a| a.fds())).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
         let next = demo.as_ref().and_then(|d| d.steps.get(d.next)).map_or(f64::MAX, |s| s.0);
-        let rest = if waiting { 100.0 } else if moving { 4.0 } else if apps.as_ref().is_some_and(|a| a.s.waiting()) { 16.0 } else { ((minute.min(next) - now()) * 1000.0).clamp(1.0, 1000.0) };
+        let rest = if waiting { 100.0 } else if moving { 4.0 } else if apps.as_ref().is_some_and(|a| a.s.waiting()) { 16.0 } else { ((minute.min(next) - now()) * 1000.0).clamp(1.0, 1000.0*l.clock_wait()) };
         // SAFETY: the list outlives the call and its length is right.
         unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, rest as i32) };
         if fds[0].revents & libc::POLLIN != 0 {
@@ -510,7 +523,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                         a.s.frames_done();
                         drawn = now();
                     }
-                    if moving {
+                    if moving && demo.is_some() {
                         if let Some(s) = seen {
                             steps.push(f.frame.wrapping_sub(s));
                         }

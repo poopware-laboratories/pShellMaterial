@@ -43,7 +43,7 @@ impl Launcher {
     }
 
     pub(super) fn launch_from(&mut self, id: &str, from: Rect) {
-        self.open_window(id, from, id == "settings" && self.tablet_settings());
+        self.open_window(id, from, matches!(id, "settings" | "calculator" | "clock") && self.w >= self.px(280.) && self.h >= self.px(310.));
     }
 
     pub(super) fn open_window(&mut self, id: &str, from: Rect, native: bool) {
@@ -58,10 +58,15 @@ impl Launcher {
         self.window = Some(Window { id: id.into(), ready: false, from, open, lift: Spring::new(0.0, 16.0, 0.5), zone: Zone::Nothing });
         if native {
             let win = self.window.as_mut().unwrap();
-            win.id = settings::PANEL.into();
+            win.id = if id=="clock"{timepiece::ID}else if id == "calculator" { calculator::ID } else { settings::PANEL }.into();
             win.ready = true;
             self.panel = settings::Panel::default();
             self.actions.push(Action::Home);
+            if id=="clock"{self.draw_clock();return}
+            if id == "calculator" {
+                self.draw_calculator();
+                return;
+            }
             self.actions.push(Action::Change(Change::Refresh));
             self.draw_settings();
             return;
@@ -97,7 +102,7 @@ impl Launcher {
         let s = &mut self.layers[Id::App as usize].s;
         s.clear(Rect::new(0, 0, w, st), back);
         s.clear(Rect::new(0, h - nav, w, nav), back);
-        if !self.window.as_ref().is_some_and(|w| w.id == settings::PANEL) { s.draw(&g, g.bounds(), w - (40.0 * self.k) as i32, h - nav + (nav - g.h) / 2, 0.8); }
+        if !self.window.as_ref().is_some_and(|w| matches!(w.id.as_str(), settings::PANEL | calculator::ID | timepiece::ID)) { s.draw(&g, g.bounds(), w - (40.0 * self.k) as i32, h - nav + (nav - g.h) / 2, 0.8); }
         self.draw_pill(Id::App, h - nav, ink);
         self.status_on(Id::App, 0, ink, false);
         self.drew(Id::App, Rect::new(0, 0, w, st));
@@ -105,6 +110,7 @@ impl Launcher {
     }
 
     pub(super) fn draw_pill(&mut self, on: Id, top: i32, ink: u32) {
+        if !self.cfg.on("pill") { return; }
         let (w, h) = (self.px(108.0), self.px(4.0));
         let r = Rect::new((self.w - w) / 2, top + (self.nav() - h) / 2, w, h);
         self.layers[on as usize].s.round(r, h as f32 / 2.0, color(ink, 0.8));
@@ -138,6 +144,7 @@ impl Launcher {
     pub(super) fn window_touch(&mut self, what: Touch, x: f32, y: f32, t: f64) {
         let (h, nav, edge) = (self.h as f32, self.nav() as f32, self.edge_width());
         let (w, slop) = (self.w as f32, 12.0 * self.k);
+        if what==Touch::Down && y>=h-nav-4.*self.k {self.stamp_list();}
         let Some(win) = self.window.as_mut() else { return };
         match what {
             Touch::Down => {
@@ -161,16 +168,22 @@ impl Launcher {
                         let go = if vy.abs() > 450.0 * self.k { vy < 0.0 } else { win.lift.x > h * 0.3 };
                         win.lift.go(if go { h } else { 0.0 }, -vy);
                     }
-                    Zone::Bottom if win.id != settings::PANEL && what == Touch::Up && x > w - 64.0 * self.k => {
+                    Zone::Bottom if !matches!(win.id.as_str(), settings::PANEL | calculator::ID | timepiece::ID) && what == Touch::Up && x > w - 64.0 * self.k => {
                         if self.keys.to == Typing::App { self.hide_keys(false) } else { self.show_keys(Typing::App) }
                     }
                     Zone::Edge if dx.abs() > 40.0 * self.k => {
-                        if win.id == settings::PANEL { win.open.go(0.0, 0.0) } else if self.keys.to == Typing::App { self.hide_keys(false) } else { self.actions.push(Action::Back) }
+                        if win.id == settings::PANEL { self.settings_back(); } else if win.id == calculator::ID || win.id == timepiece::ID { win.open.go(0.0,0.0) } else if self.keys.to == Typing::App { self.hide_keys(false) } else { self.actions.push(Action::Back) }
                     }
                     _ => {}
                 }
             }
         }
+    }
+
+    pub(super) fn at_edge(&self, x:f32) -> bool {
+        let side=self.cfg.str("backEdge");
+        (x<self.edge_width() && matches!(side,"both"|"left")) ||
+            (x>=self.w as f32-self.edge_width() && matches!(side,"both"|"right"))
     }
 
     pub(super) fn edge_width(&self) -> f32 {

@@ -22,7 +22,11 @@ fn defaults() -> Map<String, Value> {
         "home": ["calculator", "clock", "files", "notes", "settings"],
         "dock": ["phone", "messages", "firefox-esr", "org.mozilla.firefox", "firefox", "poopterm"],
         "homeAt": {}, "folders": {}, "themedIcons": true, "iconSize": 56, "iconShape": "circle", "cropIcons": true,
-        "iconTheme": "", "icons": {}
+        "iconTheme": "", "icons": {}, "statusPad": 20, "clockPos": "left", "clockSeconds": false,
+        "cutout": "none", "batteryStyle": "pill", "showNotifIcons": true, "fontScale": 1.0,
+        "backEdge": "both", "pill": true, "kbdHeight": 1.0, "kbdBorders": true,
+        "termSize": 13.0, "termKeys": true, "termColors": true, "termAuto": false,
+        "tiles": ["wifi","mobile","bluetooth","dnd","torch","airplane","dark","themed","rotate"]
     });
     v.as_object().cloned().unwrap_or_default()
 }

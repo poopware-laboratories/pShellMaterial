@@ -33,33 +33,51 @@ in 22 MB. The same demo with the processor putting the layers together: 17 fps.
 
 The program needs no C library besides the kernel: one file that can be copied to a device.
 
-## Order of work
+## Phone and tablet builds
 
-1. Launcher: home pages, dock, folders, app list, menus. *(here now)*
-2. The bars, the shade, the lock screen.
-3. The Wayland compositor, so that apps open in it. Until then this can't replace the Python shell.
-4. The keyboard, recents, calls and messages.
-5. The bundled apps, one at a time. Until then the Python ones run as ordinary apps.
+The launcher, app drawer, keyboard, shade, Wayland server, Calculator, Clock and
+Settings overview are in Rust. This is a test session. Power exits it. Keep
+the installed Python session for lock screen, suspend and recovery. Use the
+existing Python clients for other apps.
 
-The Python shell stays the one that gets installed until step 4 is done.
+Run `cargo test --offline` with cached dependencies. Build on the host using
+`./build-armv7.sh` for the Xoom or `./build-arm64.sh` for AArch64 Linux. The
+ARMv7 disassembly scan counts two high-register instructions in the toolchain's
+libunwind saveVFPv3 and restoreVFPv3 helpers. The tested Xoom paths ran. Avoid
+Cortex-A9 target flags that generate NEON code for this tablet.
 
-## Tablet Settings
+The shell needs an active Linux seat, atomic KMS, kernel input events, fonts,
+and a user runtime directory. Qt apps and system controls also need their
+existing installation and session services. These binaries are not Android APKs.
+Tall phone panels select an integer scale automatically. Use `--scale 2` or
+`--scale 3` to override it. Screen orientation follows the KMS mode at launch.
+Phone checks cover rendered layouts and synthetic touch sequences, without a
+physical handset.
 
-The Settings icon and shade gear use a native overview at 960 dp wide or more,
-with 660 dp of app height and text scale up to 1.2. Other sizes use the complete
-QML app, as do detailed pages and search. Deploy the QML and Python changes with
-the Rust build. The two clients must use the same state directory. The existing
-settingsPage request is consumed by the QML client. In --dry mode it cannot be
-saved, so a category will only launch or resume the full app.
+## Native controls
 
-The overview shares the opaque app layer and uses the shell's existing sound
-and backlight controls. A slider changes a 600 by 48 pixel region on the Xoom.
-No app process starts until a category or search is selected. Changing a shortcut
-can still rebuild home layers. The QML fallback opens the icon picker lazily and
-commits expensive slider changes on release with software rendering.
+At 280 by 310 dp or above, the three built-in apps share the opaque app layer.
+Settings uses two columns from 880 dp. A long list uses a cached scrolling plane.
+The software fallback reuses its composite surface and can copy a single opaque
+app directly. Search uses the shell keyboard. Tap a value to cycle its choices.
+The status bar supports the numbered battery, icon only and percentage.
+Clock includes timer and stopwatch. Timer completion adds a local notification
+while the shell runs. It does not wake a suspended device or survive a restart.
 
-From rust/ run cargo test and ./build-armv7.sh on the build host. Run the resulting
-pshell with --settings-picture /tmp/settings.png to time the in-memory draw using
-simulated hardware values. From the project root run PYTHONPATH=. python3
-tests/drive_settings.py to exercise the QML page requests with temporary state.
-The desktop tests do not measure display latency, sound or touchscreen behaviour.
+Twelve Settings categories include native controls or information. More settings
+continues into the QML client. Security, Users, Language and Android open there
+directly. Both clients must use the same state directory for settingsPage requests.
+In --dry mode the shell skips saving these requests. Install matching client
+sources with the shell for full functionality. Some options in the legacy client
+only take effect in the Python session.
+
+## Offscreen checks
+
+    pshell --size 1080x2400 --app-picture settings phone.png
+    pshell --size 800x360 --app-picture calculator landscape.png
+    pshell --size 1280x800 --app-picture clock clock.png
+
+The displayed hardware values are simulated. Timings measure building the first
+app surface after shell initialization, excluding display transfer, animation
+and PNG compression. Run `PYTHONPATH=. python3 tests/drive_settings.py` at the
+project root to check the QML destinations with temporary state.

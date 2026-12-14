@@ -74,8 +74,9 @@ impl Hand {
     }
     /// What was opened. The app is gone again right away.
     fn launched(&mut self) -> Vec<String> {
+        let native = self.l.front().and_then(|id| id.strip_prefix('@')).map(String::from);
         self.l.window = None;
-        self.l.actions().into_iter().filter_map(|a| if let Action::Launch(a) = a { Some(a.id) } else { None }).collect()
+        self.l.actions().into_iter().filter_map(|a| if let Action::Launch(a) = a { Some(a.id) } else { None }).chain(native).collect()
     }
     fn two_pages(&mut self) {
         self.l.cfg.set_places(&[("notes".into(), Place { page: 1, column: 0, row: 0 })]);
@@ -360,10 +361,10 @@ fn shade() {
 #[test]
 fn an_app_comes_and_goes() {
     let mut a = launcher(1280, 800, 0, &[]);
-    let (x, y) = a.icon("clock");
+    let (x, y) = a.icon("files");
     a.press(x, y);
     assert!(matches!(a.l.actions()[..], [Action::Launch(_)]));
-    a.l.window_ready("clock");
+    a.l.window_ready("files");
     a.wait(1.0);
     assert!(a.l.settled());
     // Two fingers reach it, the edges and the bars don't.
@@ -460,23 +461,75 @@ fn two_quick_swipes_home() {
 #[test]
 fn native_settings_and_deep_links() {
     use settings::Control::*;
-    let mut a = launcher(1280, 800, 0, &[]);
-    a.l.set_system(System { brightness: Some(0.6), volume: Some(0.5), ..Default::default() });
-    for page in ["Network","Colour","Icons","Home","Display","StatusBar","Notifications","Security","QuickSettings","About","Users","Language","Keys","Android","Terminal","Gestures","Search"] {
+    let mut a = launcher(1280,800,0,&[]);
+    for page in ["Network","Colour","Icons","Home","Display","StatusBar","Notifications","Security","QuickSettings","About","Users","Language","Keys","Android","Terminal","Gestures"] {
         a.l.launch("settings");
-        a.wait(1.0);
-        assert_eq!(a.l.front(), Some(settings::PANEL));
-        assert!(a.l.actions().iter().all(|x| !matches!(x, Action::Launch(_))));
-        let &(r,_) = a.l.panel.hits.iter().find(|h|h.1 == Page(page)).unwrap();
-        let (x,y)=r.middle();
-        for event in [Touch::Down,Touch::Up] {a.l.finger(event,1,x,y,a.t);}
+        a.wait(1.);
+        assert_eq!(a.l.front(),Some(settings::PANEL));
+        assert!(a.l.actions().iter().all(|x|!matches!(x,Action::Launch(_))));
+        let (x,y)=a.l.panel.hits.iter().find(|h|h.1==Page(page)).unwrap().0.middle();
+        a.press(x,y);
+        if !matches!(page,"Security"|"Users"|"Language"|"Android"){
+            assert_eq!(a.l.front(),Some(settings::PANEL));
+            assert!(a.l.actions().is_empty());
+            let (x,y)=a.l.panel.hits.iter().find(|h|h.1==More(page)).unwrap().0.middle();
+            a.press(x,y);
+        }
         assert_eq!(a.l.cfg.all["settingsPage"],page);
         assert!(matches!(a.l.actions()[..],[Action::Save(_),Action::Launch(_)]));
         assert_eq!(a.l.front(),Some("settings"));
     }
-    let mut phone = launcher(412,892,0,&[]);
-    phone.l.launch("settings");
-    assert_eq!(phone.launched(),["settings"]);
+}
+
+#[test]
+fn settings_phone_scroll_and_search(){
+    use settings::Control::*;
+    for (w,h) in [(360,800),(412,892),(800,360)]{
+        let mut a=launcher(w,h,0,&[]);
+        a.l.open_settings();
+        a.wait(1.);
+        assert_eq!(a.l.front(),Some(settings::PANEL));
+        a.l.actions();
+        let before=a.l.redraws;
+        a.pull((150.,h as f32-60.),(150.,120.));
+        a.wait(2.);
+        assert_eq!(a.l.redraws,before);
+        assert!(a.l.settings_list().unwrap().from.y>0);
+        let (x,y)=a.l.panel.hits.iter().find(|h|h.1==Find).unwrap().0.middle();
+        a.press(x,y);a.wait(0.6);
+        a.write("battery");
+        assert!(a.l.panel.hits.iter().any(|h|h.1==Page("StatusBar")));
+        let (x,y)=a.l.panel.hits.iter().find(|h|h.1==Page("StatusBar")).unwrap().0.middle();
+        a.press(x,y);
+        assert_eq!(a.l.keys.to,Typing::Nobody);
+        let (x,y)=a.l.panel.hits.iter().find(|h|h.1==Cycle("batteryStyle")).unwrap().0.middle();
+        a.press(x,y);
+        assert_eq!(a.l.cfg.str("batteryStyle"),"icon");
+        assert_eq!(a.l.actions(),[Action::Save(vec!["batteryStyle"])]);
+    }
+}
+
+#[test]
+fn panel_density_and_battery(){
+    for (w,h,k) in [(720,1600,2.),(1080,2400,3.),(1440,3120,4.),(2400,1080,3.)] {
+        let mut c=Config::load(Path::new("/nonexistent"));
+        c.all.insert("fontScale".into(),1.5.into());
+        let mut l=Launcher::new(w,h,k,c,crate::apps::all(false)).unwrap();
+        l.open_settings();
+        for i in 0..60{l.tick(i as f64/60.,1./60.);}
+        for p in l.scene(){
+            let s=&l.layers[p.id as usize].s;
+            assert_eq!(p.from.clip(&s.bounds()),p.from);
+            assert!(s.h<=MAX_SIDE,"{w} {h} {}",s.h);
+        }
+        let mut samples=vec![];
+        for (n,ch) in [(10,false),(25,false),(76,false),(76,true),(100,true)]{
+            let g=l.battery_icon(n,ch,0xff202124);
+            assert!(g.h<l.d.status);
+            assert!(!samples.contains(&g.px));
+            samples.push(g.px);
+        }
+    }
 }
 
 #[test]
@@ -504,4 +557,49 @@ fn panel_damage_and_cancel() {
     a.pull((1.,300.),(100.,300.));
     a.wait(1.);
     assert_eq!(a.l.front(),None);
+}
+
+#[test]
+fn calculator_buttons_only_redraw_changed_regions(){
+    for (w,h) in [(360,800),(800,360),(1280,800)] {
+        let mut a=launcher(w,h,0,&[]);
+        a.l.launch("calculator");a.wait(1.);
+        assert_eq!(a.l.front(),Some(calculator::ID));
+        assert_eq!(a.l.actions(),[Action::Home]);
+        let before=a.l.redraws;
+        for i in [13,15,14,19] {
+            let (x,y)=a.l.calc.test_key(i);
+            a.press(x,y);
+        }
+        assert_eq!(a.l.calc.test_value(),"5");
+        assert!(a.l.redraws-before<(w*h*4) as u64);
+    }
+}
+
+#[test]
+fn timer_survives_home_and_fires_once(){
+    let mut a=launcher(360,800,0,&[]);
+    a.l.launch("clock");a.wait(1.);
+    a.press(180.,738.);
+    a.press(90.,685.);
+    a.pull((180.,797.),(180.,390.));a.wait(1.);
+    assert!(a.l.front().is_none());
+    a.l.tick(a.t+302.,0.016);
+    a.l.tick(a.t+303.,0.016);
+    assert_eq!(a.l.shade.notes.iter().filter(|n|n.title=="Timer finished").count(),1);
+}
+
+#[test]
+fn expressive_battery_states() {
+    let mut l=Launcher::new(1080,2400,3.,Config::load(Path::new("/nonexistent")),crate::apps::all(false)).unwrap();
+    let mut sheet=Surface::new(1060,276);
+    for (row,ink,back) in [(0,0x1a1b20,0xfff7f8ff),(1,0xf1f2f7,0xff191b22)] {
+        sheet.clear(Rect::new(0,row*138,1060,138),back);
+        for (col,(n,charging)) in [(12,false),(28,false),(63,false),(76,true),(100,false)].into_iter().enumerate() {
+            let icon=l.battery_icon(n,charging,ink);
+            assert_eq!(icon.h,48);
+            sheet.draw(&icon,icon.bounds(),col as i32*200+130-icon.w/2,row*138+45,1.);
+        }
+    }
+    if let Ok(path)=std::env::var("PSHELL_BATTERY_PREVIEW"){sheet.save(&path).unwrap()}
 }
