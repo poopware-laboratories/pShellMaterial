@@ -69,6 +69,7 @@ Item {
             root.dropNote(n.nid)
             if (!n["transient"]) notifications.insert(0, note)
             root.countNotes()
+            Power.feedback(n.sound || (n.appId === "clock" ? "alarm-clock-elapsed" : n.appId === "messages" ? "message-new-sms" : "message-new-instant"))
             if (Theme.cfg.headsUp && (!Theme.cfg.dnd || n.urgency === 2) && shade.progress === 0 && !lockScreen.locked) headsUp.show(note)
         }
         function onNotificationClosed(nid) { root.dropNote(nid) }
@@ -83,7 +84,7 @@ Item {
     }
     Connections {
         target: Tel
-        function onSmsArrived(number, name, text) { Backend.notify("messages", name || number, text); Power.feedback("message-new-sms") }
+        function onSmsArrived(number, name, text) { Backend.notify("messages", name || number, text); }
         function onMissed(number, name) { Backend.notify("phone", "Missed call", name || number || "Unknown number") }
     }
     // --- lock and calls ---------------------------------------------------

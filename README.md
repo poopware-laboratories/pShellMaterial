@@ -222,6 +222,7 @@ On any computer, with real gestures and screenshots:
     python3 tests/drive.py out/         # home, drawer, shade, settings
     python3 tests/drive_phone.py out/   # lock, calls, messages, keyboard, island
     python3 tests/drive_wide.py out/    # taskbar and floating windows
+    python3 tests/drive_apps.py out/    # Gallery and Calendar
     python3 tests/drive_setup.py out/   # the first-start setup; SIZE=1280x800 for a tablet
 
 On Linux, the Wayland session (needs xvfb):

@@ -5,13 +5,14 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import date, datetime
 from pathlib import Path
 
-from PySide6.QtCore import (Property, QCoreApplication, QEvent, QLocale, Qt, QFileSystemWatcher, QObject, QStandardPaths, QTimer, QUrl, Signal, Slot,
+from PySide6.QtCore import (Property, QCoreApplication, QEvent, QFile, QDate, QDateTime, QLocale, Qt, QFileSystemWatcher, QObject, QStandardPaths, QTimer, QUrl, Signal, Slot,
                             qVersion)
 from PySide6.QtGui import QKeyEvent, QFontDatabase, QGuiApplication, QIcon, QImage
 
-from . import apps, brand, config, device, icons, notifications, system, terminal
+from . import agenda, apps, brand, config, device, gallery, icons, notifications, system, terminal
 from .theming import scheme
 from .theming.apply import Themer
 
@@ -128,6 +129,10 @@ class Backend(QObject):
         self._server, self._local_id = None, 1 << 30     # ids for our own notes, clear of the service's
         if not app_id:
             self._apply_timer.start()
+            self._reminded = datetime.now()
+            self._reminders = QTimer(self, interval=15000)
+            self._reminders.timeout.connect(self._remind)
+            self._reminders.start()
         if not app_id or app_id == "settings":
             self._poll = QTimer(self, interval=10000)
             self._poll.timeout.connect(self._refresh)
@@ -529,12 +534,16 @@ class Backend(QObject):
                                 glyph=app["shownGlyph"] if app else "notifications",
                                 image=QUrl.fromLocalFile(icon).toString() if icon.startswith("/") and Path(icon).is_file() else ""))
 
-    def _show(self, app_id, title, body):
+    def tell(self, title, body, sound):
+        """A notification from the shell itself, with a sound of its own."""
+        self._show("", title, body, sound)
+
+    def _show(self, app_id, title, body, sound=""):
         self._local_id += 1
         name = self._apps[app_id]["name"] if app_id in self._apps else brand.NAME
         self._got_notification(self._local_id, {
             "app": name, "appId": app_id, "icon": "", "title": title, "body": body, "actions": [],
-            "openable": False, "urgency": 1, "transient": False, "timeout": -1})
+            "openable": False, "urgency": 1, "transient": False, "timeout": -1, "sound": sound})
 
     @Slot(str, str, str, result=bool)
     def notify(self, app_id, title, body):
@@ -621,6 +630,27 @@ class Backend(QObject):
             return (self._state / "apps" / f"{Path(name).name}.json").read_text()
         except OSError:
             return ""
+
+    @Slot(result="QVariantList")
+    def pictures(self):
+        """The Gallery's pictures, newest first."""
+        return [{"path": p, "url": QUrl.fromLocalFile(p).toString(), "at": t * 1000} for p, t in gallery.pictures(gallery.places(Path.home()))]
+
+    @Slot(str, result=bool)
+    def trash(self, path):
+        return Path(path).is_file() and bool(QFile(path).moveToTrash())
+
+    @Slot(str, str, str, result="QVariantList")
+    def events(self, text, first, last):
+        """What the Calendar shows from one day to another, repeats included."""
+        return agenda.between(agenda.clean(text), date.fromisoformat(first), date.fromisoformat(last))
+
+    def _remind(self):
+        """Runs in the shell, so reminders come with the app closed. After sleep it catches up."""
+        since, self._reminded = self._reminded, datetime.now()
+        for e, start in agenda.due(agenda.clean(self.load("calendar")), since, self._reminded):
+            when = QLocale().toString(QDateTime(start), QLocale.FormatType.ShortFormat) if e.get("time") else QLocale().toString(QDate(start.year, start.month, start.day), QLocale.FormatType.LongFormat)
+            self.notify("calendar", e["title"], when)
 
     @Slot(str, str)
     def save(self, name, text):

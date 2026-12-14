@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Property, QEvent, QFileSystemWatcher, QObject, Qt, QTimer, Signal, Slot
 
-from . import auth, bus, device, fingerprint, media, phone, system, terminal, users, waydroid, wifi
+from . import auth, bus, device, fingerprint, media, phone, sounds, system, terminal, users, waydroid, wifi
 
 
 def thread(f):
@@ -305,6 +305,8 @@ class Power(QObject):
         self._volume_in.connect(self._got_volume)
         self._light = None
         self._held_lock = None
+        self._player, self._plugged, self._low = sounds.Player(), None, False
+        backend.systemChanged.connect(self._battery)
         self._can_sleep, self._busy, self._dark = False, False, time.monotonic()
         if not preview:
             self._idle.start()
@@ -426,6 +428,7 @@ class Power(QObject):
                 self.setVolume(max(0.0, min(1.0, self._volume + step * 0.0625)))
             else:
                 self.setMuted(not self._mute)
+            self.feedback("audio-volume-change")
         self.volumePressed.emit()
 
     @Slot(float)
@@ -482,6 +485,8 @@ class Power(QObject):
         """Sound, vibration and light for an event name, through feedbackd."""
         if self._preview:
             return
+        cfg = self._backend.cfg
+        sound = cfg["sounds"] and (not cfg["dnd"] or event == "alarm-clock-elapsed")
         b, NAME = bus.get(), "org.sigxcpu.Feedback"
 
         def go():
@@ -490,11 +495,35 @@ class Power(QObject):
                 b.dbus.Interface(s.get_object("org.sigxcpu.Feedback", "/org/sigxcpu/Feedback"), "org.sigxcpu.Feedback").TriggerFeedback(
                     "pshellmaterial", event, b.dbus.Dictionary({}, signature="sv"), b.dbus.Int32(-1 if event != "phone-incoming-call" else 0),
                     reply_handler=lambda i: self._feedbacks.__setitem__(event, i), error_handler=lambda e: None)
+            elif sound:
+                self._player.play(event, cfg["soundTheme"])
         b.run(go)
     _feedbacks = {}
 
+    def _battery(self):
+        """Says when the charger goes in or out and when the battery runs low."""
+        level, plugged = self._backend.battery, self._backend.charging
+        if self._preview or level < 0:
+            return
+        if self._plugged is not None and plugged != self._plugged:
+            self.feedback("power-plug" if plugged else "power-unplug")
+        self._plugged = plugged
+        low = level <= 15 and not plugged
+        if low and not self._low:
+            self._backend.tell("Battery low", f"{level}% left", "battery-low")
+        self._low = low
+
+    @Slot(str, result=bool)
+    def tryTheme(self, name):
+        self._player.stop("message-new-instant")
+        self._player.play("message-new-instant", name)
+        return True
+
+    soundThemes = Property("QVariantList", lambda self: ["ocean", "freedesktop"] if self._preview else sounds.themes(), constant=True)
+
     @Slot(str)
     def endFeedback(self, event):
+        self._player.stop(event)
         b, fid = bus.get(), self._feedbacks.pop(event, None)
         if fid is not None:
             b.run(lambda: b.dbus.Interface(b.connect("session").get_object("org.sigxcpu.Feedback", "/org/sigxcpu/Feedback"),

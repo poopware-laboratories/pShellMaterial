@@ -23,7 +23,7 @@ Depends: hicolor-icon-theme, python3 (>= 3.11), python3-pyside6.qtcore, python3-
  python3-dbus, python3-gi, dbus, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-layouts,
  qml6-module-qtquick-shapes, qml6-module-qtquick-effects, qml6-module-qt-labs-folderlistmodel,
  qml6-module-qtquick-virtualkeyboard, qt6-virtualkeyboard-plugin, qml6-module-qtwayland-compositor, qt6-wayland
-Recommends: network-manager, modemmanager, greetd, fprintd, qt6ct, fonts-inter, pipewire-pulse
+Recommends: network-manager, modemmanager, greetd, fprintd, qt6ct, fonts-inter, pipewire-pulse, pipewire-bin, ocean-sound-theme
 Suggests: waydroid, feedbackd, firefox-esr, firefox-esr-mobile-config
 Description: Android-style Material 3 shell for Linux phones and tablets
  Home screen, app drawer, quick settings, recents, lock screen, on-screen

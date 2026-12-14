@@ -23,7 +23,7 @@ DEFAULTS = {
     "island": True,
     "showMobile": True, "showSpeed": False, "showNotifIcons": True,
     # notifications
-    "headsUp": True, "dnd": False, "muted": [], "notifiers": [],
+    "headsUp": True, "dnd": False, "sounds": True, "soundTheme": "", "muted": [], "notifiers": [],
     # quick settings, gestures, lock screen
     "tiles": ["wifi", "mobile", "bluetooth", "dnd", "torch", "airplane", "dark", "themed", "rotate"],
     "pill": True, "backEdge": "both", "lockOnStart": True, "lockNotes": True, "fpSpot": False, "fpSpotY": 0.8,
