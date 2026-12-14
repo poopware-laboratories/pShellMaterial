@@ -145,10 +145,10 @@ impl Screen {
         }
     }
 
-    fn picture(&self, w: i32, h: i32, opaque: bool) -> Result<Picture, String> {
+    fn picture(&self, w: i32, h: i32, only_solid: bool) -> Result<Picture, String> {
         let buffer = self.card.create_dumb_buffer((w as u32, h as u32), DrmFourcc::Argb8888, 32).map_err(|e| format!("no memory for a {w}x{h} layer: {e}"))?;
-        let fb = self.card.add_framebuffer(&buffer, if opaque { 24 } else { 32 }, 32).map_err(text)?;
-        let solid = if opaque { fb } else { self.card.add_framebuffer(&buffer, 24, 32).map_err(text)? };
+        let solid = self.card.add_framebuffer(&buffer, 24, 32).map_err(text)?;
+        let fb = if only_solid { solid } else { self.card.add_framebuffer(&buffer, 32, 32).map_err(text)? };
         Ok(Picture { buffer, fb, solid })
     }
 
@@ -189,7 +189,7 @@ impl Screen {
             }
         }
         if self.pictures[i].is_none() {
-            self.pictures[i] = Some(self.picture(layer.s.w, layer.s.h, layer.opaque)?);
+            self.pictures[i] = Some(self.picture(layer.s.w, layer.s.h, false)?);
             layer.damage = vec![layer.s.bounds()];
         }
         let Some(p) = self.pictures[i].as_mut() else { return Ok(()) };
@@ -210,6 +210,8 @@ impl Screen {
             let r = self.request(l, &scene).map_err(bad)?;
             match self.card.atomic_commit(flags, r) {
                 Err(e) if e.raw_os_error() == Some(libc::EBUSY) => return Err(e),
+                // Some displays can't shrink a layer. Then only this is the processor's work.
+                Err(_) if scene.iter().any(|p| (p.from.w, p.from.h) != (p.to.w, p.to.h)) => {}
                 Err(e) => {
                     eprintln!("the display refused {scene:?}: {e}. The processor puts the layers together from now on.");
                     self.layered = false;
@@ -234,7 +236,7 @@ impl Screen {
             copy(&self.card,&mut self.whole[self.front],&self.composite,all,false)?;
         }
         // Software composition always consumes the complete scene.
-        for layer in &mut l.layers {layer.damage.clear();}
+        if !self.layered { for layer in &mut l.layers {layer.damage.clear();} }
         let mut r = AtomicModeReq::new();
         self.plane(&mut r, 0, Some((self.whole[self.front].fb, all, all))).map_err(bad)?;
         for i in 1..self.planes.len() {
@@ -525,7 +527,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             }
             s.s.set_area(l.app_area());
             if !waiting {
-                if s.s.dirty() && s.s.front_app() == l.front() {
+                if s.s.dirty() && s.s.front_app() == l.front() && !l.moves() {
                     let back = l.background();
                     let layer = &mut l.layers[Id::App as usize];
                     for r in s.s.draw(&mut layer.s, back) {

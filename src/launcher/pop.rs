@@ -19,7 +19,7 @@ impl std::fmt::Debug for Media {
 #[derive(Default)]
 pub(super) struct Pop {
     pub(super) until: f64,
-    note: u32,
+    pub(super) note: u32,
     from: Option<(f32, f32)>,
     /// Something that goes on, its symbol, and the app for it.
     pub(super) doing: Option<(&'static str, String, &'static str)>,
@@ -85,7 +85,7 @@ impl Launcher {
                 let Some((x0, y0)) = self.pop.from.take() else { return };
                 let far = (x - x0).hypot(y - y0) > 20.0 * self.k;
                 self.pop.until = 0.0;
-                if !far && what == Touch::Up {
+                if !far && what == Touch::Up && self.pop.note != 0 {
                     self.open_note(self.pop.note);
                 }
             }

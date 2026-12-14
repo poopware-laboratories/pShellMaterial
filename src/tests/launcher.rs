@@ -36,7 +36,7 @@ impl Hand {
                 let b = self.l.layers[p.id as usize].s.bounds();
                 assert!(!p.from.empty() && p.from.clip(&b) == p.from, "{p:?} outside {b:?}");
                 if p.from.w == p.to.w {
-                    assert!(p.to.clip(&screen) == p.to && p.from.h == p.to.h, "{p:?}");
+                    assert!(p.to.clip(&screen) == p.to, "{p:?}");
                 }
                 assert!(b.w <= MAX_SIDE && b.h <= MAX_SIDE);
             }
@@ -1092,4 +1092,56 @@ fn home_and_recents_from_the_app_list() {
         a.wait(1.0);
         assert!(!a.l.opened() && a.l.recents.on == hold);
     }
+}
+
+#[test]
+fn an_app_goes_back_into_its_icon() {
+    for (w, h) in [(412, 869), (869, 412), (1280, 800)] {
+        let mut a = launcher(w, h, 3, &[]);
+        let (wf, hf) = (w as f32, h as f32);
+        let (x, y) = a.icon("calculator");
+        a.l.launch("calculator");
+        a.wait(1.0);
+        let before = a.l.layers[Id::App as usize].s.px.clone();
+        // A short pull that stops: it comes back, with its corners.
+        a.down(wf / 2.0, hf - 2.0);
+        a.to((wf / 2.0, hf - 2.0), (wf / 2.0, hf - 42.0), 0.2);
+        assert!(a.l.moves() && !a.l.solid(Id::App));
+        a.wait(0.1);
+        a.up(wf / 2.0, hf - 42.0);
+        a.wait(1.0);
+        assert!(a.l.settled() && !a.l.moves() && a.l.layers[Id::App as usize].s.px == before, "{w}x{h}");
+        // A flick: smaller and smaller, and onto the icon.
+        a.swipe((wf / 2.0, hf - 2.0), (wf / 2.0, hf * 0.6));
+        let mut last = w;
+        let mut end = Rect::default();
+        for _ in 0..90 {
+            a.wait(1.01 / 60.0);
+            let Some(p) = a.l.scene().into_iter().find(|p| matches!(p.id, Id::App | Id::Mini)) else { break };
+            assert!(p.to.w <= last + 1, "{p:?} after {last}");
+            (last, end) = (p.to.w, p.to);
+        }
+        assert!(a.l.front().is_none(), "{w}x{h}");
+        let (ex, ey) = end.middle();
+        assert!((ex - x).hypot(ey - y) < 4.0 && (end.w - a.l.d.icon).abs() < 8, "{end:?} for {x},{y}");
+    }
+}
+
+#[test]
+fn along_the_pill_to_the_last_app() {
+    let mut a = launcher(1280, 800, 3, &[]);
+    for id in ["notes", "clock"] {
+        a.l.launch(id);
+        a.wait(1.0);
+    }
+    a.swipe((500.0, 798.0), (900.0, 790.0));
+    a.wait(1.0);
+    assert!(a.l.front() == Some("@notes") && a.l.settled() && !a.l.recents.on);
+    // Holding the pill shows them all, and a tap only says how it works.
+    a.tap(640.0, 790.0);
+    a.wait(0.1);
+    assert!(a.l.popped().is_some() && a.l.settled());
+    a.down(640.0, 790.0);
+    a.wait(0.6);
+    assert!(a.l.recents.on);
 }

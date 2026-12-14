@@ -253,6 +253,67 @@ impl Surface {
         out
     }
 
+    /// The same for pictures that move or that must be ready at once: four samples for each pixel.
+    pub fn shrunk(&self, w: i32, h: i32) -> Surface {
+        let mut out = Surface::new(w, h);
+        let (sx, sy) = (((self.w as i64) << 16) / out.w as i64, ((self.h as i64) << 16) / out.h as i64);
+        let (hx, hy) = ((sx / 2) >> 16, (sy / 2) >> 16);
+        let (max_x, max_y) = (self.w as i64 - 1, self.h as i64 - 1);
+        for (y, line) in out.px.chunks_exact_mut(w.max(1) as usize).enumerate() {
+            let a = (y as i64 * sy + sy / 4) >> 16;
+            let (a, b) = (a.min(max_y) as usize * self.w as usize, (a + hy).min(max_y) as usize * self.w as usize);
+            let (a, b) = (&self.px[a..a + self.w as usize], &self.px[b..b + self.w as usize]);
+            let mut at = sx / 4;
+            for o in line {
+                let i = (at >> 16).min(max_x) as usize;
+                let j = ((at >> 16) + hx).min(max_x) as usize;
+                let q = |c: u32| (c >> 2) & 0x3f3f_3f3f;
+                let left = |c: u32| c & 0x0303_0303;
+                let (p, q2, r, s) = (a[i], a[j], b[i], b[j]);
+                *o = q(p) + q(q2) + q(r) + q(s) + (((left(p) + left(q2) + left(r) + left(s) + 0x0202_0202) >> 2) & 0x0303_0303);
+                at += sx;
+            }
+        }
+        out
+    }
+
+    /// Draws part of another picture at another size.
+    pub fn stretch(&mut self, s: &Surface, from: Rect, to: Rect) {
+        let c = to.clip(&self.bounds());
+        if c.empty() || from.empty() || from.clip(&s.bounds()) != from {
+            return;
+        }
+        let (sx, sy) = (((from.w as i64) << 16) / to.w as i64, ((from.h as i64) << 16) / to.h as i64);
+        for y in c.y..c.y + c.h {
+            let j = from.y as i64 + (((y - to.y) as i64 * sy + sy / 2) >> 16);
+            let line = &s.px[(j * s.w as i64) as usize..][..s.w as usize];
+            let mut at = ((from.x as i64) << 16) + (c.x - to.x) as i64 * sx + sx / 2;
+            for o in self.row(y, c.x, c.w) {
+                let p = line[(at >> 16) as usize];
+                *o = if p >> 24 == 255 { p } else { over(p, *o) };
+                at += sx;
+            }
+        }
+    }
+
+    /// Makes round corners that are see-through outside.
+    pub fn cut_corners(&mut self, r: Rect, radius: f32) {
+        let n = (radius.ceil() as i32).min(r.w / 2).min(r.h / 2);
+        for y in 0..n {
+            for x in 0..n {
+                let d = (radius - x as f32 - 0.5).hypot(radius - y as f32 - 0.5) - radius + 0.5;
+                if d <= 0.0 {
+                    continue;
+                }
+                let keep = ((1.0 - d.min(1.0)) * 256.0) as u32;
+                for (px, py) in [(r.x + x, r.y + y), (r.x + r.w - 1 - x, r.y + y), (r.x + x, r.y + r.h - 1 - y), (r.x + r.w - 1 - x, r.y + r.h - 1 - y)] {
+                    let p = &mut self.px[(py * self.w + px) as usize];
+                    *p = scale(*p, keep);
+                }
+            }
+        }
+    }
+
     /// Fills a whole surface of this size, cutting off what sticks out.
     pub fn covering(&self, w: i32, h: i32) -> Surface {
         let k = (w as f32 / self.w as f32).max(h as f32 / self.h as f32);

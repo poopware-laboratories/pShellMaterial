@@ -15,6 +15,12 @@ pub(super) struct Recents {
     pub(super) clear: Rect,
     /// Where the finger that pulls an app up last moved, and when.
     pub(super) rest: (f32, f32, f64),
+    /// The app that was in front, on its way to its place in the row.
+    fly: Option<[Spring; 3]>,
+    /// The row is drawn on the layer below, because the app in front still moves: see the top of `launcher.rs`.
+    stamped: u8,
+    /// The wallpaper, darker.
+    back: Option<Surface>,
 }
 
 impl Launcher {
@@ -38,7 +44,7 @@ impl Launcher {
             return;
         }
         let (cw, ch) = self.card_size();
-        let pic = a.resized(cw, ch);
+        let pic = a.shrunk(cw, ch);
         let r = &mut self.recents;
         r.list.retain(|(i, _)| *i != id);
         r.list.push((id, pic));
@@ -58,7 +64,7 @@ impl Launcher {
 
     pub(super) fn recents_watch(&mut self, x: f32, y: f32) {
         let r = &mut self.recents.rest;
-        if (x - r.0).hypot(y - r.1) > 4.0 * self.k {
+        if (x - r.0).hypot(y - r.1) > 9.0 * self.k {
             *r = (x, y, self.clock);
         }
     }
@@ -71,8 +77,12 @@ impl Launcher {
             (None, Mode::Home) if self.grip == Grip::Away => self.down.1 - self.recents.rest.1,
             _ => 0.0,
         };
-        let held = from_below && up > 60.0 * self.k;
-        if held && self.clock - self.recents.rest.2 > 0.25 {
+        if self.pill_held() {
+            self.open_recents();
+            return true;
+        }
+        let held = from_below && up > 50.0 * self.k;
+        if held && self.clock - self.recents.rest.2 > 0.18 {
             self.grip = Grip::None;
             self.open_recents();
         }
@@ -83,15 +93,30 @@ impl Launcher {
         if self.recents.on {
             return;
         }
-        self.stamp_list();
-        self.stamp_host();
-        self.remember();
-        if self.window.is_some() {
-            self.host_left();
-            self.window = None;
-            self.actions.push(Action::Home);
+        if !self.cfg.on("knowsRecents") {
+            self.cfg.all.insert("knowsRecents".into(), true.into());
+            self.actions.push(Action::Save(vec!["knowsRecents"]));
         }
         self.hide_keys(true);
+        let mut fly = None;
+        if let Some(w) = &self.window {
+            let from = [w.x.x, w.y.x, w.z.x];
+            let ready = w.ready;
+            if !self.moves() {
+                self.stamp_list();
+                self.stamp_host();
+            }
+            self.uncut();
+            self.remember();
+            self.cut();
+            if ready && !matches!(self.front(), Some("@call" | "@setup")) {
+                fly = Some(from);
+            }
+            self.host_left();
+            self.window = None;
+            self.card.quarter = None;
+            self.actions.push(Action::Home);
+        }
         self.close_over();
         self.sheet.jump(0.0);
         self.shade.open.jump(0.0);
@@ -99,10 +124,48 @@ impl Launcher {
         self.recents.on = true;
         self.draw_recents();
         self.recents.roll = Roll { x: self.recents.roll.max, max: self.recents.roll.max, ..Default::default() };
+        self.recents.fly = fly.filter(|_| !self.recents.list.is_empty()).map(|[x, y, z]| {
+            let mut c = self.card(self.recents.list.len() - 1);
+            (c.x, c.y) = (c.x - self.recents.roll.x as i32, c.y + self.d.status);
+            let (cx, cy) = c.middle();
+            let mut s = [Spring::new(x, 16.0, 0.5), Spring::new(y, 16.0, 0.5), Spring::new(z, 16.0, 0.002)];
+            for (s, to) in s.iter_mut().zip([cx, cy, self.card_z(c)]) {
+                s.go(to, 0.0);
+            }
+            s
+        });
+        if self.recents.fly.is_some() {
+            self.stamp_row();
+        }
+    }
+    fn row(&self) -> Put {
+        let to = self.strip();
+        Put { id: Id::List, from: Rect::new(self.recents.roll.x.round().clamp(0.0, self.recents.roll.max) as i32, 0, to.w, to.h), to }
+    }
+    /// The others in the row. The place of the one that comes stays empty.
+    fn stamp_row(&mut self) {
+        let p = self.row();
+        let own = self.card(self.recents.list.len() - 1);
+        let (low, high) = self.layers.split_at_mut(Id::Cover as usize);
+        let from = Rect::new(p.from.x, 0, (own.x - p.from.x).max(0), p.from.h);
+        high[0].s.draw(&low[Id::List as usize].s, from, p.to.x, p.to.y, 1.0);
+        self.recents.stamped = 2;
+        self.drew(Id::Cover, p.to);
+    }
+    fn unstamp_row(&mut self) {
+        if std::mem::take(&mut self.recents.stamped) > 0 {
+            let r = self.strip();
+            if let Some(b) = &self.recents.back {
+                self.layers[Id::Cover as usize].s.draw(b, r, r.x, r.y, 1.0);
+            }
+            self.drew(Id::Cover, r);
+        }
     }
     pub(super) fn close_recents(&mut self) {
         if std::mem::take(&mut self.recents.on) {
             self.layers[Id::Cover as usize].set(Surface::new(1, 1));
+            self.layers[Id::List as usize].opaque = true;
+            (self.recents.back, self.recents.fly, self.recents.stamped) = (None, None, 0);
         }
     }
 
@@ -116,10 +179,13 @@ impl Launcher {
     }
     fn draw_recents(&mut self) {
         let (w, h, k) = (self.w, self.h, self.k);
-        let back = 0xff00_0000 | self.theme.container;
         let ink = 0xff00_0000 | self.theme.text;
-        let mut s = Surface::new(w, h);
-        s.clear(s.bounds(), back);
+        if self.recents.back.is_none() {
+            let mut s = self.wall.clone();
+            s.fill(s.bounds(), color(self.theme.container, 0.8));
+            self.recents.back = Some(s);
+        }
+        let mut s = self.recents.back.clone().unwrap_or_default();
         let n = self.recents.list.len();
         let l = self.text.line(if n == 0 { "No recent apps" } else { "Clear all" }, 15.0 * k, Weight::Medium, w as f32);
         let lw = l.width as i32;
@@ -138,7 +204,8 @@ impl Launcher {
         self.draw_pill(Id::Cover, h - self.nav(), ink);
         let wide = w + (n as i32 - 1).max(0) * self.card_step();
         let mut s = Surface::new(wide.min(MAX_SIDE), self.strip().h);
-        s.clear(s.bounds(), back);
+        s.clear(s.bounds(), 0);
+        self.layers[Id::List as usize].opaque = false;
         self.layers[Id::List as usize].set(s);
         self.recents.roll.max = (wide.min(MAX_SIDE) - w) as f32;
         self.recents.roll.x = self.recents.roll.x.clamp(0.0, self.recents.roll.max);
@@ -148,24 +215,24 @@ impl Launcher {
     }
     pub(super) fn recents_status(&mut self) {
         if self.recents.on {
-            let back = 0xff00_0000 | self.theme.container;
             let r = Rect::new(0, 0, self.w, self.d.status);
-            self.layers[Id::Cover as usize].s.clear(r, back);
+            if let Some(b) = &self.recents.back {
+                self.layers[Id::Cover as usize].s.draw(b, r, 0, 0, 1.0);
+            }
             self.status_on(Id::Cover, 0, 0xff00_0000 | self.theme.text, false);
             self.drew(Id::Cover, r);
         }
     }
     fn draw_card(&mut self, i: usize, up: f32) {
-        let back = 0xff00_0000 | self.theme.container;
         let Some((id, pic)) = self.recents.list.get(i) else { return };
         let id = id.trim_start_matches('@').to_owned();
         let c = self.card(i);
         let r = Rect::new(c.x, c.y - up as i32, c.w, c.h);
         let column = Rect::new(c.x, 0, c.w, self.strip().h);
         let s = &mut self.layers[Id::List as usize].s;
-        s.clear(column, back);
+        s.clear(column, 0);
         s.draw(pic, pic.bounds(), r.x, r.y, 1.0);
-        host::corners(s, r, 24.0 * self.k, back);
+        s.cut_corners(r.clip(&column), 24.0 * self.k);
         let size = self.px(28.0);
         let f = self.face(&id).resized(size, size);
         let name = self.label(&id);
@@ -177,15 +244,22 @@ impl Launcher {
         self.drew(Id::List, column);
     }
 
-    pub(super) fn recents_scene(&self) -> Vec<Put> {
+    pub(super) fn recents_scene(&mut self) -> Vec<Put> {
         let all = Rect::new(0, 0, self.w, self.h);
         let mut out = vec![Put { id: Id::Cover, from: all, to: all }];
-        if !self.recents.list.is_empty() {
-            let x = self.recents.roll.x.round().clamp(0.0, self.recents.roll.max) as i32;
-            let to = self.strip();
-            out.push(Put { id: Id::List, from: Rect::new(x, 0, to.w, to.h), to });
+        if let Some([x, y, z]) = self.recents.fly {
+            out.extend(self.card_put(x.x, y.x, z.x));
+            return out;
         }
-        out.extend(self.level_put());
+        let level = self.level_put();
+        if !self.recents.list.is_empty() {
+            let mut p = self.row();
+            // They may not cover each other.
+            let cut = level.map_or(0, |l| (l.to.y + l.to.h - p.to.y).max(0));
+            (p.from.y, p.from.h, p.to.y, p.to.h) = (cut, p.from.h - cut, p.to.y + cut, p.to.h - cut);
+            out.push(p);
+        }
+        out.extend(level);
         out
     }
 
@@ -193,6 +267,8 @@ impl Launcher {
         let k = self.k;
         match what {
             Touch::Down => {
+                self.recents.fly = None;
+                self.unstamp_row();
                 self.recents.from = Some((x, y));
                 (self.recents.last, self.recents.sideways) = (x, false);
                 (self.recents.roll.v, self.recents.roll.to) = (0.0, None);
@@ -272,6 +348,50 @@ impl Launcher {
         if self.recents.from.is_none() {
             self.recents.roll.step(dt);
         }
-        self.recents.roll.moving()
+        let mut flies = false;
+        if let Some(f) = &mut self.recents.fly {
+            for s in f {
+                s.step(dt);
+                flies |= s.moving();
+            }
+            if !flies {
+                self.recents.fly = None;
+                self.uncut();
+            }
+        }
+        if self.recents.fly.is_none() && self.recents.stamped > 0 {
+            // First the row itself comes back, so that nothing blinks.
+            self.recents.stamped -= 1;
+            if self.recents.stamped == 0 {
+                self.recents.stamped = 1;
+                self.unstamp_row();
+            }
+            return true;
+        }
+        self.recents.roll.moving() || flies
+    }
+}
+
+impl Launcher {
+    /// Says how to get around. After a tap on the pill, and once by itself.
+    pub(super) fn teach(&mut self) {
+        let k = self.k;
+        let px = |v: f32| (v * k).round() as i32;
+        let (w, h) = ((self.w - px(24.0)).min(px(400.0)), px(104.0));
+        let mut s = Surface::new(w, h);
+        s.round(s.bounds(), 26.0 * k, 0xff00_0000 | self.theme.container_high);
+        for (i, (glyph, title, about)) in [("home", "Home", "Flick up from the bottom"), ("apps", "Recent apps", "Swipe up from the bottom and stop")].into_iter().enumerate() {
+            let y = px(12.0) + i as i32 * px(42.0);
+            let g = icons::glyph(glyph, px(22.0), self.theme.primary);
+            s.draw(&g, g.bounds(), px(20.0), y + px(8.0), 1.0);
+            let max = w as f32 - 76.0 * k;
+            for (text, size, dy, ink, weight) in [(title, 14.5, 16.0, self.theme.text, Weight::Medium), (about, 13.0, 33.0, self.theme.text_dim, Weight::Regular)] {
+                let l = self.text.line(text, size * k, weight, max);
+                self.text.draw(&mut s, &l, 58.0 * k, y as f32 + dy * k, 0xff00_0000 | ink);
+            }
+        }
+        self.layers[Id::Level as usize].set(s);
+        self.shade.level_until = 0.0;
+        (self.pop.until, self.pop.note) = (self.clock + 6.0, 0);
     }
 }

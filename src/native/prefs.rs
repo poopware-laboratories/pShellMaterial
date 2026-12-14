@@ -115,7 +115,7 @@ fn page(name: &str) -> (&'static str, &'static [P]) {
         ]),
         "Gestures" => ("Gestures", &[
             Pick("backEdge", "Swipe from the edge to go back", &[("both", "Both edges"), ("left", "Left"), ("right", "Right"), ("off", "Off")]),
-            Switch("pill", "smartphone", "Show the navigation pill", "The gestures work either way"),
+            Switch("pill", "smartphone", "Show the navigation pill", "Flick it up for home. Swipe up and stop, or hold it, for recent apps. Swipe along it for the last app."),
         ]),
         "Icons" => ("Icons", &[
             Switch("themedIcons", "palette", "Material icons", "One style in your colours. Off shows the icons apps come with."),

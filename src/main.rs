@@ -229,6 +229,21 @@ fn hand(l: &mut Launcher, steps: &str) -> Result<(), String> {
                 l.finger(Touch::Up, 0, *x, *y, t);
                 wait(l, 1.2);
             }
+            // Quick, and then only this long. Without a time the finger stays.
+            ("flick", [x0, y0, x, y, rest @ ..]) => {
+                let t = wait(l, 0.0);
+                l.finger(Touch::Down, 0, *x0, *y0, t);
+                for i in 1..=8 {
+                    let t = wait(l, 1.01 / 60.0);
+                    let k = i as f32 / 8.0;
+                    l.finger(Touch::Move, 0, x0 + (x - x0) * k, y0 + (y - y0) * k, t);
+                }
+                if let Some(s) = rest.first() {
+                    let t = wait(l, 0.0);
+                    l.finger(Touch::Up, 0, *x, *y, t);
+                    wait(l, *s as f64);
+                }
+            }
             ("button", [s]) => {
                 let t = wait(l, 0.0);
                 l.power_button(true, t);

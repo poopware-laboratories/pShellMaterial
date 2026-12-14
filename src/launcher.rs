@@ -49,11 +49,13 @@ pub enum Id {
     Level,
     List,
     Fab,
+    /// An app that is almost as small as its icon.
+    Mini,
     Lock,
     /// A picture of the screen with something in front: the menu of the power button.
     Cover,
 }
-pub const LAYERS: usize = 13;
+pub const LAYERS: usize = 14;
 
 /// A picture, and which part of it changed since the screen last took it.
 #[derive(Default)]
@@ -155,6 +157,7 @@ enum Mode {
 enum Do {
     Settings(&'static str),
     AllApps,
+    Recent,
     Open(String),
     AddHome(String),
     Remove(String),
@@ -280,6 +283,9 @@ pub struct Launcher {
     lock: locker::Locker,
     pop: pop::Pop,
     recents: recents::Recents,
+    card: window::Card,
+    /// The hint about gestures was shown since the start.
+    taught: bool,
     /// Until when the calendar was looked at.
     reminded: Option<chrono::NaiveDateTime>,
     actions: Vec<Action>,
@@ -324,7 +330,7 @@ impl Launcher {
             page: Spring::new(0.0, 15.0, 0.5), sheet: Spring::new(0.0, 15.0, 0.5), roll: Roll::default(), letters: vec![], letter: None,
             stamped: false, square: false, flat: None, flat_left: 0, caught: false, over: Over::None, over_at: Rect::default(), over_from: (0.0, 0.0), zoom: Spring::new(1.0, 26.0, 0.004), grip: Grip::None, hit: Hit::Nothing,
             lit: None, down: (0.0, 0.0), last: (0.0, 0.0), from: 0.0, since: 0.0, edge: 0.0, speed: Speed::default(), clock: 0.0, carried: None,
-            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(), line, lock, pop: Default::default(), recents: Default::default(), reminded: None,
+            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(), line, lock, pop: Default::default(), recents: Default::default(), card: Default::default(), taught: false, reminded: None,
             actions: vec![], redraws: 0,
         };
         for id in [Id::Base, Id::App, Id::Keys, Id::List] {
@@ -362,7 +368,7 @@ impl Launcher {
         let margin = px(if wide { 32.0 } else { 12.0 });
         let searching = cfg.on("showSearch");
         let sw = if wide { px(560.0).min(w - 2 * margin) } else { w - px(48.0) };
-        let search = Rect::new((w - sw) / 2, h - px(if searching { 48.0 + 18.0 } else { 0.0 }), sw, px(if searching { 48.0 } else { 0.0 }));
+        let search = Rect::new((w - sw) / 2, h - px(if searching { 48.0 + 26.0 } else { 14.0 }), sw, px(if searching { 48.0 } else { 0.0 }));
         let dock = Rect::new(margin, search.y - icon - px(28.0), w - 2 * margin, icon + px(20.0));
         let cut = cutout::of(cfg, w, h);
         let bar = cutout::bar(cut, w, px(cfg.int("statusPad", 4, 60) as f32).min(w / 6), k);
@@ -509,7 +515,7 @@ impl Launcher {
             self.text.draw(s, &hint, tx as f32, ty, 0xff00_0000 | dim);
         }
         self.draw_dots();
-        let _ = ink;
+        self.draw_pill(Id::Base, h - self.nav(), ink);
         self.drew(Id::Base, Rect::new(0, 0, w, h));
     }
 
@@ -946,6 +952,7 @@ impl Launcher {
             // Which page it should open on isn't passed on yet: the app can't be told.
             Do::Settings(page) => self.settings_shortcut(page),
             Do::AllApps => self.sheet.go(self.h as f32, 0.0),
+            Do::Recent => self.open_recents(),
             Do::Open(id) => self.launch(&id),
             Do::AddHome(id) => {
                 self.pin_places();
@@ -1375,6 +1382,10 @@ impl Launcher {
     fn held(&mut self) {
         self.hide_keys(true);
         self.unlight();
+        if self.down.1 >= (self.h - self.nav()) as f32 && !matches!(self.hit, Hit::Dock(_)) {
+            self.grip = Grip::None;
+            return self.open_recents();
+        }
         let (_, r) = self.find(self.down.0, self.down.1);
         match (self.over.clone(), self.hit.clone()) {
             (Over::Folder(f, apps), Hit::Item(i)) => {
@@ -1407,7 +1418,7 @@ impl Launcher {
             }
             (Over::None, Hit::Nothing) if !self.opened() => {
                 let at = Rect::new(self.down.0 as i32, self.down.1 as i32, 1, 1);
-                self.menu(vec![("Wallpaper and style", "palette", Do::Settings("Colour")), ("Home settings", "settings", Do::Settings("Home")), ("All apps", "apps", Do::AllApps)], at);
+                self.menu(vec![("Wallpaper and style", "palette", Do::Settings("Colour")), ("Home settings", "settings", Do::Settings("Home")), ("All apps", "apps", Do::AllApps), ("Recent apps", "view_list", Do::Recent)], at);
                 self.grip = Grip::Dead;
             }
             _ => self.grip = Grip::Dead,
@@ -1522,7 +1533,7 @@ impl Launcher {
         self.shade.open.step(dt);
         let others = self.keys_tick(dt) | self.window_tick(dt) | self.shade.open.moving();
         let others = self.settings_tick(dt) | self.host_tick(dt) | self.lock_tick(dt) | self.recents_tick(dt) | self.level_tick() | others;
-        let above = self.over != Over::None || self.shade.open.x > 0.0 || self.level_put().is_some();
+        let above = self.window.is_some() || self.over != Over::None || self.shade.open.x > 0.0 || self.level_put().is_some();
         let flat = above && !self.page.moving() && self.grip != Grip::Pages && !self.opened();
         match (flat, self.flat.is_some()) {
             (true, false) => self.flatten(),
@@ -1624,7 +1635,14 @@ impl Launcher {
             return [Some(app), keys, shade.or(level)].into_iter().flatten().collect();
         }
         let mut out = self.home_scene();
-        if let Some(top) = self.window_put().or(shade).or(keys) {
+        if self.window.is_some() {
+            // A card with round corners: only what fills its place may be below it.
+            out.retain(|p| self.solid(p.id));
+            out.truncate(2);
+            out.extend(self.window_put());
+            return out;
+        }
+        if let Some(top) = shade.or(keys) {
             out.retain(|p| !matches!(p.id, Id::Thumb | Id::Over));
             out.truncate(2);
             out.push(top);
@@ -1642,7 +1660,7 @@ impl Launcher {
 
     /// Whether nothing shines through this layer. The display must know: see the top of this file.
     pub fn solid(&self, id: Id) -> bool {
-        self.layers[id as usize].opaque || id == Id::Sheet && self.square && self.sheet.x >= self.h as f32
+        self.layers[id as usize].opaque && !(id == Id::App && self.moves()) || id == Id::Sheet && self.square && self.sheet.x >= self.h as f32
     }
 
     fn home_scene(&mut self) -> Vec<Put> {
@@ -1676,7 +1694,7 @@ impl Launcher {
             out.push(Put { id: Id::Base, from: Rect::new(0, 0, w, h), to: Rect::new(0, 0, w, h) });
             let x = self.page.x.round() as i32 - self.first as i32 * w;
             let room = (h - up - self.d.pages.y).clamp(0, self.d.pages.h);
-            let from = Rect::new(x, 0, w, if (over || self.shade.open.x > 0.0 || self.level_put().is_some()) && self.flat.is_some() { 0 } else { room });
+            let from = Rect::new(x, 0, w, if (over || self.window.is_some() || self.shade.open.x > 0.0 || self.level_put().is_some()) && self.flat.is_some() { 0 } else { room });
             let seen = from.clip(&self.layers[Id::Pages as usize].s.bounds());
             if !seen.empty() {
                 out.push(Put { id: Id::Pages, from: seen, to: Rect::new(seen.x - x, self.d.pages.y, seen.w, seen.h) });
@@ -1724,7 +1742,7 @@ impl Launcher {
         }
         for p in scene {
             let l = &self.layers[p.id as usize].s;
-            if self.layers[p.id as usize].opaque && p.from.w==p.to.w && p.from.h==p.to.h
+            if self.solid(p.id) && self.layers[p.id as usize].opaque && p.from.w==p.to.w && p.from.h==p.to.h
                 && p.to.clip(&on.bounds())==p.to && p.from.clip(&l.bounds())==p.from {
                 for dy in 0..p.to.h {
                     let i=((p.from.y+dy)*l.w+p.from.x) as usize;
@@ -1736,8 +1754,7 @@ impl Launcher {
             if (p.from.w, p.from.h) == (p.to.w, p.to.h) {
                 on.draw(l, p.from, p.to.x, p.to.y, 1.0);
             } else {
-                let s = l.resized(p.to.w, p.to.h);
-                on.draw(&s, s.bounds(), p.to.x, p.to.y, 1.0);
+                on.stretch(l, p.from, p.to);
             }
         }
     }

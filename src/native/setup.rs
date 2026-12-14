@@ -9,7 +9,7 @@ const STEPS: [(&str, &str, &str); 6] = [
     ("", "Welcome", "A few questions, then your device is ready. It takes about a minute."),
     ("Network", "Connect to Wi-Fi", "For apps and updates. You can also do this later."),
     ("Colour", "Make it yours", "Other apps follow the colours you pick here."),
-    ("Gestures", "Getting around", "Swipe up from the bottom to go home; hold there for recent apps. Swipe from an edge to go back. Swipe up on the home screen for all apps."),
+    ("Gestures", "Getting around", "Flick up from the bottom to go home. Swipe up and stop for recent apps. Swipe from an edge to go back. Swipe up on the home screen for all apps."),
     ("Security", "Protect your device", "A PIN or password keeps others out when the screen is off."),
     ("", "You're all set", "Hold an app to move it. Pull down from the top for notifications and quick settings. Everything here can be changed in Settings."),
 ];
