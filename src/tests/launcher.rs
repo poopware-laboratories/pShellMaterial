@@ -934,3 +934,53 @@ fn unlocking_with_a_finger() {
     assert!(a.l.lock.on, "after five wrong ones only the PIN helps");
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn recent_apps() {
+    for (w, h) in [(412, 869), (1280, 800)] {
+        let mut a = launcher(w, h, 3, &[]);
+        let (wf, hf) = (w as f32, h as f32);
+        let up_and_hold = |a: &mut Hand| {
+            a.l.finger(Touch::Down, 1, wf / 2.0, hf - 2.0, a.t);
+            for i in 1..=10 {
+                a.wait(0.016);
+                a.l.finger(Touch::Move, 1, wf / 2.0, hf - 2.0 - 20.0 * i as f32, a.t);
+            }
+            a.wait(0.5);
+            a.l.finger(Touch::Up, 1, wf / 2.0, hf - 202.0, a.t);
+            a.wait(0.8);
+        };
+        up_and_hold(&mut a);
+        assert!(a.l.recents.on && a.l.recents.list.is_empty());
+        a.press(wf / 2.0, hf / 2.0);
+        assert!(!a.l.recents.on);
+        for id in ["notes", "x0", "x1"] {
+            a.l.launch(id);
+            a.l.window_ready(id);
+            a.wait(1.0);
+        }
+        a.l.actions();
+        up_and_hold(&mut a);
+        let ids = |a: &Hand| a.l.recents.list.iter().map(|r| r.0.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&a), ["@notes", "x0", "x1"]);
+        assert!(a.l.front().is_none() && a.l.scene().iter().all(|p| matches!(p.id, Id::Cover | Id::List)));
+        for p in a.l.scene() {
+            let s = &a.l.layers[p.id as usize].s;
+            assert_eq!(p.from.clip(&s.bounds()), p.from);
+        }
+        // Up and away ends the one in the middle, which is the latest.
+        a.l.actions();
+        a.pull((wf / 2.0, hf / 2.0), (wf / 2.0, hf * 0.15));
+        a.wait(0.5);
+        assert_eq!(a.l.actions(), [Action::Close("x1".into())]);
+        assert_eq!(ids(&a), ["@notes", "x0"]);
+        // Sideways to the first, and open it.
+        a.pull((wf * 0.3, hf / 2.0), (wf * 0.9, hf / 2.0));
+        a.wait(1.0);
+        a.press(wf / 2.0, hf / 2.0);
+        a.wait(1.0);
+        assert!(a.l.front() == Some("@notes") && !a.l.recents.on);
+        a.l.window_gone("x0");
+        assert_eq!(ids(&a), ["@notes"]);
+    }
+}

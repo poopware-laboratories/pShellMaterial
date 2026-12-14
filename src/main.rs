@@ -231,6 +231,11 @@ fn hand(l: &mut Launcher, steps: &str) -> Result<(), String> {
             ("note", _) => l.note(launcher::Note { id: 77, app: "Mail".into(), from: String::new(), title: "Anna".into(), body: "The photos from Saturday are here".into(), opens: true, urgent: false }),
             ("clock", _) => l.set_time("14:35", "Monday", "14 December"),
             ("lock", _) => l.lock_now(),
+            ("recents", _) => l.open_recents(),
+            ("show", _) => {
+                l.show(with, "");
+                wait(l, 1.0);
+            }
             // As if a modem said so.
             ("ring", _) => {
                 l.hear(line::Heard::Modem(true));

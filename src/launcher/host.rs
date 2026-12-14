@@ -494,7 +494,7 @@ impl Pen<'_> {
 }
 
 /// Puts the background back over the corners of something square.
-fn corners(s: &mut Surface, r: Rect, radius: f32, back: u32) {
+pub(super) fn corners(s: &mut Surface, r: Rect, radius: f32, back: u32) {
     let n = radius.ceil() as i32;
     for y in 0..n {
         for x in 0..n {
@@ -631,6 +631,11 @@ impl Launcher {
             let day = if at.date() == now.date() { String::new() } else { at.format("%A, ").to_string() };
             self.local_note("Calendar", "calendar", &e.title, &(day + &when));
         }
+    }
+
+    /// Takes one of our apps out of memory, unless it is doing something.
+    pub(super) fn host_end(&mut self, id: &str) {
+        self.hosts.all.retain(|h| h.id != id || h.busy > 0);
     }
 
     fn host_unfocus(&mut self, at: usize) {

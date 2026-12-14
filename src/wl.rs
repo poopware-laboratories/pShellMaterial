@@ -445,6 +445,11 @@ impl State {
             self.close(id);
         }
     }
+    pub fn close_app(&mut self, app: &str) {
+        if let Some(id) = self.tasks.iter().find(|t| t.app == app).map(|t| t.id) {
+            self.close(id);
+        }
+    }
     fn close(&mut self, task: u32) {
         for s in self.surfs.values().filter(|s| s.task == task) {
             if let Role::Window { top, .. } = &s.role {

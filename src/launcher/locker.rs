@@ -91,6 +91,7 @@ impl Launcher {
                 self.hide_keys(true);
             }
             self.close_over();
+            self.close_recents();
             self.owners.clear();
         }
         self.lock.on = true;

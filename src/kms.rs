@@ -463,6 +463,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 (Action::Change(c), _) => device.change(c),
                 (Action::Open(p), _) => crate::system::open_file(&p),
                 (Action::Run(a), _) => crate::system::start(&a),
+                (Action::Close(id), Some(s)) => s.s.close_app(&id),
                 (Action::Sound(e, loud), _) => drop(device.sounds.send(crate::sounds::Ask::Play(e, loud))),
                 (Action::Quiet(e), _) => drop(device.sounds.send(crate::sounds::Ask::Stop(e))),
                 (Action::Play(what), _) => {

@@ -25,6 +25,7 @@ mod host;
 mod keys;
 mod locker;
 mod pop;
+mod recents;
 mod shade;
 mod settings;
 mod window;
@@ -114,6 +115,8 @@ pub enum Action {
     Quiet(&'static str),
     /// To the player: PlayPause, Next or Previous.
     Play(&'static str),
+    /// Ends an app.
+    Close(String),
     /// Whether the fingerprint reader should wait for a finger.
     Scan(bool),
     Back,
@@ -270,6 +273,7 @@ pub struct Launcher {
     pub line: Line,
     lock: locker::Locker,
     pop: pop::Pop,
+    recents: recents::Recents,
     /// Until when the calendar was looked at.
     reminded: Option<chrono::NaiveDateTime>,
     actions: Vec<Action>,
@@ -314,7 +318,7 @@ impl Launcher {
             page: Spring::new(0.0, 15.0, 0.5), sheet: Spring::new(0.0, 15.0, 0.5), roll: Roll::default(), letters: vec![], letter: None,
             stamped: false, square: false, flat: None, flat_left: 0, caught: false, over: Over::None, over_at: Rect::default(), over_from: (0.0, 0.0), zoom: Spring::new(1.0, 26.0, 0.004), grip: Grip::None, hit: Hit::Nothing,
             lit: None, down: (0.0, 0.0), last: (0.0, 0.0), from: 0.0, since: 0.0, edge: 0.0, speed: Speed::default(), clock: 0.0, carried: None,
-            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(), line, lock, pop: Default::default(), reminded: None,
+            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(), line, lock, pop: Default::default(), recents: Default::default(), reminded: None,
             actions: vec![], redraws: 0,
         };
         for id in [Id::Base, Id::App, Id::Keys, Id::List] {
@@ -1098,6 +1102,10 @@ impl Launcher {
         if self.lock.menu {
             return self.menu_touch(what, x, y);
         }
+        if self.recents.on && !self.popped().is_some_and(|r| r.has(x, y)) && !self.locked() {
+            return self.recents_touch(what, x, y);
+        }
+        self.recents_watch(x, y);
         let locked = self.locked();
         let owner = if what == Touch::Down {
             let busy = self.owners.iter().any(|o| matches!(o.1, Owner::Shell | Owner::Lock));
@@ -1503,7 +1511,7 @@ impl Launcher {
         }
         self.shade.open.step(dt);
         let others = self.keys_tick(dt) | self.window_tick(dt) | self.shade.open.moving();
-        let others = self.settings_tick(dt) | self.host_tick(dt) | self.lock_tick(dt) | self.level_tick() | others;
+        let others = self.settings_tick(dt) | self.host_tick(dt) | self.lock_tick(dt) | self.recents_tick(dt) | self.level_tick() | others;
         let above = self.over != Over::None || self.shade.open.x > 0.0 || self.level_put().is_some();
         let flat = above && !self.page.moving() && self.grip != Grip::Pages && !self.opened();
         match (flat, self.flat.is_some()) {
@@ -1545,6 +1553,7 @@ impl Launcher {
         }
     }
     fn status_changed(&mut self) {
+        self.recents_status();
         self.draw_status();
         if !self.stamped {
             self.draw_head(0);
@@ -1582,6 +1591,9 @@ impl Launcher {
             out.truncate(2);
             out.push(lock);
             return out;
+        }
+        if self.recents.on {
+            return self.recents_scene();
         }
         self.scene_below(keys)
     }

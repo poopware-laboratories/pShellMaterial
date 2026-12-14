@@ -40,6 +40,9 @@ impl Launcher {
     pub fn front(&self) -> Option<&str> {
         self.window.as_ref().map(|w| w.id.as_str())
     }
+    pub(super) fn lifted(&self) -> f32 {
+        self.window.as_ref().map_or(0.0, |w| if w.zone == Zone::Bottom { w.lift.x } else { 0.0 })
+    }
     /// It fills the screen and nothing moves it.
     pub(super) fn settled(&self) -> bool {
         self.window.as_ref().is_some_and(|w| w.open.x >= 1.0 && w.open.to >= 1.0 && w.lift.x <= 0.0)
@@ -81,6 +84,10 @@ impl Launcher {
         let made = || match id { "call" => part("Call", "call"), "prefs" => part("Settings", "settings"), _ => None };
         let Some(mut a) = self.app(id).cloned().or_else(made) else { return };
         self.hide_keys(true);
+        if self.settled() {
+            self.remember();
+        }
+        self.close_recents();
         self.host_left();
         self.shade.open.jump(0.0);
         let (cx, cy) = from.middle();
@@ -185,6 +192,9 @@ impl Launcher {
     }
     /// The app ended by itself.
     pub fn window_gone(&mut self, id: &str) {
+        if !id.starts_with('@') {
+            self.forget(id);
+        }
         if let Some(w) = self.window.as_mut().filter(|w| w.id == id) {
             w.ready = false;
             w.open.go(0.0, 0.0);
@@ -248,6 +258,7 @@ impl Launcher {
     pub(super) fn window_leaves(&mut self) {
         let h = self.h as f32;
         if self.window.as_ref().is_some_and(|w| w.open.to == 0.0 || w.lift.to == h && w.lift.moving()) {
+            self.remember();
             self.hide_keys(true);
             self.host_left();
             self.window = None;
@@ -263,6 +274,7 @@ impl Launcher {
         w.lift.step(dt);
         let moving = w.open.moving() || w.lift.moving();
         if w.open.to == 0.0 && !w.open.moving() || w.lift.to == h && !w.lift.moving() {
+            self.remember();
             self.hide_keys(true);
             self.host_left();
             self.window = None;
