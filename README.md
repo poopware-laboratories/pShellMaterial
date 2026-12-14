@@ -54,6 +54,7 @@ PyGObject are required. The rest is optional, and the shell leaves out what is m
 | Wi-Fi, calls, SMS, mobile data | NetworkManager, ModemManager |
 | Fingerprint unlock | fprintd |
 | Vibration | feedbackd |
+| Sounds | feedbackd, or `pw-play` (pipewire-bin) and a sound theme such as `ocean-sound-theme` |
 | Several users, and a login screen | greetd |
 | Firefox with its address bar at the bottom | `firefox-esr-mobile-config` (Debian) or `mobile-config-firefox` (postmarketOS, AUR) |
 | Android apps | waydroid, a kernel with binder, and PulseAudio or pipewire-pulse |
@@ -195,6 +196,8 @@ Flatpak apps cannot see these files unless you allow it.
     pshellmaterial/terminal.py, waydroid.py
     pshellmaterial/wayland.py   keys for apps with several keyboards, such as Firefox
     pshellmaterial/notifications.py  the notification service for other apps
+    pshellmaterial/sounds.py    event sounds where feedbackd is missing
+    pshellmaterial/gallery.py, agenda.py  what Gallery and Calendar show
     pshellmaterial/icons.py    icon folder, packs, shapes
     qml/M3/                 Material 3 components
     qml/Shell/              home, drawer, shade, recents, lock screen, windows, taskbar
