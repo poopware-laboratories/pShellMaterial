@@ -19,8 +19,9 @@ the only phone you have.
 
 ## Install
 
-For the Rust version on this branch, [build from source](#build). Older releases
-may contain the Python and Qt shell. The static build supports ARM64, x86-64 and
+The [released](https://github.com/poopware-laboratories/pShellMaterial/releases) version, 26.12.0, is
+still the older shell in Python and Qt. For the one described here, [build from source](#build) until
+the next release. The static build supports ARM64, x86-64 and
 ARMv7 hard-float, including Tegra 2 without NEON.
 
 Once you have a matching package for your device, use the command for your system.
@@ -62,12 +63,14 @@ is missing:
 | --- | --- |
 | Swipe up on the home wallpaper | App drawer |
 | Swipe up from the bottom of an app | Home |
+| Swipe along the bottom bar of an app | The app before this one |
 | Tap or hold the bottom bar on home | Recent apps |
 | Swipe up from the dock on home or the bottom of an app and pause | Recent apps. Swipe a card up to close it |
 | Pull down from the top, or on home | Quick settings and notifications |
 | Swipe in from an edge, or Esc | Back |
 | Hold an icon or the wallpaper | Menu |
 | Hold an icon on the home screen, then move | Move it; drop it on another for a folder |
+| Press the power button | Screen off. Settings > Display can make it sleep too |
 | Hold the power button | Lock, sleep, switch user, restart, power off |
 
 Keyboards work too, with the American layout for now. The key with the logo goes home.
@@ -84,12 +87,12 @@ always needs the PIN or password. After five wrong tries there is a wait, from 3
 an hour.
 
 **Rotation.** On devices with a supported motion sensor, use Auto-rotate in Quick settings.
-The shell fills the display when turned and reserves space for configured cutouts.
+The shell fills the display when turned, and keeps a strip free only for a notch.
 
 **Camera cutouts.** Settings > Status bar has presets for punch holes, teardrops, the Galaxy S10 and
 S10+, and iPhone notches and islands. The clock, the status icons and apps keep clear of them. The
-S10 sizes are the ones LineageOS uses for these phones, the others are estimates: turn on "Outline the cutout" and move it until
-the line surrounds your camera.
+S10 sizes are the ones LineageOS uses for these phones, the others are estimates: turn on "Outline
+the cutout" and move it until the line surrounds your camera.
 
 **Terminal.** [Poopterm](https://github.com/poopware-laboratories/poopterm), with your colours.
 Settings > Terminal installs and updates it, and can undo an update.
@@ -129,7 +132,9 @@ run `cargo build --release --locked` and render without a display server.
 | `data/` | icons, wallpapers, logos, and the stylesheets for other apps |
 | `session/` | files for the login manager, greetd, PAM and udev |
 | `packaging/` | Debian, Fedora, Arch, Alpine and Nix |
-| `tests/` | stand-ins for system services; the tests themselves are next to the code |
+| `protocols/` | a Wayland protocol that other apps need |
+| `tests/` | stand-ins for system services; the tests themselves are in `src/` |
+| `tools/` | scripts that write the list of licences and the logos |
 | `vm/` | a test machine with Arch Linux ARM, for QEMU |
 
 ### Tests
@@ -154,10 +159,12 @@ The tag triggers package builds and publication. CI skips the install test for a
 ## Not tested yet
 
 - Any phone. It runs on one tablet, the Xoom.
-- A real modem, fingerprint reader, vibration motor and suspend: only stand-ins.
+- A real modem, fingerprint reader and vibration motor: only stand-ins.
+- The Fedora, Arch, Alpine and Nix packages on a real device.
 
 ## Missing
 
+- A camera app and a flashlight.
 - X11 apps, picture messages, mobile data settings.
 - Windows and a taskbar for big screens, and a mouse. Version 26.12.0, in Python and Qt, has them.
 - Other keyboard layouts and languages.

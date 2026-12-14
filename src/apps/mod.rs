@@ -2,7 +2,6 @@
 //! The bundled apps and the installed `.desktop` entries.
 
 pub mod terminal;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod theming;
 pub mod waydroid;
 

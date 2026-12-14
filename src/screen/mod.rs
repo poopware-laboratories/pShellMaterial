@@ -5,7 +5,6 @@
 pub mod kms;
 #[cfg(target_os = "linux")]
 pub mod touch;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod turn;
 #[cfg(target_os = "linux")]
 pub mod wl;

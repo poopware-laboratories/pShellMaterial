@@ -34,6 +34,15 @@ work per frame, in 22 MB. With the CPU putting the layers together: 17 fps.
 and returns actions for `src/screen/kms.rs`. This separation lets the tests and
 `--picture` run without display hardware.
 
+## Rotation
+
+The kernel's accelerometer (IIO) says which way is up. Layers are turned once, when they are copied to the
+display, so a sideways shell moves as smoothly as an upright one. The processor draws only the moment of
+turning. Without a sensor, `PSHELL_TURN=FILE` reads the quarter turns, 0 to 3, from a file.
+
+Upright, the status bar goes around a camera cutout. Sideways, only a deep one, such as a notch, gets a strip
+of the screen to itself.
+
 ## Built-in apps
 
 They run inside the shell. An app describes what it shows as a `View`: a title and a list of rows, cells,

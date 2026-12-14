@@ -4,7 +4,7 @@ version = "26.12.1"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/poopware-laboratories/pShellMaterial"
-description = "A Trebuchet-like shell for Linux phones and tablets"
+description = "An Android-style Material 3 shell for Linux phones and tablets"
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

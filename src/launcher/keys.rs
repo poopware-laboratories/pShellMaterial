@@ -21,7 +21,6 @@ const ROWS: [(u16, &str, &str); 4] = [
     (43, "\\zxcvbnm,./", "|ZXCVBNM<>?"),
 ];
 /// The key for a letter, and whether it needs Shift.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn key_for(c: char) -> Option<(u32, bool)> {
     let find = |(from, plain, shifted): (u16, &str, &str)| {
         [(plain, false), (shifted, true)]

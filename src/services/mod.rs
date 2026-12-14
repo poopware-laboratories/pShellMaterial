@@ -8,7 +8,6 @@ pub mod line;
 pub mod media;
 #[cfg(target_os = "linux")]
 pub mod modem;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod sounds;
 #[cfg(target_os = "linux")]
 pub mod system;

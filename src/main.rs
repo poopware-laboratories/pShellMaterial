@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Starts the shell: on the real screen, or as pictures for trying it out anywhere.
 #![recursion_limit = "256"]
+// What only the real screen and system services use.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod apps;
 mod config;
 mod draw;
@@ -221,12 +223,17 @@ fn run() -> Result<(), String> {
         l.set_status(Some((76, true)), true);
         if o.settings_picture {
             l.set_system(launcher::System {
+                wifi: Some(true),
+                network: "Example".into(),
+                bluetooth: Some(false),
+                airplane: Some(false),
                 brightness: Some(0.65),
                 volume: Some(0.42),
                 ..Default::default()
             });
             let start = std::time::Instant::now();
             l.show(&o.native, &o.what);
+            l.set_rotates();
             if !l.front().is_some_and(|id| id.starts_with('@')) {
                 return Err("Native layout unavailable at this size".into());
             }
