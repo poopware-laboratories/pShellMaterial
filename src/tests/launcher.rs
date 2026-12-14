@@ -984,3 +984,38 @@ fn recent_apps() {
         assert_eq!(ids(&a), ["@notes"]);
     }
 }
+
+#[test]
+fn the_login_screen_stays() {
+    for (w, h) in [(412, 869), (1280, 800)] {
+        let mut a = launcher(w, h, 3, &[]);
+        let (wf, hf) = (w as f32, h as f32);
+        a.l.greet(["ana", "rui"].map(|n| crate::people::Person { name: n.into(), full: n.into(), me: false }).to_vec());
+        a.wait(0.5);
+        // Nothing gets past it: not swipes, not the panel, not locking again.
+        a.pull((wf / 2.0, hf - 2.0), (wf / 2.0, hf * 0.2));
+        a.pull((wf / 2.0, hf * 0.2), (wf / 2.0, hf * 0.95));
+        a.pull((wf / 2.0, 2.0), (wf / 2.0, hf * 0.9));
+        a.l.lock_now();
+        a.wait(1.0);
+        assert!(a.l.locked() && a.l.front().is_none() && a.l.shade.open.x < 0.01);
+        assert!(!a.l.actions().iter().any(|x| matches!(x, Action::Leave(_) | Action::Open(..))));
+    }
+}
+
+#[test]
+fn the_first_setup_ends() {
+    for (w, h) in [(412, 869), (360, 640), (1280, 800)] {
+        let mut a = launcher(w, h, 3, &[("setupDone", false.into())]);
+        a.l.show("setup", "");
+        a.wait(1.0);
+        let next = (w as f32 - 50.0, h as f32 - a.l.nav() as f32 - 36.0);
+        // Five steps: there is no Wi-Fi here to ask about.
+        for _ in 0..5 {
+            assert_eq!(a.l.front(), Some("@setup"));
+            a.press(next.0, next.1);
+            a.wait(1.0);
+        }
+        assert!(a.l.front().is_none() && a.l.cfg.on("setupDone"), "{w}x{h}");
+    }
+}

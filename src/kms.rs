@@ -356,7 +356,10 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     let mut screen = Screen::open()?;
     let scale=o.display_scale(screen.w,screen.h);
     let mut l = Launcher::new(screen.w, screen.h, scale, cfg, apps)?;
-    if !o.dry {
+    if o.greeter {
+        l.greet(crate::people::everyone());
+    } else if !o.dry {
+        crate::theming::follow(&l.cfg);
         if let Err(e) = crate::terminal::configure(&l.cfg, l.theme()) {
             eprintln!("terminal settings: {e}");
         }
@@ -367,13 +370,11 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     if !o.open_settings || !l.open_settings() {
         device.change(Change::Refresh);
     }
-    let mut apps = match Server::new(screen.w, screen.h, scale, l.app_area()) {
-        Ok(s) => Some(s),
-        Err(e) => {
-            eprintln!("apps can't open: {e}");
-            None
-        }
-    };
+    if !o.greeter && !o.open_settings && !l.cfg.on("setupDone") {
+        l.show("setup", "");
+    }
+    // Nobody is logged in yet at the login screen, so nothing opens there.
+    let mut apps = if o.greeter { None } else { Server::new(screen.w, screen.h, scale, l.app_area()).inspect_err(|e| eprintln!("apps can't open: {e}")).ok() };
     let file = o.state.join("settings.json");
     let written = || std::fs::metadata(&file).and_then(|m| m.modified()).ok();
     let mut saved = written();
@@ -480,8 +481,11 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 (Action::NoteOpen(n), _) => device.note(n, true),
                 (Action::NoteGone(n), _) => device.note(n, false),
                 (a @ Action::Save(_), _) => {
-                    if let Err(e) = crate::terminal::configure(&l.cfg, l.theme()) {
-                        eprintln!("terminal settings: {e}");
+                    if !o.greeter && !o.dry {
+                        if let Err(e) = crate::terminal::configure(&l.cfg, l.theme()) {
+                            eprintln!("terminal settings: {e}");
+                        }
+                        crate::theming::follow(&l.cfg);
                     }
                     crate::motion::set_scale(l.cfg.num("animScale"));
                     act(&l, a, o.dry);

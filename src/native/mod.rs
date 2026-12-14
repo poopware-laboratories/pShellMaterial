@@ -264,6 +264,7 @@ mod notes;
 mod phone;
 pub mod pictures;
 mod prefs;
+mod setup;
 pub mod storage;
 
 #[cfg(test)]
@@ -279,6 +280,7 @@ pub fn make(id: &str) -> Option<(&'static str, Box<dyn App>)> {
         "messages" => ("@messages", Box::<phone::Messages>::default()),
         "phone" => ("@phone", Box::<phone::Phone>::default()),
         "prefs" => ("@prefs", Box::<prefs::Prefs>::default()),
+        "setup" => ("@setup", Box::<setup::Setup>::default()),
         "notes" => ("@notes", Box::<notes::Notes>::default()),
         _ => return None,
     })

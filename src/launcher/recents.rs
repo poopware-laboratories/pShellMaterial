@@ -29,7 +29,7 @@ impl Launcher {
     pub(super) fn remember(&mut self) {
         let Some(w) = self.window.as_ref().filter(|w| w.ready) else { return };
         let id = match w.id.as_str() {
-            "@call" => return,
+            "@call" | "@setup" => return,
             "@prefs" => settings::PANEL.to_owned(),
             id => id.to_owned(),
         };

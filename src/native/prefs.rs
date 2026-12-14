@@ -271,6 +271,9 @@ impl Prefs {
         (self.ask, self.fields, self.note) = (a, Default::default(), String::new());
         cx.focus(focus);
     }
+    pub fn asking(&self) -> bool {
+        !matches!(self.ask, Ask::Nothing)
+    }
     fn secure(&self, cx: &Cx) -> Method {
         Vault::load(cx.cfg.dir()).method()
     }
@@ -590,7 +593,7 @@ impl App for Prefs {
                     Item::Row(Row { glyph: "person", title: p.full.clone(), sub: if p.me { "You".into() } else { p.name.clone() }, end, ..Default::default() })
                 }));
                 body.push(Item::row("add", "Add a user", "", (USER, -1)));
-                body.push(Item::text("Each person has their own apps, files, colours and lock. To switch, log out from the menu of the power button. That closes your apps."));
+                body.push(Item::text("Each person has their own apps, files, colours and lock. To change over, hold the power button and choose Switch user. That closes your apps."));
             }
             "Language" => {
                 let now = cx.cfg.str("language");

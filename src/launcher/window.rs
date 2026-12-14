@@ -81,7 +81,7 @@ impl Launcher {
     pub(super) fn open_window(&mut self, id: &str, from: Rect, native: bool) {
         // These have no icon anywhere.
         let part = |name: &str, glyph: &str| Some(App { id: id.into(), name: name.into(), glyph: glyph.into(), ..Default::default() });
-        let made = || match id { "call" => part("Call", "call"), "prefs" => part("Settings", "settings"), _ => None };
+        let made = || match id { "call" => part("Call", "call"), "prefs" => part("Settings", "settings"), "setup" => part("Welcome", "smartphone"), _ => None };
         let Some(mut a) = self.app(id).cloned().or_else(made) else { return };
         self.hide_keys(true);
         if self.settled() {
@@ -123,6 +123,9 @@ impl Launcher {
     fn app_env(&self, id: &str) -> Vec<(&'static str, String)> {
         let mut out = vec![];
         let lang = self.cfg.str("language");
+        if self.cfg.on("themeApps") {
+            out.extend(crate::theming::env());
+        }
         if !lang.is_empty() {
             out.push(("LANG", lang.to_owned()));
         }

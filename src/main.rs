@@ -3,6 +3,8 @@ mod about;
 mod apps;
 mod config;
 mod finger;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod greetd;
 mod icons;
 #[cfg(target_os = "linux")]
 mod kms;
@@ -24,6 +26,8 @@ mod system;
 mod terminal;
 mod text;
 mod theme;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod theming;
 mod waydroid;
 mod wifi;
 #[cfg(target_os = "linux")]
@@ -40,6 +44,7 @@ const HELP: &str = "pshell: a Trebuchet-like shell (so far: its launcher)
   --scale N          pixels per dp (automatic on high-density phone displays)
   --picture FILE     draw the home screen into a PNG and stop; more pictures show the app list and a menu
   --open-settings    open Settings at startup
+  --greeter          be the login screen, started by greetd
   --settings-picture FILE   render and time the native overview offscreen
   --app-picture ID FILE     render settings, calculator or clock
   --open WHAT        something for that app to show, such as a folder
@@ -53,6 +58,8 @@ pub struct Options {
     pub state: PathBuf,
     pub scale: f32,
     pub open_settings: bool,
+    /// Only the login screen, started by greetd.
+    pub greeter: bool,
     pub settings_picture: bool,
     pub native: String,
     pub what: String,
@@ -77,7 +84,7 @@ impl Options {
 fn options() -> Result<Options, String> {
     let home = std::env::var("HOME").unwrap_or_default();
     let state = std::env::var("XDG_STATE_HOME").unwrap_or(format!("{home}/.local/state"));
-    let mut o = Options { state: PathBuf::from(state).join("pshellmaterial"), scale: 0.0, picture: None, settings_picture: false, native: "settings".into(), what: String::new(), hand: String::new(), open_settings: false, size: (1280, 800), seconds: None, demo: false, dry: false };
+    let mut o = Options { state: PathBuf::from(state).join("pshellmaterial"), scale: 0.0, picture: None, settings_picture: false, native: "settings".into(), what: String::new(), hand: String::new(), open_settings: false, greeter: false, size: (1280, 800), seconds: None, demo: false, dry: false };
     let mut a = std::env::args().skip(1);
     while let Some(k) = a.next() {
         let mut v = || a.next().ok_or(format!("{k} needs a value"));
@@ -85,6 +92,7 @@ fn options() -> Result<Options, String> {
             "--state" => o.state = v()?.into(),
             "--scale" => o.scale = v()?.parse().ok().filter(|s| (0.5..=6.0).contains(s)).ok_or("--scale must be between 0.5 and 6")?,
             "--open-settings" => o.open_settings = true,
+            "--greeter" => o.greeter = true,
             "--open" => o.what = v()?,
             "--hand" => o.hand = v()?,
             "--app-picture" => {
@@ -232,6 +240,7 @@ fn hand(l: &mut Launcher, steps: &str) -> Result<(), String> {
             ("clock", _) => l.set_time("14:35", "Monday", "14 December"),
             ("lock", _) => l.lock_now(),
             ("recents", _) => l.open_recents(),
+            ("greet", _) => l.greet(["Ana", "Rui"].map(|n| people::Person { name: n.to_lowercase(), full: n.into(), me: false }).to_vec()),
             ("show", _) => {
                 l.show(with, "");
                 wait(l, 1.0);

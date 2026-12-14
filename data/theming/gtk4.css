@@ -1,0 +1,16 @@
+/* Plain GTK 4 apps ignore libadwaita's colour names, so set the main parts directly. */
+window.background { background-color: @m3_surface; color: @m3_onSurface; }
+headerbar.titlebar { background: @m3_surface; color: @m3_onSurface; border: none; }
+headerbar.titlebar:backdrop { background: @m3_surface; }
+entry:focus-within, textview:focus-within { outline-color: alpha(@m3_primary, 0.6); }
+button.suggested-action { background: @m3_primary; color: @m3_onPrimary; }
+button.destructive-action { background: @m3_error; color: @m3_onError; }
+/* Shape: Material 3 corners on top of libadwaita's own layout. */
+button { border-radius: 9999px; }
+button.card, .boxed-list, .card { border-radius: 20px; }
+headerbar { box-shadow: none; }
+entry, spinbutton { border-radius: 12px; }
+popover > contents { border-radius: 16px; }
+switch:checked > slider { background-color: @m3_onPrimary; }
+switch:not(:checked) { background-color: @m3_surfaceContainerHighest; box-shadow: inset 0 0 0 2px @m3_outline; }
+switch:not(:checked) > slider { background-color: @m3_outline; }

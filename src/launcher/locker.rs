@@ -11,6 +11,8 @@ pub(super) enum Press {
     Enter,
     /// Between PIN and password.
     Other,
+    /// The next person, on the login screen.
+    Who,
     Field,
 }
 
@@ -33,7 +35,7 @@ pub(super) struct Locker {
     account: bool,
     typed: String,
     pub(super) hint: String,
-    pub(super) busy: Option<Receiver<(Vault, bool)>>,
+    pub(super) busy: Option<Receiver<(Vault, bool, String)>>,
     pub(super) hits: Vec<(Rect, Press)>,
     /// How far it is pushed up.
     up: Spring,
@@ -43,6 +45,9 @@ pub(super) struct Locker {
     scan: bool,
     again: f64,
     misses: u8,
+    /// On the login screen: everybody, and who it is for.
+    people: Vec<crate::people::Person>,
+    who: usize,
     /// The last second that was counted down.
     waited: i64,
 
@@ -66,7 +71,7 @@ pub(super) struct Locker {
 impl Locker {
     pub(super) fn new(vault: Vault) -> Locker {
         Locker {
-            on: false, vault, asking: false, account: false, typed: String::new(), hint: String::new(), busy: None, hits: vec![], up: Spring::new(0.0, 16.0, 0.5), from: None, lit: None, scan: false, again: 0.0, misses: 0, waited: 0,
+            on: false, vault, asking: false, account: false, typed: String::new(), hint: String::new(), busy: None, hits: vec![], up: Spring::new(0.0, 16.0, 0.5), from: None, lit: None, scan: false, again: 0.0, misses: 0, people: vec![], who: 0, waited: 0,
             dark: false, seen: 0.0, since: 0.0, nap: None, held: None, was_on: true, woke: -9.0, awake: false, menu: false, sure: None, choices: vec![],
         }
     }
@@ -85,6 +90,9 @@ impl Launcher {
     }
     pub fn lock_now(&mut self) {
         self.lock.vault = Vault::load(self.cfg.dir());
+        if self.greeting() {
+            return;
+        }
         if !self.lock.on {
             self.shade.open.jump(0.0);
             if self.front() != Some("@call") {
@@ -99,7 +107,20 @@ impl Launcher {
         self.lock.up.jump(0.0);
         self.lock_reset();
     }
+    /// Makes this the login screen. It stays until somebody is logged in.
+    pub fn greet(&mut self, people: Vec<crate::people::Person>) {
+        self.lock.people = people;
+        (self.lock.on, self.lock.asking) = (true, true);
+        self.draw_lock();
+    }
+    fn greeting(&self) -> bool {
+        !self.lock.people.is_empty()
+    }
+
     fn lock_reset(&mut self) {
+        if self.greeting() {
+            return;
+        }
         let l = &mut self.lock;
         l.typed.clear();
         l.hint.clear();
@@ -207,6 +228,8 @@ impl Launcher {
             format!("Try again in {wait} seconds")
         } else if !self.lock.hint.is_empty() {
             self.lock.hint.clone()
+        } else if let Some(p) = self.lock.people.get(self.lock.who) {
+            format!("Password of {}", p.full)
         } else if self.lock.account {
             "Your password".into()
         } else {
@@ -263,11 +286,19 @@ impl Launcher {
             }
             y += 4 * (size + gap);
         }
-        if self.lock.vault.method() == Method::Pin {
-            let l = self.text.line(if self.lock.account { "Use PIN" } else { "Use password" }, 14.5 * k, Weight::Medium, a.w as f32);
+        let more = if self.greeting() { if self.lock.account { "Number keys" } else { "Letters" } } else if self.lock.account { "Use PIN" } else { "Use password" };
+        if self.lock.vault.method() == Method::Pin || self.greeting() {
+            let l = self.text.line(more, 14.5 * k, Weight::Medium, a.w as f32);
             let r = Rect::new(mid - l.width as i32 / 2 - px(20.0), y, l.width as i32 + px(40.0), px(44.0));
             self.text.draw(s, &l, (r.x + px(20.0)) as f32, (r.y + px(27.0)) as f32, solid(t.primary));
             hits.push((r, Press::Other));
+            if self.lock.people.len() > 1 {
+                // Above, beside the name of who it is for.
+                let r = Rect::new(a.x + a.w - px(76.0), a.y - px(6.0), px(48.0), px(48.0));
+                let g = icons::glyph("group", px(24.0), t.primary);
+                s.draw(&g, g.bounds(), r.x + (r.w - g.w) / 2, r.y + (r.h - g.h) / 2, 1.0);
+                hits.push((r, Press::Who));
+            }
         }
         self.lock.hits = hits;
     }
@@ -287,16 +318,16 @@ impl Launcher {
             Touch::Move => {
                 self.speed.add(self.clock, x, y);
                 let Some((_, y0)) = self.lock.from else { return };
-                if !self.lock.vault.secure() {
+                if !self.lock.vault.secure() && !self.greeting() {
                     self.lock.up.jump((y0 - y).clamp(0.0, self.h as f32));
-                } else if (y0 - y) > 60.0 * k && !self.lock.asking {
+                } else if y0 - y > 60.0 * k && !self.lock.asking {
                     self.lock.asking = true;
                     self.lock.from = None;
                     if self.lock.account {
                         self.show_keys(Typing::Lock);
                     }
                     self.draw_lock();
-                } else if y - y0 > 90.0 * k && self.lock.asking {
+                } else if y - y0 > 90.0 * k && self.lock.asking && !self.greeting() {
                     self.lock_reset();
                 }
             }
@@ -306,7 +337,7 @@ impl Launcher {
                 if press.is_some() {
                     self.draw_lock();
                 }
-                if !self.lock.vault.secure() {
+                if !self.lock.vault.secure() && !self.greeting() {
                     let up = -self.speed.get(self.clock).1;
                     if self.lock.up.x > self.h as f32 / 4.0 || up > 600.0 * k && self.lock.up.x > 0.0 {
                         self.lock.up.v = up;
@@ -325,6 +356,11 @@ impl Launcher {
 
     fn lock_press(&mut self, p: Press) {
         match p {
+            Press::Who => {
+                self.lock.who = (self.lock.who + 1) % self.lock.people.len();
+                self.lock.typed.clear();
+                self.lock.hint.clear();
+            }
             Press::Field => return self.show_keys(Typing::Lock),
             Press::Other => {
                 self.lock.account = !self.lock.account;
@@ -333,7 +369,7 @@ impl Launcher {
                 if self.lock.account { self.show_keys(Typing::Lock) } else { self.hide_keys(false) }
             }
             _ if self.lock.busy.is_some() || self.lock.vault.wait() > 0 => {}
-            Press::Digit(c) if self.lock.typed.len() < 16 => {
+            Press::Digit(c) if self.lock.typed.len() < 32 => {
                 self.lock.hint.clear();
                 self.lock.typed.push(c);
             }
@@ -363,9 +399,14 @@ impl Launcher {
         let mut vault = Vault::load(self.cfg.dir());
         let (send, got) = channel();
         self.lock.busy = Some(got);
+        let person = self.lock.people.get(self.lock.who).map(|p| p.name.clone());
         std::thread::spawn(move || {
-            let good = vault.verify(&secret, account);
-            let _ = send.send((vault, good));
+            let r = match person {
+                Some(p) => crate::greetd::login(&p, &secret, &["pshellmaterial-session"]),
+                None if vault.verify(&secret, account) => Ok(()),
+                None => Err("That is not right".into()),
+            };
+            let _ = send.send((vault, r.is_ok(), r.err().unwrap_or_default()));
         });
     }
 
@@ -483,13 +524,15 @@ impl Launcher {
             (self.lock.nap, self.lock.since) = (None, t);
             self.actions.push(Action::Leave(Leave::Sleep));
         }
-        if let Some(Ok((vault, good))) = self.lock.busy.as_ref().map(|b| b.try_recv()) {
+        if let Some(Ok((vault, good, why))) = self.lock.busy.as_ref().map(|b| b.try_recv()) {
             self.lock.busy = None;
             self.lock.vault = vault;
-            if good {
+            if good && self.greeting() {
+                self.actions.push(Action::Leave(Leave::Out));
+            } else if good {
                 self.unlock();
             } else {
-                self.lock.hint = "That is not right".into();
+                self.lock.hint = why;
                 self.draw_lock();
             }
         }
@@ -554,7 +597,9 @@ impl Launcher {
         if self.system.can_sleep {
             list.push((Leave::Sleep, "Sleep", "bedtime"));
         }
-        if crate::people::everyone().len() > 1 {
+        if self.greeting() {
+            list.remove(0);
+        } else if crate::people::everyone().len() > 1 {
             list.push((Leave::Out, "Switch user", "group"));
         }
         list.extend([(Leave::Restart, "Restart", "restart_alt"), (Leave::Off, "Power off", "power_settings_new")]);
