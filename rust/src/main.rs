@@ -97,6 +97,7 @@ fn run() -> Result<(), String> {
         let mut l = Launcher::new(o.size.0, o.size.1, o.scale, cfg, apps)?;
         let (t, d, m) = clock(l.cfg.on("clock24"));
         l.set_time(&t, &d, &m);
+        l.set_status(Some((76, true)), true);
         return pictures(&mut l, f);
     }
     #[cfg(target_os = "linux")]

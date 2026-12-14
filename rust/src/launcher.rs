@@ -2,6 +2,10 @@
 //!
 //! The screen is at most three layers, bottom to top. Each is drawn when its content changes and then only
 //! moved. The bottom one holds everything that stays in place: wallpaper, status bar, dock and search bar.
+//!
+//! The upper two must not cover each other: where they do, the first Tegras add them up instead of putting
+//! one over the other. So the pages end where the app list begins, and while a menu or folder is open the
+//! icons of the page are drawn on the bottom layer ("flat") and the pages layer is off.
 
 use crate::apps::App;
 use crate::config::{Config, Place};
@@ -26,7 +30,7 @@ pub const LAYERS: usize = 5;
 #[derive(Default)]
 pub struct Layer {
     pub s: Surface,
-    pub damage: Option<Rect>,
+    pub damage: Vec<Rect>,
     pub opaque: bool,
 }
 
@@ -36,13 +40,12 @@ impl Layer {
         if r.empty() {
             return;
         }
-        self.damage = Some(match self.damage {
-            None => r,
-            Some(d) => {
-                let (x, y) = (d.x.min(r.x), d.y.min(r.y));
-                Rect::new(x, y, (d.x + d.w).max(r.x + r.w) - x, (d.y + d.h).max(r.y + r.h) - y)
-            }
-        });
+        if r == self.s.bounds() {
+            self.damage.clear();
+        }
+        if !self.damage.iter().any(|d| d.clip(&r) == r) {
+            self.damage.push(r);
+        }
     }
     fn set(&mut self, s: Surface) {
         self.s = s;
@@ -154,12 +157,16 @@ pub struct Launcher {
     now: String,
     date: (String, String),
     battery: Option<(u8, bool)>,
+    wifi: bool,
     page: Spring,
     sheet: Spring,
     roll: Roll,
     letters: Vec<(char, i32)>,
     letter: Option<char>,
     stamped: bool,
+    square: bool, // the corners of the app list, once it fills the screen
+    flat: Option<Vec<Rect>>,
+    flat_left: u8,
     over: Over,
     over_at: Rect,
     over_from: (f32, f32),
@@ -192,9 +199,9 @@ impl Launcher {
         let theme = Theme::new(cfg.seed(), cfg.on("dark"), cfg.str("style"));
         let mut l = Launcher {
             w, h, k, theme, apps, text: Text::new()?, faces: HashMap::new(), wall: Surface::default(), wall_under: None, layers: Default::default(),
-            d: Self::dims(w, h, k, &cfg), cfg, placed: vec![], pages: 1, first: 0, now: String::new(), date: Default::default(), battery: None,
+            d: Self::dims(w, h, k, &cfg), cfg, placed: vec![], pages: 1, first: 0, now: String::new(), date: Default::default(), battery: None, wifi: false,
             page: Spring::new(0.0, 15.0, 0.5), sheet: Spring::new(0.0, 15.0, 0.5), roll: Roll::default(), letters: vec![], letter: None,
-            stamped: false, over: Over::None, over_at: Rect::default(), over_from: (0.0, 0.0), zoom: Spring::new(1.0, 26.0, 0.004), grip: Grip::None, hit: Hit::Nothing,
+            stamped: false, square: false, flat: None, flat_left: 0, over: Over::None, over_at: Rect::default(), over_from: (0.0, 0.0), zoom: Spring::new(1.0, 26.0, 0.004), grip: Grip::None, hit: Hit::Nothing,
             lit: None, down: (0.0, 0.0), last: (0.0, 0.0), from: 0.0, since: 0.0, edge: 0.0, speed: Speed::default(), clock: 0.0, carried: None,
             actions: vec![], redraws: 0,
         };
@@ -231,7 +238,7 @@ impl Launcher {
         let cols = if wide { (w - px(24.0)) / px(112.0) } else { cfg.int("columns", 3, 6) };
         let dcols = if wide { ((w - 2 * margin) / px(118.0)).max(4) } else { cfg.int("drawerColumns", 3, 7) };
         let cell = icon + px(if cfg.on("labels") { 48.0 } else { 26.0 });
-        Dims { status, pages: Rect::new(0, top, w, dots - px(10.0) - top), cols, rows: cfg.int("rows", 3, 7), dock, search, dots, icon, head: px(90.0), dcols, cell, margin }
+        Dims { status, pages: Rect::new(0, top, w, dots - px(10.0) - top), cols, rows: cfg.int("rows", 3, 7), dock, search, dots, icon, head: status + px(84.0), dcols, cell, margin }
     }
 
     fn px(&self, v: f32) -> i32 {
@@ -385,23 +392,37 @@ impl Launcher {
         }
     }
 
+    /// Clock, Wi-Fi and battery, at some height of a layer.
+    fn status_on(&mut self, on: Id, at: i32, ink: u32, shade: bool) {
+        let pad = self.px(22.0);
+        let y = at as f32 + self.d.status as f32 * 0.5 + 4.8 * self.k;
+        let glyph = |name: &str, px: i32| icons::glyph(name, px, ink & 0xff_ffff);
+        let (wifi, bolt) = (self.wifi.then(|| glyph("wifi", self.px(16.0))), glyph("bolt", self.px(15.0)));
+        let s = &mut self.layers[on as usize].s;
+        let t = self.text.line(&self.now, 13.5 * self.k, Weight::Medium, 200.0 * self.k);
+        self.text.draw_shaded(s, &t, pad as f32, y, ink, shade);
+        let mut x = self.w - pad;
+        if let Some((n, charging)) = self.battery {
+            let t = self.text.line(&format!("{n}%"), 13.0 * self.k, Weight::Medium, 99.0 * self.k);
+            x -= t.width.ceil() as i32;
+            self.text.draw_shaded(s, &t, x as f32, y, ink, shade);
+            if charging {
+                x -= bolt.w + 1;
+                s.draw(&bolt, bolt.bounds(), x, at + (self.d.status - bolt.h) / 2, 1.0);
+            }
+        }
+        if let Some(g) = wifi {
+            x -= g.w + (7.0 * self.k) as i32;
+            s.draw(&g, g.bounds(), x, at + (self.d.status - g.h) / 2, 1.0);
+        }
+    }
+
     fn draw_status(&mut self) {
         let (ink, shade) = self.ink();
         let pad = self.px(22.0);
         let area = Rect::new(0, 0, self.w, self.d.pages.y);
         self.wipe(area);
-        let y = self.d.status as f32 * 0.5 + 4.8 * self.k;
-        let t = self.text.line(&self.now, 13.5 * self.k, Weight::Medium, 200.0 * self.k);
-        self.text.draw_shaded(&mut self.layers[0].s, &t, pad as f32, y, ink, shade);
-        if let Some((n, charging)) = self.battery {
-            let t = self.text.line(&format!("{n}%"), 13.0 * self.k, Weight::Medium, 99.0 * self.k);
-            let x = self.w as f32 - pad as f32 - t.width;
-            self.text.draw_shaded(&mut self.layers[0].s, &t, x, y, ink, shade);
-            if charging {
-                let g = icons::glyph("bolt", self.px(15.0), ink & 0xff_ffff);
-                self.layers[0].s.draw(&g, g.bounds(), x as i32 - g.w - 1, (self.d.status - g.h) / 2, 1.0);
-            }
-        }
+        self.status_on(Id::Base, 0, ink, shade);
         if self.cfg.on("showGlance") && !self.date.0.is_empty() {
             // One line, as Trebuchet has it: "Monday, 14 Dec".
             let l = self.text.line(&format!("{}, {}", self.date.0, self.date.1), 22.0 * self.k, Weight::Regular, self.w as f32 * 0.8);
@@ -489,6 +510,7 @@ impl Launcher {
     }
 
     fn draw_pages(&mut self) {
+        self.unflatten();
         let n = self.window();
         self.first = self.page_now().saturating_sub(n / 2).min(self.total() - n);
         let mut s = Surface::new(self.w * n as i32, self.d.pages.h);
@@ -545,18 +567,71 @@ impl Launcher {
         let t = &self.theme;
         let (back, field, dim, ic) = (0xff00_0000 | t.container, 0xff00_0000 | t.container_highest, 0xff00_0000 | t.text_dim, t.text_dim);
         let wide = (w - 2 * self.d.margin - self.px(12.0)).min(self.px(640.0));
-        let bar = Rect::new((w - wide) / 2, at + self.px(24.0), wide, self.px(48.0));
+        let top = at + self.d.status;
+        let bar = Rect::new((w - wide) / 2, top + self.px(18.0), wide, self.px(48.0));
         let g = icons::glyph("search", self.px(22.0), ic);
         let hint = self.text.line("Search apps", 15.5 * self.k, Weight::Regular, bar.w as f32);
-        let grip = Rect::new((w - self.px(32.0)) / 2, at + self.px(10.0), self.px(32.0), self.px(4.0));
+        let grip = Rect::new((w - self.px(32.0)) / 2, top + self.px(5.0), self.px(32.0), self.px(4.0));
         let (gx, tx, ty) = (bar.x + self.px(18.0), (bar.x + self.px(52.0)) as f32, bar.y as f32 + bar.h as f32 / 2.0 + 5.6 * self.k);
         let s = &mut self.layers[Id::Sheet as usize].s;
         s.clear(Rect::new(0, at, w, head), 0);
+        let r = if self.square { 0.0 } else { r };
         s.round_corners(Rect::new(0, at, w, head), [r, r, 0.0, 0.0], back);
         s.round(grip, grip.h as f32 / 2.0, color(dim, 0.5));
         s.round(bar, bar.h as f32 / 2.0, field);
         s.draw(&g, g.bounds(), gx, bar.y + (bar.h - g.h) / 2, 1.0);
         self.text.draw(s, &hint, tx, ty, dim);
+        if self.square || at > 0 {
+            self.status_on(Id::Sheet, at, 0xff00_0000 | self.theme.text, false);
+        }
+    }
+
+    /// The list has round corners while it moves. When it fills the screen it has none, and shows the
+    /// status bar itself, which is below it then.
+    fn corners(&mut self, square: bool) {
+        if std::mem::replace(&mut self.square, square) == square || self.stamped {
+            return;
+        }
+        let r = self.px(28.0);
+        let back = 0xff00_0000 | self.theme.container;
+        let strip = Rect::new(0, 0, self.w, self.d.status.max(r));
+        let s = &mut self.layers[Id::Sheet as usize].s;
+        s.clear(strip, back);
+        if square {
+            self.status_on(Id::Sheet, 0, 0xff00_0000 | self.theme.text, false);
+        } else {
+            let mut c = Surface::new(2 * r, 2 * r);
+            c.round(c.bounds(), r as f32, back);
+            for (from, x) in [(0, 0), (r, self.w - r)] {
+                s.clear(Rect::new(x, 0, r, r), 0);
+                s.draw(&c, Rect::new(from, 0, r, r), x, 0, 1.0);
+            }
+        }
+        self.drew(Id::Sheet, strip);
+    }
+
+    /// Draws the icons of this page on the bottom layer.
+    fn flatten(&mut self) {
+        self.unflatten();
+        let (page, ink) = (self.page_now(), self.cfg.on("labels").then(|| self.ink()));
+        let mut areas = vec![];
+        for (id, p) in self.placed.clone() {
+            if p.page == page && self.carried.as_ref() != Some(&id) {
+                let c = self.cell(p);
+                let y = self.d.pages.y;
+                self.draw_app(Id::Base, &id, c.x + c.w / 2, y + self.icon_top(c), c.w, ink);
+                let r = Rect::new(c.x, y + c.y, c.w, c.h);
+                self.drew(Id::Base, r);
+                areas.push(r);
+            }
+        }
+        (self.flat, self.flat_left) = (Some(areas), 2);
+    }
+    fn unflatten(&mut self) {
+        for r in self.flat.take().unwrap_or_default() {
+            self.wipe(r);
+            self.drew(Id::Base, r);
+        }
     }
 
     /// The scroll handle at the right, with the letter while a finger holds it.
@@ -582,6 +657,9 @@ impl Launcher {
         self.layers[Id::Over as usize].set(s);
         self.redraws += (at.w * at.h) as u64;
         (self.over_at, self.over_from) = (at, from);
+        // Whatever was settling by its last pixels is there now.
+        self.page.jump(self.page.to);
+        self.sheet.jump(self.sheet.to);
         self.zoom.x = 0.72;
         self.zoom.go(1.0, 0.0);
     }
@@ -612,11 +690,12 @@ impl Launcher {
         let (cx, _) = around.middle();
         // Above the icon when there is room, as Trebuchet does.
         let above = around.y - s.h + m / 2;
-        let y = if above >= self.d.status { above } else { (around.y + around.h - m / 2).min(self.h - s.h) };
+        let least = if self.opened() { self.d.head } else { self.d.status };
+        let y = if above >= least { above } else { (around.y + around.h - m / 2).min(self.h - s.h) };
         let x = (cx as i32 - s.w / 2).clamp(0, self.w - s.w);
         let at = Rect::new(x, y, s.w, s.h);
         self.over = Over::Menu(rows);
-        self.shown_over(s, at, (cx, if above >= self.d.status { (y + at.h) as f32 } else { y as f32 }));
+        self.shown_over(s, at, (cx, if above >= least { (y + at.h) as f32 } else { y as f32 }));
     }
 
     fn open_folder(&mut self, id: &str, around: Rect) {
@@ -856,7 +935,7 @@ impl Launcher {
             Touch::Move => {
                 self.speed.add(t, x, y);
                 let (dx, dy) = (x - self.down.0, y - self.down.1);
-                let slop = 8.0 * self.k;
+                let slop = 12.0 * self.k;
                 if matches!(self.grip, Grip::Pressed | Grip::Held) && dx.hypot(dy) > slop {
                     self.unlight();
                     self.grip = self.begin(dx, dy, x, y);
@@ -1089,6 +1168,9 @@ impl Launcher {
             self.edge = t;
         }
         let was = (self.page.moving(), self.sheet.moving());
+        if self.sheet.x < self.h as f32 {
+            self.corners(false);
+        }
         self.page.step(dt);
         self.sheet.step(dt);
         self.zoom.step(dt);
@@ -1109,7 +1191,19 @@ impl Launcher {
                 self.draw_sheet();
             }
         }
-        self.page.moving() || self.sheet.moving() || self.zoom.moving() || self.roll.moving() || matches!(self.grip, Grip::Pressed | Grip::Carry)
+        if self.sheet.x == self.h as f32 {
+            self.corners(true);
+        }
+        let flat = self.over != Over::None && !self.page.moving() && self.grip != Grip::Pages && !self.opened();
+        match (flat, self.flat.is_some()) {
+            (true, false) => self.flatten(),
+            (false, true) if self.over != Over::None => self.unflatten(),
+            // The pages layer comes back first, so that the icons never blink.
+            (false, true) if self.flat_left > 0 => self.flat_left -= 1,
+            (false, true) => self.unflatten(),
+            _ => {}
+        }
+        self.flat.is_some() && !flat || self.page.moving() || self.sheet.moving() || self.zoom.moving() || self.roll.moving() || matches!(self.grip, Grip::Pressed | Grip::Carry)
     }
 
     pub fn home(&mut self) {
@@ -1125,14 +1219,25 @@ impl Launcher {
     pub fn set_time(&mut self, time: &str, day: &str, date: &str) {
         if self.now != time || self.date.0 != day {
             (self.now, self.date) = (time.into(), (day.into(), date.into()));
-            self.draw_status();
+            self.status_changed();
         }
     }
-    pub fn set_battery(&mut self, b: Option<(u8, bool)>) {
-        if self.battery != b {
-            self.battery = b;
-            self.draw_status();
+    pub fn set_status(&mut self, battery: Option<(u8, bool)>, wifi: bool) {
+        if (self.battery, self.wifi) != (battery, wifi) {
+            (self.battery, self.wifi) = (battery, wifi);
+            self.status_changed();
         }
+    }
+    fn status_changed(&mut self) {
+        self.draw_status();
+        if !self.stamped {
+            self.draw_head(0);
+            self.drew(Id::Sheet, Rect::new(0, 0, self.w, self.d.head));
+        }
+    }
+    /// For finding faults.
+    pub fn state(&self) -> String {
+        format!("{:?} {:?} page {} sheet {} over {}", self.grip, self.hit, self.page.x, self.sheet.x, self.over != Over::None)
     }
     pub fn actions(&mut self) -> Vec<Action> {
         std::mem::take(&mut self.actions)
@@ -1170,12 +1275,13 @@ impl Launcher {
         } else {
             out.push(Put { id: Id::Base, from: Rect::new(0, 0, w, h), to: Rect::new(0, 0, w, h) });
             let x = self.page.x.round() as i32 - self.first as i32 * w;
-            let from = Rect::new(x, 0, w, self.d.pages.h);
+            let room = (h - up - self.d.pages.y).clamp(0, self.d.pages.h);
+            let from = Rect::new(x, 0, w, if over && self.flat.is_some() { 0 } else { room });
             let seen = from.clip(&self.layers[Id::Pages as usize].s.bounds());
             if !seen.empty() {
                 out.push(Put { id: Id::Pages, from: seen, to: Rect::new(seen.x - x, self.d.pages.y, seen.w, seen.h) });
             }
-            if up > 0 && !over {
+            if up > 0 && out.len() + (over as usize) < 3 {
                 let at = self.roll.x.round().clamp(0.0, self.roll.max) as i32;
                 if at > 0 && !self.stamped {
                     // Closing from the middle of the list: its top goes along with it.

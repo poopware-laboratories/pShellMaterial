@@ -164,10 +164,13 @@ impl Screen {
         }
         if self.pictures[i].is_none() {
             self.pictures[i] = Some(self.picture(layer.s.w, layer.s.h, layer.opaque)?);
-            layer.damage = Some(layer.s.bounds());
+            layer.damage = vec![layer.s.bounds()];
         }
-        let (Some(r), Some(p)) = (layer.damage.take(), self.pictures[i].as_mut()) else { return Ok(()) };
-        copy(&self.card, p, &layer.s, r, self.straight && !layer.opaque).map_err(text)
+        let Some(p) = self.pictures[i].as_mut() else { return Ok(()) };
+        for r in std::mem::take(&mut layer.damage) {
+            copy(&self.card, p, &layer.s, r, self.straight && !layer.opaque).map_err(text)?;
+        }
+        Ok(())
     }
 
     fn show(&mut self, l: &mut Launcher) -> io::Result<()> {
@@ -245,6 +248,12 @@ fn battery() -> Option<(u8, bool)> {
     None
 }
 
+/// Whether a wireless card is connected.
+fn wifi() -> bool {
+    let read = |p: std::path::PathBuf| std::fs::read_to_string(p).unwrap_or_default();
+    std::fs::read_dir("/sys/class/net").into_iter().flatten().flatten().any(|e| read(e.path().join("uevent")).contains("DEVTYPE=wlan") && read(e.path().join("operstate")).trim() == "up")
+}
+
 /// A hand that shows everything once, to measure the frames.
 struct Demo {
     steps: Vec<(f64, Touch, f32, f32)>,
@@ -290,6 +299,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     let (mut waiting, mut last, mut dirty) = (false, now(), true);
     let (mut minute, mut slow) = (0.0, 0.0);
     let mut events = vec![];
+    let talk = std::env::var_os("PSHELL_TALK").is_some();
     // For the demo: the number of the screen's refresh at every frame while something moved.
     let (mut seen, mut steps, mut moving): (Option<u32>, Vec<u32>, bool) = (None, vec![], false);
     let mut work = vec![];
@@ -299,8 +309,8 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             let (time, day, date) = clock(l.cfg.on("clock24"));
             l.set_time(&time, &day, &date);
             if t >= slow {
-                l.set_battery(battery());
-                slow = t + 20.0;
+                l.set_status(battery(), wifi());
+                slow = t + 10.0;
             }
             (minute, dirty) = (t + 1.0, true);
         }
@@ -309,7 +319,12 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
         }
         for e in events.drain(..) {
             match e {
-                Event::Touch(what, x, y) => l.touch(what, x, y, t),
+                Event::Touch(what, x, y) => {
+                    if talk && what != Touch::Move {
+                        eprintln!("{t:.2} {what:?} {x:.0},{y:.0} {}", l.state());
+                    }
+                    l.touch(what, x, y, t);
+                }
                 Event::Power => return Ok(()), // until there is a lock screen, this is the way out
             }
             dirty = true;
@@ -328,7 +343,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             let was = moving;
             moving = l.tick(t, if was { (t - last).min(0.1) as f32 } else { 1.0 / 60.0 });
             last = t;
-            if moving || was || dirty || l.layers.iter().any(|x| x.damage.is_some()) {
+            if moving || was || dirty || l.layers.iter().any(|x| !x.damage.is_empty()) {
                 match screen.show(&mut l) {
                     Ok(()) => waiting = true,
                     Err(e) if e.raw_os_error() == Some(libc::EBUSY) => {}

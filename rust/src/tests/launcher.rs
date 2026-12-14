@@ -27,6 +27,10 @@ impl Hand {
             self.l.tick(self.t, 1.0 / 60.0);
             let scene = self.l.scene();
             assert!(scene.len() <= 3, "{scene:?}");
+            // The first Tegras add up the upper two layers where both are. Allowed only while an icon is carried.
+            if let [_, a, b] = scene[..] {
+                assert!(a.to.clip(&b.to).empty() || self.l.carried.is_some(), "{scene:?}");
+            }
             let screen = Rect::new(0, 0, self.l.w, self.l.h);
             for p in &scene {
                 let b = self.l.layers[p.id as usize].s.bounds();
@@ -97,7 +101,9 @@ fn moving_draws_nothing() {
         a.swipe((2.0, h * 0.3), (2.0, h * 0.9));
         a.wait(1.0);
         assert_eq!(a.l.sheet.x, 0.0);
-        assert_eq!(a.l.redraws, n, "something was drawn while it only had to move");
+        // Except the list's own status bar, when it arrives and when it leaves.
+        assert!(a.l.redraws - n <= 2 * 28 * w as u64, "something was drawn while it only had to move");
+        let n = a.l.redraws;
         // Turning the page only draws the dots.
         a.swipe((w * 0.8, h * 0.4), (w * 0.2, h * 0.4));
         a.wait(1.0);
@@ -218,4 +224,31 @@ fn random_touches() {
         ids.dedup();
         assert_eq!(ids.len(), n);
     }
+}
+
+#[test]
+fn menu_hides_no_icons() {
+    // The picture with a menu open is the picture without it, outside the menu.
+    let mut a = launcher(1280, 800, 0, &[]);
+    a.wait(0.1);
+    let shot = |a: &mut Hand| {
+        let mut s = Surface::new(1280, 800);
+        a.l.compose(&mut s);
+        s
+    };
+    let before = shot(&mut a);
+    a.down(900.0, 200.0);
+    a.wait(1.0);
+    assert!(a.l.flat.is_some());
+    let menu = a.l.over_at;
+    let with = shot(&mut a);
+    a.up(900.0, 200.0);
+    let same = |x: &Surface, y: &Surface, but: Rect| (0..x.px.len() as i32).filter(|i| !but.has((i % 1280) as f32, (i / 1280) as f32)).all(|i| {
+        [0, 8, 16].iter().all(|s| ((x.px[i as usize] >> s & 255) as i32 - (y.px[i as usize] >> s & 255) as i32).abs() <= 3)
+    });
+    assert!(same(&before, &with, menu));
+    a.tap(20.0, 200.0);
+    a.wait(0.5);
+    assert!(a.l.flat.is_none() && a.l.over == Over::None);
+    assert!(same(&before, &shot(&mut a), Rect::default()));
 }
