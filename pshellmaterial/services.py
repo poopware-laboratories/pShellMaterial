@@ -291,6 +291,7 @@ class Power(QObject):
     volumePressed = Signal()
     powerMenu = Signal()
     lockNow = Signal()
+    sleepChanged = Signal()
     _volume_in = Signal(float, bool)
 
     def __init__(self, backend, preview):
@@ -304,6 +305,7 @@ class Power(QObject):
         self._volume_in.connect(self._got_volume)
         self._light = None
         self._held_lock = None
+        self._can_sleep, self._busy, self._dark = False, False, time.monotonic()
         if not preview:
             self._idle.start()
             self.refreshVolume()
@@ -358,7 +360,10 @@ class Power(QObject):
         self.powerMenu.emit()
 
     def _check_idle(self):
-        limit = self._backend.cfg["screenTimeout"]
+        limit, rest = self._backend.cfg["screenTimeout"], self._backend.cfg["sleepAfter"]
+        if not self._on and rest and self._can_sleep and not self._busy and time.monotonic() - self._dark > rest:
+            self._dark = time.monotonic()       # when woken by something other than the user, rest again after a while
+            self.act("Suspend")
         if self._on and limit and not self._inhibited and not self._backend.nested and time.monotonic() - self._seen > limit:
             self.setScreen(False)
 
@@ -375,6 +380,7 @@ class Power(QObject):
             self._backlight(False)
         else:
             self._backlight(True)
+        self._dark = time.monotonic()
         self.changed.emit()
         if not on:
             self.lockNow.emit()
@@ -390,6 +396,12 @@ class Power(QObject):
     def setInhibited(self, v):
         self._inhibited = v
         self._seen = time.monotonic()
+
+    @Slot(bool)
+    def setBusy(self, v):
+        """Something goes on that sleep would cut off: a call, music, a timer."""
+        self._busy = v
+        self._dark = time.monotonic()
 
     # --- volume
     @Slot()
@@ -441,7 +453,18 @@ class Power(QObject):
         if m:
             if not self._backend.nested:       # inside another desktop the button is not ours
                 self._held_lock = m.Inhibit("handle-power-key", "pShellMaterial", "The shell handles the power button", "block")
-            m.connect_to_signal("PrepareForSleep", lambda going: going and self.lockNow.emit())
+            m.connect_to_signal("PrepareForSleep", self._sleeping)
+            try:
+                self._can_sleep = str(m.CanSuspend()) == "yes"
+            except bus.get().dbus.DBusException:
+                pass
+            self.sleepChanged.emit()
+
+    def _sleeping(self, going):
+        if going:
+            self.lockNow.emit()
+        else:
+            self._dark = time.monotonic()
 
     @Slot(str)
     def act(self, what):
@@ -478,6 +501,7 @@ class Power(QObject):
                                            "org.sigxcpu.Feedback").EndFeedback(fid, reply_handler=lambda *a: None, error_handler=lambda e: None))
 
     screenOn = Property(bool, lambda self: self._on, notify=changed)
+    canSleep = Property(bool, lambda self: self._preview or self._can_sleep, notify=sleepChanged)
     volume = Property(float, lambda self: self._volume, notify=volumeChanged)
     muted = Property(bool, lambda self: self._mute, notify=volumeChanged)
 

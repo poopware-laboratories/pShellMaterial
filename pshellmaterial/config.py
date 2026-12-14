@@ -9,7 +9,7 @@ DEFAULTS = {
     # colour
     "seed": "#4285f4", "style": "tonal", "dark": False, "wallpaper": "bloom", "themeApps": True,
     # display
-    "fontScale": 1.0, "animScale": 1.0, "effects": "auto", "screenTimeout": 60, "tapToWake": False, "autoRotate": True,
+    "fontScale": 1.0, "animScale": 1.0, "effects": "auto", "screenTimeout": 60, "sleepAfter": 0, "tapToWake": False, "autoRotate": True,
     # home
     "columns": 4, "rows": 4, "drawerColumns": 5, "desktop": "auto", "windowMode": "auto", "labels": True, "showSearch": True, "showGlance": True,
     "home": ["calculator", "clock", "files", "notes", "settings"], "dock": ["phone", "messages", "firefox-esr", "org.mozilla.firefox", "firefox", "poopterm"],
@@ -47,7 +47,7 @@ CHOICES = {
 }
 RANGES = {"fontScale": (0.8, 1.5), "animScale": (0.0, 2.0), "columns": (3, 6), "rows": (3, 7), "drawerColumns": (3, 7), "iconSize": (40, 76),
           "cutX": (0.0, 1.0), "cutY": (0.0, 60.0), "cutW": (8.0, 300.0), "cutH": (8.0, 80.0), "statusPad": (4, 60),
-          "screenTimeout": (0, 1800), "fpSpotY": (0.5, 0.95), "termSize": (9.0, 24.0), "kbdOpacity": (0.1, 1.0), "kbdHeight": (0.8, 1.3)}
+          "screenTimeout": (0, 1800), "sleepAfter": (0, 3600), "fpSpotY": (0.5, 0.95), "termSize": (9.0, 24.0), "kbdOpacity": (0.1, 1.0), "kbdHeight": (0.8, 1.3)}
 
 
 def coerce(key, value):

@@ -29,6 +29,8 @@ Item {
     // Calls and videos keep the screen on.
     readonly property bool keepAwake: callScreen.live || !locked && !!activeFrame && !!activeFrame.keepAwake
     onKeepAwakeChanged: Power.setInhibited(keepAwake)
+    readonly property bool busy: callScreen.live || !!Media.now.playing || Object.keys(Backend.activities).length > 0
+    onBusyChanged: Power.setBusy(busy)
     property bool callMinimised: callScreen.minimised
     readonly property alias callLength: callScreen.length
     property var pending: null             // what to do once unlocked

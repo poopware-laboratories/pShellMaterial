@@ -13,6 +13,7 @@ SettingsPage {
             MSlider { x: 18; y: 14; width: parent.width - 36; icon: "light_mode"; available: Backend.brightness >= 0; value: Math.max(0, Backend.brightness); onMoved: v => Backend.setBrightness(v) }
         }
         SliderRow { key: "screenTimeout"; title: "Turn the screen off after"; from: 0; to: 600; step: 15; format: v => v === 0 ? "Never" : v < 60 ? v + " seconds" : (v / 60).toFixed(v % 60 ? 2 : 0).replace(/0$/, "") + " minutes" }
+        ChoiceRow { visible: Power.canSleep; key: "sleepAfter"; title: "Sleep after the screen turns off"; subtitle: "Saves the most battery. Wi-Fi is off while asleep. Calls, music and timers keep it awake."; options: [[0, "Never"], [30, "30 s"], [60, "1 min"], [300, "5 min"], [900, "15 min"]] }
         ToggleRow { key: "tapToWake"; icon: "smartphone"; title: "Touch to wake"; subtitle: "If the panel still senses touch while dark" }
         ToggleRow { key: "dark"; icon: "dark_mode"; title: "Dark theme" }
     }
