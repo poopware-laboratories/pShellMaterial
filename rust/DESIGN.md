@@ -15,6 +15,9 @@ an animation only changes where it is.
 So opening the app list, turning a page and scrolling must not draw anything. `Launcher::redraws` counts
 what was drawn, and a test keeps it at zero for those three.
 
+Measured on the Xoom (`pshell --demo`, 1280x800, 60 Hz): 60.0 fps with no late frame and 0.11 ms of work per frame,
+in 22 MB. The same demo with the processor putting the layers together: 17 fps.
+
 ## Parts
 
 | File | |

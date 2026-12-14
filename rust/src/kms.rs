@@ -79,6 +79,7 @@ impl Screen {
         let named = |card: &Card, set: drm::control::PropertyValueSet| -> Result<HashMap<String, (property::Handle, u64)>, String> {
             Ok(set.iter().filter_map(|(&id, &v)| Some((card.get_property(id).ok()?.name().to_str().ok()?.to_owned(), (id, v)))).collect())
         };
+        let driver = card.get_driver().map(|d| d.name().to_string_lossy().into_owned()).unwrap_or_default();
         let mut planes = vec![];
         for id in card.plane_handles().map_err(text)? {
             let info = card.get_plane(id).map_err(text)?;
@@ -87,7 +88,8 @@ impl Screen {
             }
             let p = named(&card, card.get_properties(id).map_err(text)?)?;
             let kind = p.get("type").map_or(0, |t| t.1);
-            if kind != PlaneType::Cursor as u32 as u64 {
+            // Real cursor planes are small. On the first Tegras the third ordinary plane only has that name.
+            if kind != PlaneType::Cursor as u32 as u64 || driver == "tegra" {
                 planes.push((kind != PlaneType::Primary as u32 as u64, Plane { id, props: p.into_iter().map(|(k, v)| (k, v.0)).collect() }));
             }
         }
@@ -96,7 +98,6 @@ impl Screen {
         if planes.is_empty() {
             return Err("the screen has no planes".into());
         }
-        let driver = card.get_driver().map(|d| d.name().to_string_lossy().into_owned()).unwrap_or_default();
         let (w, h) = (mode.size().0 as i32, mode.size().1 as i32);
         let layered = planes.len() >= 3 && std::env::var_os("PSHELL_NO_PLANES").is_none();
         let mut s = Screen { w, h, crtc, planes, straight: driver == "tegra", layered, card, pictures: Default::default(), whole: vec![], front: 0 };
