@@ -82,8 +82,18 @@ Rectangle {
     property bool shaded: false
     property real pan: 0               // 0 to 1 across the home screen's pages
     property real reach: 0             // how much wider than the screen the picture is
+    // False for a moment after every change. A copy painted once must not outlive what it shows.
+    property bool settled: false
+    function changed() { settled = false; settle.restart() }
+    onStyleChanged: changed()
+    onColorChanged: changed()
+    onWidthChanged: changed()
+    onHeightChanged: changed()
+    Component.onCompleted: changed()
+    Timer { id: settle; interval: 400; onTriggered: root.settled = photo.status !== Image.Loading }
     readonly property string picture: style.startsWith("file:") ? style : style.startsWith("picture:") ? Qt.resolvedUrl("../Wallpapers/" + style.slice(8) + ".jpg") : ""
     Image {
+        id: photo
         width: root.width * (1 + root.reach); height: parent.height
         x: -root.width * root.reach * root.pan
         visible: root.picture !== ""
@@ -91,8 +101,9 @@ Rectangle {
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         sourceSize.height: Math.ceil(root.height * Screen.devicePixelRatio)
-        opacity: status === Image.Ready ? 1 : 0
-        Behavior on opacity { enabled: !Theme.lite; NumberAnimation { duration: Theme.slow } }
+        opacity: Theme.lite || status === Image.Ready ? 1 : 0
+        onStatusChanged: root.changed()
+        Behavior on opacity { NumberAnimation { duration: Theme.slow } }
     }
     Rectangle {
         id: veil

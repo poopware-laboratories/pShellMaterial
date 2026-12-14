@@ -302,7 +302,8 @@ Item {
         anchors.fill: parent; scale: Theme.lite ? 1 : 1 + 0.06 * root.drawer
         shaded: true
         reach: Theme.lite || root.wide ? 0 : 0.12; pan: home.pan
-        layer.enabled: Theme.lite || Theme.fx && root.recentsShown      // painted once when lite
+        id: wall
+        layer.enabled: Theme.lite && settled || Theme.fx && root.recentsShown      // painted once when lite
         layer.effect: Theme.lite ? null : wallpaperBlur
         Component { id: wallpaperBlur; MultiEffect { blurEnabled: true; blurMax: 48; blur: recents.progress; autoPaddingEnabled: false } }
     }
