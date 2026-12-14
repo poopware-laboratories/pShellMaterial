@@ -191,6 +191,8 @@ enum Grip {
     List,
     Letters,
     Carry,
+    /// Up from the bottom edge, with the app list open: home.
+    Away,
     Dead,
 }
 
@@ -1289,6 +1291,9 @@ impl Launcher {
             return Grip::Dead;
         }
         if self.opened() {
+            if dy < 0.0 && dy.abs() > dx.abs() && self.down.1 >= (self.h - self.nav()) as f32 {
+                return Grip::Away;
+            }
             if dy > 0.0 && dy.abs() > dx.abs() && (self.roll.x <= 0.5 || self.down.1 < self.d.head as f32) {
                 self.from = self.sheet.x + y;
                 self.hide_keys(true);
@@ -1326,6 +1331,7 @@ impl Launcher {
                 let open = if vy.abs() > fast { vy < 0.0 } else { self.sheet.x > self.h as f32 * 0.5 };
                 self.sheet.go(if open { self.h as f32 } else { 0.0 }, -vy);
             }
+            Grip::Away if !cancel && self.down.1 - y > 40.0 * self.k => self.home(),
             Grip::List => self.roll.v = (-vy).clamp(-8000.0 * self.k, 8000.0 * self.k),
             Grip::Letters => {
                 self.letter = None;

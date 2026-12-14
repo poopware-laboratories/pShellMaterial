@@ -68,6 +68,7 @@ impl Launcher {
         let up = match (&self.window, self.mode) {
             (Some(_), Mode::Window) => self.lifted(),
             (None, Mode::Home) if self.grip == Grip::Sheet => self.sheet.x,
+            (None, Mode::Home) if self.grip == Grip::Away => self.down.1 - self.recents.rest.1,
             _ => 0.0,
         };
         let held = from_below && up > 60.0 * self.k;

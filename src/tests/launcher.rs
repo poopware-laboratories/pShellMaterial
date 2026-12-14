@@ -1072,3 +1072,24 @@ fn a_real_keyboard() {
         assert_eq!(a.l.query, c.to_string());
     }
 }
+
+#[test]
+fn home_and_recents_from_the_app_list() {
+    let mut a = launcher(1280, 800, 60, &[]);
+    for hold in [false, true] {
+        a.pull((640.0, 600.0), (640.0, 150.0));
+        a.wait(1.0);
+        assert!(a.l.opened());
+        a.l.finger(Touch::Down, 1, 640.0, 798.0, a.t);
+        for i in 1..=10 {
+            a.wait(0.016);
+            a.l.finger(Touch::Move, 1, 640.0, 798.0 - 20.0 * i as f32, a.t);
+        }
+        if hold {
+            a.wait(0.5);
+        }
+        a.l.finger(Touch::Up, 1, 640.0, 598.0, a.t);
+        a.wait(1.0);
+        assert!(!a.l.opened() && a.l.recents.on == hold);
+    }
+}
