@@ -167,6 +167,7 @@ pub struct Launcher {
     square: bool, // the corners of the app list, once it fills the screen
     flat: Option<Vec<Rect>>,
     flat_left: u8,
+    caught: bool, // a finger went down on a page that was still moving
     over: Over,
     over_at: Rect,
     over_from: (f32, f32),
@@ -201,7 +202,7 @@ impl Launcher {
             w, h, k, theme, apps, text: Text::new()?, faces: HashMap::new(), wall: Surface::default(), wall_under: None, layers: Default::default(),
             d: Self::dims(w, h, k, &cfg), cfg, placed: vec![], pages: 1, first: 0, now: String::new(), date: Default::default(), battery: None, wifi: false,
             page: Spring::new(0.0, 15.0, 0.5), sheet: Spring::new(0.0, 15.0, 0.5), roll: Roll::default(), letters: vec![], letter: None,
-            stamped: false, square: false, flat: None, flat_left: 0, over: Over::None, over_at: Rect::default(), over_from: (0.0, 0.0), zoom: Spring::new(1.0, 26.0, 0.004), grip: Grip::None, hit: Hit::Nothing,
+            stamped: false, square: false, flat: None, flat_left: 0, caught: false, over: Over::None, over_at: Rect::default(), over_from: (0.0, 0.0), zoom: Spring::new(1.0, 26.0, 0.004), grip: Grip::None, hit: Hit::Nothing,
             lit: None, down: (0.0, 0.0), last: (0.0, 0.0), from: 0.0, since: 0.0, edge: 0.0, speed: Speed::default(), clock: 0.0, carried: None,
             actions: vec![], redraws: 0,
         };
@@ -902,6 +903,7 @@ impl Launcher {
             Touch::Down => {
                 (self.down, self.last, self.since) = ((x, y), (x, y), t);
                 self.speed.start(t, x, y);
+                self.caught = false;
                 let rolling = self.roll.v.abs() > 50.0;
                 self.roll.v = 0.0;
                 let (hit, r) = self.find(x, y);
@@ -920,6 +922,7 @@ impl Launcher {
                         self.from = self.page.x + x;
                         self.page.jump(self.page.x);
                         self.grip = Grip::Pages;
+                        self.caught = true;
                         return;
                     }
                     if self.opened() && self.roll.max > 0.0 && x > (self.w - self.px(28.0)) as f32 && y > self.d.head as f32 {
@@ -939,6 +942,16 @@ impl Launcher {
                 if matches!(self.grip, Grip::Pressed | Grip::Held) && dx.hypot(dy) > slop {
                     self.unlight();
                     self.grip = self.begin(dx, dy, x, y);
+                }
+                if self.caught && dx.hypot(dy) > slop {
+                    self.caught = false;
+                    if dy.abs() > dx.abs() {
+                        // It didn't want the page: that goes home by itself, and the swipe counts.
+                        let page = (self.page.x / self.w as f32).round().clamp(0.0, (self.total() - 1) as f32);
+                        self.page.go(page * self.w as f32, 0.0);
+                        self.grip = Grip::Pressed;
+                        self.grip = self.begin(dx, dy, x, y);
+                    }
                 }
                 match self.grip {
                     Grip::Pages => {

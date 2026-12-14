@@ -57,6 +57,10 @@ fn options() -> Result<Options, String> {
 
 /// The time, the weekday and the date.
 pub fn clock(h24: bool) -> (String, String, String) {
+    // The same picture every time, to compare checksums of the screen.
+    if std::env::var_os("PSHELL_STILL").is_some() {
+        return ("12:00".into(), "Monday".into(), "1 January".into());
+    }
     let n = chrono::Local::now();
     (n.format(if h24 { "%H:%M" } else { "%-I:%M" }).to_string(), n.format("%A").to_string(), n.format("%-d %B").to_string())
 }

@@ -252,3 +252,14 @@ fn menu_hides_no_icons() {
     assert!(a.l.flat.is_none() && a.l.over == Over::None);
     assert!(same(&before, &shot(&mut a), Rect::default()));
 }
+
+#[test]
+fn swiping_up_right_after_sideways() {
+    let mut a = launcher(1280, 800, 0, &[]);
+    a.swipe((900.0, 300.0), (400.0, 300.0));
+    a.wait(0.03);
+    assert!(a.l.page.moving());
+    a.swipe((900.0, 780.0), (900.0, 200.0));
+    a.wait(1.5);
+    assert!(a.l.opened() && a.l.page.x % 1280.0 == 0.0);
+}

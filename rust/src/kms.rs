@@ -309,7 +309,9 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             let (time, day, date) = clock(l.cfg.on("clock24"));
             l.set_time(&time, &day, &date);
             if t >= slow {
-                l.set_status(battery(), wifi());
+                if std::env::var_os("PSHELL_STILL").is_none() {
+                    l.set_status(battery(), wifi());
+                }
                 slow = t + 10.0;
             }
             (minute, dirty) = (t + 1.0, true);
