@@ -2,16 +2,36 @@
 //! Material 3 colours from one seed: a port of `pshellmaterial/theming`.
 
 type V = [f64; 3];
-const RGB2XYZ: [V; 3] = [[0.41233895, 0.35762064, 0.18051042], [0.2126, 0.7152, 0.0722], [0.01932141, 0.11916382, 0.95034478]];
-const XYZ2CAM: [V; 3] = [[0.401288, 0.650173, -0.051461], [-0.250268, 1.204414, 0.045854], [-0.002079, 0.048952, 0.953127]];
+const RGB2XYZ: [V; 3] = [
+    [0.41233895, 0.35762064, 0.18051042],
+    [0.2126, 0.7152, 0.0722],
+    [0.01932141, 0.11916382, 0.95034478],
+];
+const XYZ2CAM: [V; 3] = [
+    [0.401288, 0.650173, -0.051461],
+    [-0.250268, 1.204414, 0.045854],
+    [-0.002079, 0.048952, 0.953127],
+];
 
 fn inv(m: [V; 3]) -> [V; 3] {
     let [[a, b, c], [d, e, f], [g, h, i]] = m;
     let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
     [
-        [(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
-        [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
-        [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det],
+        [
+            (e * i - f * h) / det,
+            (c * h - b * i) / det,
+            (b * f - c * e) / det,
+        ],
+        [
+            (f * g - d * i) / det,
+            (a * i - c * g) / det,
+            (c * d - a * f) / det,
+        ],
+        [
+            (d * h - e * g) / det,
+            (b * g - a * h) / det,
+            (a * e - b * d) / det,
+        ],
     ]
 }
 fn mul(m: &[V; 3], v: V) -> V {
@@ -19,19 +39,41 @@ fn mul(m: &[V; 3], v: V) -> V {
 }
 fn y_from_tone(t: f64) -> f64 {
     let f = (t + 16.0) / 116.0;
-    100.0 * if f * f * f > 216.0 / 24389.0 { f * f * f } else { (116.0 * f - 16.0) / (24389.0 / 27.0) }
+    100.0
+        * if f * f * f > 216.0 / 24389.0 {
+            f * f * f
+        } else {
+            (116.0 * f - 16.0) / (24389.0 / 27.0)
+        }
 }
 fn tone_from_y(y: f64) -> f64 {
     let y = y / 100.0;
-    116.0 * if y > 216.0 / 24389.0 { y.cbrt() } else { (24389.0 / 27.0 * y + 16.0) / 116.0 } - 16.0
+    116.0
+        * if y > 216.0 / 24389.0 {
+            y.cbrt()
+        } else {
+            (24389.0 / 27.0 * y + 16.0) / 116.0
+        }
+        - 16.0
 }
 fn to_linear(c: f64) -> f64 {
     let c = c / 255.0;
-    100.0 * if c <= 0.040449936 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    100.0
+        * if c <= 0.040449936 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
 }
 fn to_srgb(c: f64) -> u32 {
     let c = (c / 100.0).clamp(0.0, 1.0);
-    (255.0 * if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }).round() as u32
+    (255.0
+        * if c <= 0.0031308 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        })
+    .round() as u32
 }
 
 /// The viewing conditions every colour is seen in.
@@ -56,8 +98,14 @@ impl Cam {
         let d = (1.0 - (1.0 / 3.6) * ((-la - 42.0) / 92.0).exp()).clamp(0.0, 1.0);
         let white = mul(&XYZ2CAM, [95.047, 100.0, 108.883]);
         let mut c = Cam {
-            cam2xyz: inv(XYZ2CAM), xyz2rgb: inv(RGB2XYZ), fl, z: 1.48 + n.sqrt(), nbb: 0.725 / n.powf(0.2),
-            d: white.map(|w| d * (100.0 / w) + 1.0 - d), cf: (1.64 - 0.29f64.powf(n)).powf(0.73), aw: 0.0,
+            cam2xyz: inv(XYZ2CAM),
+            xyz2rgb: inv(RGB2XYZ),
+            fl,
+            z: 1.48 + n.sqrt(),
+            nbb: 0.725 / n.powf(0.2),
+            d: white.map(|w| d * (100.0 / w) + 1.0 - d),
+            cf: (1.64 - 0.29f64.powf(n)).powf(0.73),
+            aw: 0.0,
         };
         let w = [0, 1, 2].map(|i| c.adapt(c.d[i] * white[i]));
         c.aw = (2.0 * w[0] + w[1] + 0.05 * w[2]) * c.nbb;
@@ -77,15 +125,25 @@ impl Cam {
     }
     /// Hue, chroma and tone.
     fn hct(&self, rgb: u32) -> V {
-        let xyz = mul(&RGB2XYZ, [16, 8, 0].map(|s| to_linear(((rgb >> s) & 255) as f64)));
+        let xyz = mul(
+            &RGB2XYZ,
+            [16, 8, 0].map(|s| to_linear(((rgb >> s) & 255) as f64)),
+        );
         let v = mul(&XYZ2CAM, xyz);
         let [r, g, b] = [0, 1, 2].map(|i| self.adapt(self.d[i] * v[i]));
         let (ca, cb) = ((11.0 * r - 12.0 * g + b) / 11.0, (r + g - 2.0 * b) / 9.0);
-        let (u, p2) = ((20.0 * r + 20.0 * g + 21.0 * b) / 20.0, (40.0 * r + 20.0 * g + b) / 20.0);
+        let (u, p2) = (
+            (20.0 * r + 20.0 * g + 21.0 * b) / 20.0,
+            (40.0 * r + 20.0 * g + b) / 20.0,
+        );
         let hue = cb.atan2(ca).to_degrees().rem_euclid(360.0);
         let j = 100.0 * (p2 * self.nbb / self.aw).max(0.0).powf(C * self.z);
         let t = self.p1(hue) * ca.hypot(cb) / (u + 0.305);
-        [hue, t.powf(0.9) * self.cf * (j / 100.0).sqrt(), tone_from_y(xyz[1])]
+        [
+            hue,
+            t.powf(0.9) * self.cf * (j / 100.0).sqrt(),
+            tone_from_y(xyz[1]),
+        ]
     }
     fn linear(&self, hue: f64, chroma: f64, j: f64) -> V {
         if j <= 0.0 {
@@ -94,9 +152,14 @@ impl Cam {
         let t = (chroma / (j / 100.0).sqrt() / self.cf).powf(1.0 / 0.9);
         let p2 = self.aw * (j / 100.0).powf(1.0 / C / self.z) / self.nbb;
         let (hs, hc) = hue.to_radians().sin_cos();
-        let gamma = 23.0 * (p2 + 0.305) * t / (23.0 * self.p1(hue) + 11.0 * t * hc + 108.0 * t * hs);
+        let gamma =
+            23.0 * (p2 + 0.305) * t / (23.0 * self.p1(hue) + 11.0 * t * hc + 108.0 * t * hs);
         let (a, b) = (gamma * hc, gamma * hs);
-        let cam = [460.0 * p2 + 451.0 * a + 288.0 * b, 460.0 * p2 - 891.0 * a - 261.0 * b, 460.0 * p2 - 220.0 * a - 6300.0 * b];
+        let cam = [
+            460.0 * p2 + 451.0 * a + 288.0 * b,
+            460.0 * p2 - 891.0 * a - 261.0 * b,
+            460.0 * p2 - 220.0 * a - 6300.0 * b,
+        ];
         let v = [0, 1, 2].map(|i| self.unadapt((cam[i] / 1403.0).clamp(-399.0, 399.0)) / self.d[i]);
         mul(&self.xyz2rgb, mul(&self.cam2xyz, v))
     }
@@ -108,7 +171,8 @@ impl Cam {
             rgb = self.linear(hue, chroma, mid);
             if lum(&rgb) < y { lo = mid } else { hi = mid }
         }
-        (rgb.iter().all(|c| (-0.02..=100.02).contains(c)) && (lum(&rgb) - y).abs() < 0.1).then_some(rgb)
+        (rgb.iter().all(|c| (-0.02..=100.02).contains(c)) && (lum(&rgb) - y).abs() < 0.1)
+            .then_some(rgb)
     }
     fn rgb(&self, hue: f64, chroma: f64, tone: f64) -> u32 {
         if tone <= 0.0 || tone >= 100.0 {
@@ -160,7 +224,13 @@ impl Theme {
             "mono" => [(0.0, 0.0); 4],
             _ => [(0.0, 36.0), (0.0, 16.0), (0.0, 6.0), (0.0, 8.0)],
         };
-        let c = |i: usize, light: f64, night: f64| cam.rgb((hue + p[i].0) % 360.0, p[i].1, if dark { night } else { light });
+        let c = |i: usize, light: f64, night: f64| {
+            cam.rgb(
+                (hue + p[i].0) % 360.0,
+                p[i].1,
+                if dark { night } else { light },
+            )
+        };
         Theme {
             dark,
             primary: c(0, 40.0, 80.0),
@@ -195,13 +265,37 @@ mod tests {
     #[test]
     fn same_as_python() {
         // python3 -c "from pshellmaterial.theming import scheme; print(scheme.build('#4285f4'))"
-        for (dark, file) in [(false, include_str!("../tests/light.txt")), (true, include_str!("../tests/dark.txt"))] {
+        for (dark, file) in [
+            (false, include_str!("../tests/light.txt")),
+            (true, include_str!("../tests/dark.txt")),
+        ] {
             let t = Theme::new(0x4285f4, dark, "tonal");
-            let want: Vec<u32> = file.split_whitespace().map(|h| u32::from_str_radix(h, 16).unwrap()).collect();
-            let got = [t.primary, t.on_primary, t.primary_container, t.on_primary_container, t.secondary_container, t.on_secondary_container,
-                       t.surface, t.container, t.container_high, t.container_highest, t.text, t.text_dim, t.outline];
+            let want: Vec<u32> = file
+                .split_whitespace()
+                .map(|h| u32::from_str_radix(h, 16).unwrap())
+                .collect();
+            let got = [
+                t.primary,
+                t.on_primary,
+                t.primary_container,
+                t.on_primary_container,
+                t.secondary_container,
+                t.on_secondary_container,
+                t.surface,
+                t.container,
+                t.container_high,
+                t.container_highest,
+                t.text,
+                t.text_dim,
+                t.outline,
+            ];
             for (g, w) in got.iter().zip(&want) {
-                assert!([16, 8, 0].iter().all(|s| ((g >> s & 255) as i32 - (w >> s & 255) as i32).abs() <= 1), "{g:06x} {w:06x}");
+                assert!(
+                    [16, 8, 0]
+                        .iter()
+                        .all(|s| ((g >> s & 255) as i32 - (w >> s & 255) as i32).abs() <= 1),
+                    "{g:06x} {w:06x}"
+                );
             }
         }
     }

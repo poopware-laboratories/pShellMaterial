@@ -17,18 +17,27 @@ impl Rect {
         Self { x, y, w, h }
     }
     pub fn has(&self, x: f32, y: f32) -> bool {
-        x >= self.x as f32 && y >= self.y as f32 && x < (self.x + self.w) as f32 && y < (self.y + self.h) as f32
+        x >= self.x as f32
+            && y >= self.y as f32
+            && x < (self.x + self.w) as f32
+            && y < (self.y + self.h) as f32
     }
     pub fn clip(&self, o: &Rect) -> Rect {
         let (x, y) = (self.x.max(o.x), self.y.max(o.y));
-        let (r, b) = ((self.x + self.w).min(o.x + o.w), (self.y + self.h).min(o.y + o.h));
+        let (r, b) = (
+            (self.x + self.w).min(o.x + o.w),
+            (self.y + self.h).min(o.y + o.h),
+        );
         Rect::new(x, y, (r - x).max(0), (b - y).max(0))
     }
     pub fn empty(&self) -> bool {
         self.w <= 0 || self.h <= 0
     }
     pub fn middle(&self) -> (f32, f32) {
-        (self.x as f32 + self.w as f32 / 2.0, self.y as f32 + self.h as f32 / 2.0)
+        (
+            self.x as f32 + self.w as f32 / 2.0,
+            self.y as f32 + self.h as f32 / 2.0,
+        )
     }
 }
 
@@ -66,7 +75,11 @@ pub struct Surface {
 impl Surface {
     pub fn new(w: i32, h: i32) -> Self {
         let (w, h) = (w.max(1), h.max(1));
-        Self { w, h, px: vec![0; (w * h) as usize] }
+        Self {
+            w,
+            h,
+            px: vec![0; (w * h) as usize],
+        }
     }
     pub fn bounds(&self) -> Rect {
         Rect::new(0, 0, self.w, self.h)
@@ -97,7 +110,9 @@ impl Surface {
             return self.clear(r, c);
         }
         for y in r.y..r.y + r.h {
-            self.row(y, r.x, r.w).iter_mut().for_each(|d| *d = over(c, *d));
+            self.row(y, r.x, r.w)
+                .iter_mut()
+                .for_each(|d| *d = over(c, *d));
         }
     }
 
@@ -167,7 +182,9 @@ impl Surface {
             let (rr, rdy) = edge(false);
             // Pixels of a corner next to the straight part of the row.
             let (nl, nr) = (lr.ceil() as i32, rr.ceil() as i32);
-            let cover = |rad: f32, dy: f32, i: i32| (rad - ((rad - i as f32 - 0.5).powi(2) + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
+            let cover = |rad: f32, dy: f32, i: i32| {
+                (rad - ((rad - i as f32 - 0.5).powi(2) + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0)
+            };
             for i in 0..nl {
                 self.dot(r.x + i, y, c, cover(lr, ldy, i));
             }
@@ -190,7 +207,10 @@ impl Surface {
     pub fn shadow(&mut self, r: Rect, radius: f32, blur: f32, dy: i32, alpha: f32) {
         let b = blur.ceil() as i32;
         let area = Rect::new(r.x - b, r.y - b + dy, r.w + 2 * b, r.h + 2 * b).clip(&self.bounds());
-        let (cx, cy) = (r.x as f32 + r.w as f32 / 2.0, (r.y + dy) as f32 + r.h as f32 / 2.0);
+        let (cx, cy) = (
+            r.x as f32 + r.w as f32 / 2.0,
+            (r.y + dy) as f32 + r.h as f32 / 2.0,
+        );
         let (hw, hh) = (r.w as f32 / 2.0 - radius, r.h as f32 / 2.0 - radius);
         for y in area.y..area.y + area.h {
             let qy = ((y as f32 + 0.5 - cy).abs() - hh).max(0.0);
@@ -209,7 +229,10 @@ impl Surface {
     pub fn veil(&mut self, r: Rect, rgb: u32, top: f32, bottom: f32) {
         for i in 0..r.h {
             let t = i as f32 / r.h.max(1) as f32;
-            self.fill(Rect::new(r.x, r.y + i, r.w, 1), color(rgb, top + (bottom - top) * t));
+            self.fill(
+                Rect::new(r.x, r.y + i, r.w, 1),
+                color(rgb, top + (bottom - top) * t),
+            );
         }
     }
 
@@ -227,10 +250,16 @@ impl Surface {
                         let p = (i as f32 + 0.5) * s - 0.5;
                         let a = p.floor();
                         let f = p - a;
-                        return vec![((a as i32).clamp(0, max - 1), 1.0 - f), ((a as i32 + 1).clamp(0, max - 1), f)];
+                        return vec![
+                            ((a as i32).clamp(0, max - 1), 1.0 - f),
+                            ((a as i32 + 1).clamp(0, max - 1), f),
+                        ];
                     }
                     let (a, b) = (i as f32 * s, ((i + 1) as f32 * s).min(max as f32));
-                    (a as i32..(b.ceil() as i32).min(max)).map(|j| (j, ((j + 1) as f32).min(b) - (j as f32).max(a))).filter(|v| v.1 > 0.0).collect()
+                    (a as i32..(b.ceil() as i32).min(max))
+                        .map(|j| (j, ((j + 1) as f32).min(b) - (j as f32).max(a)))
+                        .filter(|v| v.1 > 0.0)
+                        .collect()
                 })
                 .collect()
         };
@@ -247,7 +276,9 @@ impl Surface {
                         t += k;
                     }
                 }
-                let px = c.iter().enumerate().fold(0u32, |o, (n, v)| o | (((v / t) + 0.5) as u32).min(255) << (n * 8));
+                let px = c.iter().enumerate().fold(0u32, |o, (n, v)| {
+                    o | (((v / t) + 0.5) as u32).min(255) << (n * 8)
+                });
                 out.px[y * w as usize + x] = px;
             }
         }
@@ -257,13 +288,22 @@ impl Surface {
     /// The same for pictures that move or that must be ready at once: four samples for each pixel.
     pub fn shrunk(&self, w: i32, h: i32) -> Surface {
         let mut out = Surface::new(w, h);
-        let (sx, sy) = (((self.w as i64) << 16) / out.w as i64, ((self.h as i64) << 16) / out.h as i64);
+        let (sx, sy) = (
+            ((self.w as i64) << 16) / out.w as i64,
+            ((self.h as i64) << 16) / out.h as i64,
+        );
         let (hx, hy) = ((sx / 2) >> 16, (sy / 2) >> 16);
         let (max_x, max_y) = (self.w as i64 - 1, self.h as i64 - 1);
         for (y, line) in out.px.chunks_exact_mut(w.max(1) as usize).enumerate() {
             let a = (y as i64 * sy + sy / 4) >> 16;
-            let (a, b) = (a.min(max_y) as usize * self.w as usize, (a + hy).min(max_y) as usize * self.w as usize);
-            let (a, b) = (&self.px[a..a + self.w as usize], &self.px[b..b + self.w as usize]);
+            let (a, b) = (
+                a.min(max_y) as usize * self.w as usize,
+                (a + hy).min(max_y) as usize * self.w as usize,
+            );
+            let (a, b) = (
+                &self.px[a..a + self.w as usize],
+                &self.px[b..b + self.w as usize],
+            );
             let mut at = sx / 4;
             for o in line {
                 let i = (at >> 16).min(max_x) as usize;
@@ -271,7 +311,11 @@ impl Surface {
                 let q = |c: u32| (c >> 2) & 0x3f3f_3f3f;
                 let left = |c: u32| c & 0x0303_0303;
                 let (p, q2, r, s) = (a[i], a[j], b[i], b[j]);
-                *o = q(p) + q(q2) + q(r) + q(s) + (((left(p) + left(q2) + left(r) + left(s) + 0x0202_0202) >> 2) & 0x0303_0303);
+                *o = q(p)
+                    + q(q2)
+                    + q(r)
+                    + q(s)
+                    + (((left(p) + left(q2) + left(r) + left(s) + 0x0202_0202) >> 2) & 0x0303_0303);
                 at += sx;
             }
         }
@@ -284,7 +328,10 @@ impl Surface {
         if c.empty() || from.empty() || from.clip(&s.bounds()) != from {
             return;
         }
-        let (sx, sy) = (((from.w as i64) << 16) / to.w as i64, ((from.h as i64) << 16) / to.h as i64);
+        let (sx, sy) = (
+            ((from.w as i64) << 16) / to.w as i64,
+            ((from.h as i64) << 16) / to.h as i64,
+        );
         for y in c.y..c.y + c.h {
             let j = from.y as i64 + (((y - to.y) as i64 * sy + sy / 2) >> 16);
             let line = &s.px[(j * s.w as i64) as usize..][..s.w as usize];
@@ -307,7 +354,12 @@ impl Surface {
                     continue;
                 }
                 let keep = ((1.0 - d.min(1.0)) * 256.0) as u32;
-                for (px, py) in [(r.x + x, r.y + y), (r.x + r.w - 1 - x, r.y + y), (r.x + x, r.y + r.h - 1 - y), (r.x + r.w - 1 - x, r.y + r.h - 1 - y)] {
+                for (px, py) in [
+                    (r.x + x, r.y + y),
+                    (r.x + r.w - 1 - x, r.y + y),
+                    (r.x + x, r.y + r.h - 1 - y),
+                    (r.x + r.w - 1 - x, r.y + r.h - 1 - y),
+                ] {
                     let p = &mut self.px[(py * self.w + px) as usize];
                     *p = scale(*p, keep);
                 }
@@ -318,21 +370,39 @@ impl Surface {
     /// Fills a whole surface of this size, cutting off what sticks out.
     pub fn covering(&self, w: i32, h: i32) -> Surface {
         let k = (w as f32 / self.w as f32).max(h as f32 / self.h as f32);
-        let big = self.resized((self.w as f32 * k).round().max(w as f32) as i32, (self.h as f32 * k).round().max(h as f32) as i32);
+        let big = self.resized(
+            (self.w as f32 * k).round().max(w as f32) as i32,
+            (self.h as f32 * k).round().max(h as f32) as i32,
+        );
         let mut out = Surface::new(w, h);
-        out.draw(&big, Rect::new((big.w - w) / 2, (big.h - h) / 2, w, h), 0, 0, 1.0);
+        out.draw(
+            &big,
+            Rect::new((big.w - w) / 2, (big.h - h) / 2, w, h),
+            0,
+            0,
+            1.0,
+        );
         out
     }
 
     /// 16 bits a pixel, half the memory to move, with a fine pattern instead of visible bands.
     pub fn to_565(&self, out: &mut [u16], stride: usize) {
         const D: [[u32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
-        for (y, (src, dst)) in self.px.chunks_exact(self.w as usize).zip(out.chunks_mut(stride)).enumerate() {
+        for (y, (src, dst)) in self
+            .px
+            .chunks_exact(self.w as usize)
+            .zip(out.chunks_mut(stride))
+            .enumerate()
+        {
             let d = &D[y & 3];
             for (x, (&p, o)) in src.iter().zip(dst).enumerate() {
                 let t = d[x & 3];
                 let (r, g, b) = ((p >> 16) & 255, (p >> 8) & 255, p & 255);
-                let (r, g, b) = ((r + t / 2).min(255) >> 3, (g + t / 4).min(255) >> 2, (b + t / 2).min(255) >> 3);
+                let (r, g, b) = (
+                    (r + t / 2).min(255) >> 3,
+                    (g + t / 4).min(255) >> 2,
+                    (b + t / 2).min(255) >> 3,
+                );
                 *o = (r << 11 | g << 5 | b) as u16;
             }
         }
@@ -344,7 +414,11 @@ impl Surface {
             .map(|p| {
                 let a = p[3] as u32;
                 let c = (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32;
-                (if premultiplied { c } else { scale(c, full(a)) & 0xff_ffff }) | a << 24
+                (if premultiplied {
+                    c
+                } else {
+                    scale(c, full(a)) & 0xff_ffff
+                }) | a << 24
             })
             .collect();
         Surface { w, h, px }
@@ -352,12 +426,27 @@ impl Surface {
 
     pub fn open(path: &std::path::Path) -> Option<Surface> {
         let i = image::open(path).ok()?.into_rgba8();
-        Some(Surface::from_rgba(i.width() as i32, i.height() as i32, &i, false))
+        Some(Surface::from_rgba(
+            i.width() as i32,
+            i.height() as i32,
+            &i,
+            false,
+        ))
     }
 
     pub fn save(&self, path: &str) -> Result<(), image::ImageError> {
-        let data: Vec<u8> = self.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, 255]).collect();
-        image::save_buffer(path, &data, self.w as u32, self.h as u32, image::ColorType::Rgba8)
+        let data: Vec<u8> = self
+            .px
+            .iter()
+            .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, 255])
+            .collect();
+        image::save_buffer(
+            path,
+            &data,
+            self.w as u32,
+            self.h as u32,
+            image::ColorType::Rgba8,
+        )
     }
 }
 
@@ -370,7 +459,10 @@ mod tests {
         assert_eq!(over(0xff12_3456, 0xffff_ffff), 0xff12_3456);
         assert_eq!(over(0, 0xff12_3456), 0xff12_3456);
         let half = over(color(0, 0.5), 0xffff_ffff);
-        assert!(half >> 24 >= 254 && ((half & 255) as i32 - 127).abs() <= 2, "{half:x}");
+        assert!(
+            half >> 24 >= 254 && ((half & 255) as i32 - 127).abs() <= 2,
+            "{half:x}"
+        );
         assert_eq!(color(0xffffff, 1.0), 0xffff_ffff);
     }
 

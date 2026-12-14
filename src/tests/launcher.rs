@@ -14,10 +14,19 @@ fn launcher(w: i32, h: i32, extra: usize, set: &[(&str, serde_json::Value)]) -> 
     }
     let mut apps = crate::apps::all(false);
     for i in 0..extra {
-        apps.push(App { id: format!("x{i}"), name: format!("{}pp {i}", (b'A' + (i % 26) as u8) as char), glyph: "apps".into(), color: Some(0x336699), ..Default::default() });
+        apps.push(App {
+            id: format!("x{i}"),
+            name: format!("{}pp {i}", (b'A' + (i % 26) as u8) as char),
+            glyph: "apps".into(),
+            color: Some(0x336699),
+            ..Default::default()
+        });
     }
     apps.sort_by_key(|a| a.name.to_lowercase());
-    Hand { l: Launcher::new(w, h, 1.0, c, apps).unwrap(), t: 1.0 }
+    Hand {
+        l: Launcher::new(w, h, 1.0, c, apps).unwrap(),
+        t: 1.0,
+    }
 }
 
 impl Hand {
@@ -30,12 +39,21 @@ impl Hand {
             assert!(scene.len() <= 3, "{scene:?}");
             // The first Tegras add up the upper two layers where both are. Allowed only while an icon is carried.
             if let [_, a, b] = scene[..] {
-                assert!(a.to.clip(&b.to).empty() || self.l.solid(a.id) || self.l.solid(b.id) || self.l.carried.is_some(), "{scene:?}");
+                assert!(
+                    a.to.clip(&b.to).empty()
+                        || self.l.solid(a.id)
+                        || self.l.solid(b.id)
+                        || self.l.carried.is_some(),
+                    "{scene:?}"
+                );
             }
             let screen = Rect::new(0, 0, self.l.w, self.l.h);
             for p in &scene {
                 let b = self.l.layers[p.id as usize].s.bounds();
-                assert!(!p.from.empty() && p.from.clip(&b) == p.from, "{p:?} outside {b:?}");
+                assert!(
+                    !p.from.empty() && p.from.clip(&b) == p.from,
+                    "{p:?} outside {b:?}"
+                );
                 if p.from.w == p.to.w {
                     assert!(p.to.clip(&screen) == p.to, "{p:?}");
                 }
@@ -51,7 +69,8 @@ impl Hand {
         for i in 1..=n {
             let k = i as f32 / n as f32;
             self.wait(1.01 / 60.0);
-            self.l.touch(Touch::Move, x0 + (x - x0) * k, y0 + (y - y0) * k, self.t);
+            self.l
+                .touch(Touch::Move, x0 + (x - x0) * k, y0 + (y - y0) * k, self.t);
         }
     }
     fn up(&mut self, x: f32, y: f32) {
@@ -71,16 +90,41 @@ impl Hand {
     fn icon(&self, id: &str) -> (f32, f32) {
         let p = self.l.placed.iter().find(|p| p.0 == id).unwrap().1;
         let c = self.l.cell(p);
-        (c.x as f32 + c.w as f32 / 2.0, (self.l.d.pages.y + self.l.icon_top(c) + self.l.d.icon / 2) as f32)
+        (
+            c.x as f32 + c.w as f32 / 2.0,
+            (self.l.d.pages.y + self.l.icon_top(c) + self.l.d.icon / 2) as f32,
+        )
     }
     /// What was opened. The app is gone again right away.
     fn launched(&mut self) -> Vec<String> {
-        let native = self.l.front().and_then(|id| id.strip_prefix('@')).map(String::from);
+        let native = self
+            .l
+            .front()
+            .and_then(|id| id.strip_prefix('@'))
+            .map(String::from);
         self.l.window = None;
-        self.l.actions().into_iter().filter_map(|a| if let Action::Launch(a) = a { Some(a.id) } else { None }).chain(native).collect()
+        self.l
+            .actions()
+            .into_iter()
+            .filter_map(|a| {
+                if let Action::Launch(a) = a {
+                    Some(a.id)
+                } else {
+                    None
+                }
+            })
+            .chain(native)
+            .collect()
     }
     fn two_pages(&mut self) {
-        self.l.cfg.set_places(&[("notes".into(), Place { page: 1, column: 0, row: 0 })]);
+        self.l.cfg.set_places(&[(
+            "notes".into(),
+            Place {
+                page: 1,
+                column: 0,
+                row: 0,
+            },
+        )]);
         self.l.reload();
     }
 }
@@ -106,7 +150,10 @@ fn moving_draws_nothing() {
         a.wait(1.0);
         assert_eq!(a.l.sheet.x, 0.0);
         // Except the list's own status bar, when it arrives and when it leaves.
-        assert!(a.l.redraws - n <= 2 * 28 * w as u64, "something was drawn while it only had to move");
+        assert!(
+            a.l.redraws - n <= 2 * 28 * w as u64,
+            "something was drawn while it only had to move"
+        );
         let n = a.l.redraws;
         // Turning the page only draws the dots.
         a.swipe((w * 0.8, h * 0.4), (w * 0.2, h * 0.4));
@@ -152,7 +199,9 @@ fn icons_move_into_folders_and_pages() {
     let f = a.icon("folder-1");
     a.tap(f.0, f.1);
     a.wait(0.5);
-    let Over::Folder(_, apps) = a.l.over.clone() else { panic!("{:?}", a.l.over) };
+    let Over::Folder(_, apps) = a.l.over.clone() else {
+        panic!("{:?}", a.l.over)
+    };
     let (x, y) = apps[1].0.middle();
     a.tap(x + a.l.over_at.x as f32, y + a.l.over_at.y as f32);
     assert_eq!(a.launched(), ["notes"]);
@@ -165,7 +214,10 @@ fn icons_move_into_folders_and_pages() {
     a.to((1275.0, 300.0), (500.0, 300.0), 0.3);
     a.up(500.0, 300.0);
     a.wait(1.0);
-    assert_eq!((a.l.pages, a.l.cfg.place("clock").unwrap().page, a.l.page.x), (2, 1, 1280.0));
+    assert_eq!(
+        (a.l.pages, a.l.cfg.place("clock").unwrap().page, a.l.page.x),
+        (2, 1, 1280.0)
+    );
 }
 
 #[test]
@@ -218,7 +270,11 @@ fn random_touches() {
                         a.wait(0.5);
                     }
                     a.to(p, q, 0.1 + r(5) as f64 * 0.1);
-                    if r(5) == 0 { a.l.touch(Touch::Cancel, q.0, q.1, a.t) } else { a.up(q.0, q.1) }
+                    if r(5) == 0 {
+                        a.l.touch(Touch::Cancel, q.0, q.1, a.t)
+                    } else {
+                        a.up(q.0, q.1)
+                    }
                 }
             }
             a.wait(r(8) as f64 * 0.05);
@@ -248,9 +304,17 @@ fn menu_hides_no_icons() {
     let menu = a.l.over_at;
     let with = shot(&mut a);
     a.up(900.0, 200.0);
-    let same = |x: &Surface, y: &Surface, but: Rect| (0..x.px.len() as i32).filter(|i| !but.has((i % 1280) as f32, (i / 1280) as f32)).all(|i| {
-        [0, 8, 16].iter().all(|s| ((x.px[i as usize] >> s & 255) as i32 - (y.px[i as usize] >> s & 255) as i32).abs() <= 3)
-    });
+    let same = |x: &Surface, y: &Surface, but: Rect| {
+        (0..x.px.len() as i32)
+            .filter(|i| !but.has((i % 1280) as f32, (i / 1280) as f32))
+            .all(|i| {
+                [0, 8, 16].iter().all(|s| {
+                    ((x.px[i as usize] >> s & 255) as i32 - (y.px[i as usize] >> s & 255) as i32)
+                        .abs()
+                        <= 3
+                })
+            })
+    };
     assert!(same(&before, &with, menu));
     a.tap(20.0, 200.0);
     a.wait(0.5);
@@ -281,13 +345,26 @@ impl Hand {
         for i in 1..=10 {
             self.wait(1.01 / 60.0);
             let k = i as f32 / 10.0;
-            self.l.finger(Touch::Move, 0, a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k, self.t);
+            self.l.finger(
+                Touch::Move,
+                0,
+                a.0 + (b.0 - a.0) * k,
+                a.1 + (b.1 - a.1) * k,
+                self.t,
+            );
         }
         self.l.finger(Touch::Up, 0, b.0, b.1, self.t);
     }
     fn write(&mut self, text: &str) {
         for c in text.chars() {
-            let r = self.l.keys.list.iter().find(|k| k.1 == Key::Char(c)).unwrap().0;
+            let r = self
+                .l
+                .keys
+                .list
+                .iter()
+                .find(|k| k.1 == Key::Char(c))
+                .unwrap()
+                .0;
             let (x, y) = r.middle();
             self.press(x, y + self.l.h as f32 - self.l.keys.up.x);
         }
@@ -332,8 +409,21 @@ fn searching() {
 fn shade() {
     for (w, h) in [(1280, 800), (412, 892)] {
         let mut a = launcher(w, h, 0, &[]);
-        a.l.set_system(System { wifi: Some(true), brightness: Some(0.5), volume: Some(0.2), ..Default::default() });
-        a.l.note(Note { id: 7, app: "Mail".into(), from: String::new(), title: "Hello".into(), body: "There".into(), opens: false, urgent: false });
+        a.l.set_system(System {
+            wifi: Some(true),
+            brightness: Some(0.5),
+            volume: Some(0.2),
+            ..Default::default()
+        });
+        a.l.note(Note {
+            id: 7,
+            app: "Mail".into(),
+            from: String::new(),
+            title: "Hello".into(),
+            body: "There".into(),
+            opens: false,
+            urgent: false,
+        });
         a.wait(0.1);
         a.l.actions();
         // From the status bar, and from the middle of the wallpaper.
@@ -348,7 +438,10 @@ fn shade() {
         a.pull((200.0, 5.0), (200.0, 500.0));
         a.wait(1.0);
         let at = a.l.shade_put().unwrap().to;
-        let hit = |a: &Hand, i: usize| { let m = a.l.shade.hits[i].0.middle(); (m.0 + at.x as f32, m.1 + at.y as f32) };
+        let hit = |a: &Hand, i: usize| {
+            let m = a.l.shade.hits[i].0.middle();
+            (m.0 + at.x as f32, m.1 + at.y as f32)
+        };
         let wifi = hit(&a, 1);
         a.press(wifi.0, wifi.1);
         assert!(a.l.actions().contains(&Action::Change(Change::Wifi(false))));
@@ -400,8 +493,18 @@ fn random_fingers() {
     let (mut opened, mut pulled, mut typed) = (0, 0, 0);
     for i in 0..4000 {
         let id = rnd(3) as i32;
-        let what = [Touch::Down, Touch::Move, Touch::Move, Touch::Up, Touch::Cancel][rnd(5) as usize];
-        let y = if rnd(4) == 0 { [2.0, 795.0][rnd(2) as usize] } else { rnd(800) as f32 };
+        let what = [
+            Touch::Down,
+            Touch::Move,
+            Touch::Move,
+            Touch::Up,
+            Touch::Cancel,
+        ][rnd(5) as usize];
+        let y = if rnd(4) == 0 {
+            [2.0, 795.0][rnd(2) as usize]
+        } else {
+            rnd(800) as f32
+        };
         if rnd(3) == 0 {
             a.press(rnd(1280) as f32, y);
         }
@@ -421,13 +524,19 @@ fn random_fingers() {
             }
         }
     }
-    assert!(opened > 5 && pulled > 5 && typed > 0, "{opened} {pulled} {typed}");
+    assert!(
+        opened > 5 && pulled > 5 && typed > 0,
+        "{opened} {pulled} {typed}"
+    );
 }
 
 #[test]
 fn volume_buttons() {
     let mut a = launcher(1280, 800, 0, &[]);
-    a.l.set_system(System { volume: Some(0.5), ..Default::default() });
+    a.l.set_system(System {
+        volume: Some(0.5),
+        ..Default::default()
+    });
     a.wait(0.1);
     a.l.volume_button(1, a.t);
     a.wait(0.1);
@@ -461,65 +570,121 @@ fn two_quick_swipes_home() {
 #[test]
 fn native_settings_and_deep_links() {
     use settings::Control::*;
-    let mut a = launcher(1280,800,0,&[]);
-    for page in ["Network","Colour","Icons","Home","Display","StatusBar","Notifications","Security","QuickSettings","About","Users","Language","Keys","Android","Terminal","Gestures"] {
+    let mut a = launcher(1280, 800, 0, &[]);
+    for page in [
+        "Network",
+        "Colour",
+        "Icons",
+        "Home",
+        "Display",
+        "StatusBar",
+        "Notifications",
+        "Security",
+        "QuickSettings",
+        "About",
+        "Users",
+        "Language",
+        "Keys",
+        "Android",
+        "Terminal",
+        "Gestures",
+    ] {
         a.l.launch("settings");
         a.wait(1.);
-        assert_eq!(a.l.front(),Some(settings::PANEL));
-        assert!(a.l.actions().iter().all(|x|!matches!(x,Action::Launch(_))));
-        let (x,y)=a.l.panel.hits.iter().find(|h|h.1==Page(page)).unwrap().0.middle();
-        a.press(x,y);
+        assert_eq!(a.l.front(), Some(settings::PANEL));
+        assert!(
+            a.l.actions()
+                .iter()
+                .all(|x| !matches!(x, Action::Launch(_)))
+        );
+        let (x, y) =
+            a.l.panel
+                .hits
+                .iter()
+                .find(|h| h.1 == Page(page))
+                .unwrap()
+                .0
+                .middle();
+        a.press(x, y);
         a.wait(1.);
-        assert_eq!(a.l.front(),Some("@prefs"),"{page}");
-        a.pull((1.,300.),(200.,300.));
+        assert_eq!(a.l.front(), Some("@prefs"), "{page}");
+        a.pull((1., 300.), (200., 300.));
         a.wait(1.);
-        assert_eq!(a.l.front(),Some(settings::PANEL));
+        assert_eq!(a.l.front(), Some(settings::PANEL));
     }
 }
 
 #[test]
-fn settings_phone_scroll_and_search(){
+fn settings_phone_scroll_and_search() {
     use settings::Control::*;
-    for (w,h) in [(360,800),(412,892),(800,360)]{
-        let mut a=launcher(w,h,0,&[]);
+    for (w, h) in [(360, 800), (412, 892), (800, 360)] {
+        let mut a = launcher(w, h, 0, &[]);
         a.l.open_settings();
         a.wait(1.);
-        assert_eq!(a.l.front(),Some(settings::PANEL));
+        assert_eq!(a.l.front(), Some(settings::PANEL));
         a.l.actions();
-        let before=a.l.redraws;
-        a.pull((150.,h as f32-60.),(150.,120.));
+        let before = a.l.redraws;
+        a.pull((150., h as f32 - 60.), (150., 120.));
         a.wait(2.);
-        assert_eq!(a.l.redraws,before);
-        assert!(a.l.settings_list().unwrap().from.y>0);
-        let (x,y)=a.l.panel.hits.iter().find(|h|h.1==Find).unwrap().0.middle();
-        a.press(x,y);a.wait(0.6);
+        assert_eq!(a.l.redraws, before);
+        assert!(a.l.settings_list().unwrap().from.y > 0);
+        let (x, y) =
+            a.l.panel
+                .hits
+                .iter()
+                .find(|h| h.1 == Find)
+                .unwrap()
+                .0
+                .middle();
+        a.press(x, y);
+        a.wait(0.6);
         a.write("battery");
-        assert!(a.l.panel.hits.iter().any(|h|h.1==Page("StatusBar")));
-        let (x,y)=a.l.panel.hits.iter().find(|h|h.1==Page("StatusBar")).unwrap().0.middle();
-        a.press(x,y);
-        assert_eq!(a.l.keys.to,Typing::Nobody);
+        assert!(a.l.panel.hits.iter().any(|h| h.1 == Page("StatusBar")));
+        let (x, y) =
+            a.l.panel
+                .hits
+                .iter()
+                .find(|h| h.1 == Page("StatusBar"))
+                .unwrap()
+                .0
+                .middle();
+        a.press(x, y);
+        assert_eq!(a.l.keys.to, Typing::Nobody);
         a.wait(1.);
-        assert_eq!(a.l.front(),Some("@prefs"));
+        assert_eq!(a.l.front(), Some("@prefs"));
     }
 }
 
 #[test]
-fn panel_density_and_battery(){
-    for (w,h,k) in [(720,1600,2.),(1080,2400,3.),(1440,3120,4.),(2400,1080,3.)] {
-        let mut c=Config::load(Path::new("/nonexistent"));
-        c.all.insert("fontScale".into(),1.5.into());
-        let mut l=Launcher::new(w,h,k,c,crate::apps::all(false)).unwrap();
+fn panel_density_and_battery() {
+    for (w, h, k) in [
+        (720, 1600, 2.),
+        (1080, 2400, 3.),
+        (1440, 3120, 4.),
+        (2400, 1080, 3.),
+    ] {
+        let mut c = Config::load(Path::new("/nonexistent"));
+        c.all.insert("fontScale".into(), 1.5.into());
+        let mut l = Launcher::new(w, h, k, c, crate::apps::all(false)).unwrap();
         l.open_settings();
-        for i in 0..60{l.tick(i as f64/60.,1./60.);}
-        for p in l.scene(){
-            let s=&l.layers[p.id as usize].s;
-            assert_eq!(p.from.clip(&s.bounds()),p.from);
-            assert!(s.h<=MAX_SIDE,"{w} {h} {}",s.h);
+        for i in 0..60 {
+            l.tick(i as f64 / 60., 1. / 60.);
         }
-        let mut samples=vec![];
-        for (n,ch) in [(10,false),(25,false),(76,false),(76,true),(100,true)]{
-            let g=l.battery_icon(n,ch,0xff202124);
-            assert!(g.h<l.d.status);
+        for p in l.scene() {
+            let s = &l.layers[p.id as usize].s;
+            assert_eq!(p.from.clip(&s.bounds()), p.from);
+            assert!(s.h <= MAX_SIDE, "{w} {h} {}", s.h);
+        }
+        let mut samples = vec![];
+        for (n, ch) in [
+            (10, false),
+            (25, false),
+            (76, false),
+            (76, true),
+            (100, true),
+        ] {
+            let g = l.battery_icon(n, ch, 0xff202124);
+            assert!(g.h < l.d.status);
             assert!(!samples.contains(&g.px));
             samples.push(g.px);
         }
@@ -529,80 +694,133 @@ fn panel_density_and_battery(){
 #[test]
 fn panel_damage_and_cancel() {
     use settings::Control::*;
-    let mut a = launcher(1280,800,0,&[]);
-    a.l.set_system(System {volume:Some(0.3),..Default::default()});
+    let mut a = launcher(1280, 800, 0, &[]);
+    a.l.set_system(System {
+        volume: Some(0.3),
+        ..Default::default()
+    });
     a.l.launch("settings");
     a.wait(1.);
     a.l.actions();
     a.l.layers[Id::App as usize].damage.clear();
-    let &(r,_) = a.l.panel.hits.iter().find(|h|h.1==Volume).unwrap();
-    let (x,y)=r.middle();
-    a.l.finger(Touch::Down,1,x,y,a.t);
-    a.l.finger(Touch::Up,1,x,y,a.t);
-    assert_eq!(a.l.actions(),[Action::Change(Change::Volume(0.5))]);
-    assert_eq!(a.l.layers[Id::App as usize].damage,[r]);
-    let &(r,_) = a.l.panel.hits.iter().find(|h|h.1==Toggle("dark")).unwrap();
-    let (x,y)=r.middle();
-    for event in [Touch::Down,Touch::Cancel] {a.l.finger(event,1,x,y,a.t);}
+    let &(r, _) = a.l.panel.hits.iter().find(|h| h.1 == Volume).unwrap();
+    let (x, y) = r.middle();
+    a.l.finger(Touch::Down, 1, x, y, a.t);
+    a.l.finger(Touch::Up, 1, x, y, a.t);
+    assert_eq!(a.l.actions(), [Action::Change(Change::Volume(0.5))]);
+    assert_eq!(a.l.layers[Id::App as usize].damage, [r]);
+    let &(r, _) =
+        a.l.panel
+            .hits
+            .iter()
+            .find(|h| h.1 == Toggle("dark"))
+            .unwrap();
+    let (x, y) = r.middle();
+    for event in [Touch::Down, Touch::Cancel] {
+        a.l.finger(event, 1, x, y, a.t);
+    }
     assert!(!a.l.cfg.on("dark"));
-    for event in [Touch::Down,Touch::Up] {a.l.finger(event,1,x,y,a.t);}
+    for event in [Touch::Down, Touch::Up] {
+        a.l.finger(event, 1, x, y, a.t);
+    }
     assert!(a.l.cfg.on("dark"));
-    assert_eq!(a.l.actions(),[Action::Save(vec!["dark"])]);
-    a.pull((1.,300.),(100.,300.));
+    assert_eq!(a.l.actions(), [Action::Save(vec!["dark"])]);
+    a.pull((1., 300.), (100., 300.));
     a.wait(1.);
-    assert_eq!(a.l.front(),None);
+    assert_eq!(a.l.front(), None);
 }
 
 #[test]
-fn calculator_buttons_only_redraw_changed_regions(){
-    for (w,h) in [(360,800),(800,360),(1280,800)] {
-        let mut a=launcher(w,h,0,&[]);
-        a.l.launch("calculator");a.wait(1.);
-        assert_eq!(a.l.front(),Some(calculator::ID));
-        assert_eq!(a.l.actions(),[Action::Home]);
-        let before=a.l.redraws;
-        for i in [13,15,14,19] {
-            let (x,y)=a.l.calc.test_key(i);
-            a.press(x,y);
+fn calculator_buttons_only_redraw_changed_regions() {
+    for (w, h) in [(360, 800), (800, 360), (1280, 800)] {
+        let mut a = launcher(w, h, 0, &[]);
+        a.l.launch("calculator");
+        a.wait(1.);
+        assert_eq!(a.l.front(), Some(calculator::ID));
+        assert_eq!(a.l.actions(), [Action::Home]);
+        let before = a.l.redraws;
+        for i in [13, 15, 14, 19] {
+            let (x, y) = a.l.calc.test_key(i);
+            a.press(x, y);
         }
-        assert_eq!(a.l.calc.test_value(),"5");
-        assert!(a.l.redraws-before<(w*h*4) as u64);
+        assert_eq!(a.l.calc.test_value(), "5");
+        assert!(a.l.redraws - before < (w * h * 4) as u64);
     }
 }
 
 #[test]
-fn timer_survives_home_and_fires_once(){
-    let mut a=launcher(360,800,0,&[]);
-    a.l.launch("clock");a.wait(1.);
-    a.press(180.,738.);
-    a.press(90.,685.);
-    a.pull((180.,797.),(180.,390.));a.wait(1.);
+fn timer_survives_home_and_fires_once() {
+    let mut a = launcher(360, 800, 0, &[]);
+    a.l.launch("clock");
+    a.wait(1.);
+    a.press(180., 738.);
+    a.press(90., 685.);
+    a.pull((180., 797.), (180., 390.));
+    a.wait(1.);
     assert!(a.l.front().is_none());
-    a.l.tick(a.t+302.,0.016);
-    a.l.tick(a.t+303.,0.016);
-    assert_eq!(a.l.shade.notes.iter().filter(|n|n.title=="Timer finished").count(),1);
+    a.l.tick(a.t + 302., 0.016);
+    a.l.tick(a.t + 303., 0.016);
+    assert_eq!(
+        a.l.shade
+            .notes
+            .iter()
+            .filter(|n| n.title == "Timer finished")
+            .count(),
+        1
+    );
 }
 
 #[test]
 fn expressive_battery_states() {
-    let mut l=Launcher::new(1080,2400,3.,Config::load(Path::new("/nonexistent")),crate::apps::all(false)).unwrap();
-    let mut sheet=Surface::new(1060,276);
-    for (row,ink,back) in [(0,0x1a1b20,0xfff7f8ff),(1,0xf1f2f7,0xff191b22)] {
-        sheet.clear(Rect::new(0,row*138,1060,138),back);
-        for (col,(n,charging)) in [(12,false),(28,false),(63,false),(76,true),(100,false)].into_iter().enumerate() {
-            let icon=l.battery_icon(n,charging,ink);
-            assert_eq!(icon.h,48);
-            sheet.draw(&icon,icon.bounds(),col as i32*200+130-icon.w/2,row*138+45,1.);
+    let mut l = Launcher::new(
+        1080,
+        2400,
+        3.,
+        Config::load(Path::new("/nonexistent")),
+        crate::apps::all(false),
+    )
+    .unwrap();
+    let mut sheet = Surface::new(1060, 276);
+    for (row, ink, back) in [(0, 0x1a1b20, 0xfff7f8ff), (1, 0xf1f2f7, 0xff191b22)] {
+        sheet.clear(Rect::new(0, row * 138, 1060, 138), back);
+        for (col, (n, charging)) in [
+            (12, false),
+            (28, false),
+            (63, false),
+            (76, true),
+            (100, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let icon = l.battery_icon(n, charging, ink);
+            assert_eq!(icon.h, 48);
+            sheet.draw(
+                &icon,
+                icon.bounds(),
+                col as i32 * 200 + 130 - icon.w / 2,
+                row * 138 + 45,
+                1.,
+            );
         }
     }
-    if let Ok(path)=std::env::var("PSHELL_BATTERY_PREVIEW"){sheet.save(&path).unwrap()}
+    if let Ok(path) = std::env::var("PSHELL_BATTERY_PREVIEW") {
+        sheet.save(&path).unwrap()
+    }
 }
 
 /// Nothing may be drawn where the camera is: not on the home screen, not above an app, not in the panel.
 #[test]
 fn every_notch_stays_clear() {
     let mut bad = vec![];
-    for (w, h, k) in [(720, 1600, 2.0), (1080, 2280, 3.0), (1080, 2400, 3.0), (1440, 3040, 4.0), (1170, 2532, 3.0), (1280, 800, 1.0)] {
+    for (w, h, k) in [
+        (720, 1600, 2.0),
+        (1080, 2280, 3.0),
+        (1080, 2400, 3.0),
+        (1440, 3040, 4.0),
+        (1170, 2532, 3.0),
+        (1280, 800, 1.0),
+    ] {
         for (i, (name, ..)) in cutout::PHONES.iter().enumerate().skip(1) {
             for clock in ["left", "center", "right"] {
                 for battery in ["pill", "percent"] {
@@ -615,13 +833,27 @@ fn every_notch_stays_clear() {
                     let mut l = Launcher::new(w, h, k, c, crate::apps::all(false)).unwrap();
                     l.set_time("23:58:58", "Wednesday", "23 September");
                     l.set_status(Some((100, true)), true);
-                    l.note(Note { id: 1, app: "A".into(), from: String::new(), title: "B".into(), body: "C".into(), opens: false, urgent: false });
+                    l.note(Note {
+                        id: 1,
+                        app: "A".into(),
+                        from: String::new(),
+                        title: "B".into(),
+                        body: "C".into(),
+                        opens: false,
+                        urgent: false,
+                    });
                     let cut = l.d.cut.unwrap();
-                    let r = Rect::new(cut.x as i32, cut.y as i32, cut.w as i32, cut.h as i32).clip(&Rect::new(0, 0, w, h));
+                    let r = Rect::new(cut.x as i32, cut.y as i32, cut.w as i32, cut.h as i32)
+                        .clip(&Rect::new(0, 0, w, h));
                     let mut look = |what: &str, s: &Surface, plain: &dyn Fn(i32, i32) -> u32| {
-                        let n = (r.y..(r.y + r.h).min(s.h)).flat_map(|y| (r.x..r.x + r.w).map(move |x| (x, y))).filter(|&(x, y)| s.at(x, y) != plain(x, y)).count();
+                        let n = (r.y..(r.y + r.h).min(s.h))
+                            .flat_map(|y| (r.x..r.x + r.w).map(move |x| (x, y)))
+                            .filter(|&(x, y)| s.at(x, y) != plain(x, y))
+                            .count();
                         if n > 0 {
-                            bad.push(format!("{name} {w}x{h} {what} clock {clock} battery {battery}: {n} pixels"));
+                            bad.push(format!(
+                                "{name} {w}x{h} {what} clock {clock} battery {battery}: {n} pixels"
+                            ));
                         }
                     };
                     let wall = l.wall_under.clone().unwrap();
@@ -634,7 +866,10 @@ fn every_notch_stays_clear() {
                         let back = 0xff00_0000 | l.theme.container;
                         look("panel", &l.layers[Id::Shade as usize].s, &|_, _| back);
                     }
-                    assert!(l.app_area().y >= r.y + r.h, "{name}: apps start below the camera");
+                    assert!(
+                        l.app_area().y >= r.y + r.h,
+                        "{name}: apps start below the camera"
+                    );
                 }
             }
         }
@@ -653,7 +888,11 @@ fn a_call_comes_over_everything() {
             a.wait(1.0);
         }
         a.l.hear(Heard::Modem(true));
-        a.l.hear(Heard::Call { number: "123".into(), incoming: true, state: State::Incoming });
+        a.l.hear(Heard::Call {
+            number: "123".into(),
+            incoming: true,
+            state: State::Incoming,
+        });
         a.wait(1.0);
         assert_eq!(a.l.front(), Some("@call"), "over {first:?}");
         assert!(a.l.settled() && a.l.scene().len() >= 2);
@@ -676,18 +915,31 @@ fn random_fingers_in_our_apps() {
         seed % n
     };
     for (w, h) in [(412, 869), (1280, 800), (869, 412)] {
-        for id in ["files", "gallery", "notes", "calendar", "phone", "messages", "call"] {
+        for id in [
+            "files", "gallery", "notes", "calendar", "phone", "messages", "call",
+        ] {
             let mut a = launcher(w, h, 0, &[("fontScale", 1.3.into())]);
             a.l.line.hear(crate::services::line::Heard::Modem(true));
             a.l.show(id, "");
             a.wait(1.0);
             assert_eq!(a.l.front().map(|f| &f[1..]), Some(id));
             for _ in 0..250 {
-                let (x, y) = (30.0 + rnd(w as u64 - 60) as f32, 30.0 + rnd(h as u64 - 70) as f32);
+                let (x, y) = (
+                    30.0 + rnd(w as u64 - 60) as f32,
+                    30.0 + rnd(h as u64 - 70) as f32,
+                );
                 match rnd(6) {
-                    0 => a.pull((x, y), (x, (y + rnd(400) as f32 - 200.0).clamp(30.0, h as f32 - 40.0))),
+                    0 => a.pull(
+                        (x, y),
+                        (
+                            x,
+                            (y + rnd(400) as f32 - 200.0).clamp(30.0, h as f32 - 40.0),
+                        ),
+                    ),
                     1 => a.pull((x, y), (30.0 + rnd(w as u64 - 60) as f32, y)),
-                    2 => a.l.typed(Key::Char("aé 1\n".chars().nth(rnd(4) as usize).unwrap())),
+                    2 => {
+                        a.l.typed(Key::Char("aé 1\n".chars().nth(rnd(4) as usize).unwrap()))
+                    }
                     3 => a.l.typed([Key::Back, Key::Enter][rnd(2) as usize]),
                     _ => a.press(x, y),
                 }
@@ -705,8 +957,17 @@ fn random_fingers_in_our_apps() {
 fn pinned(name: &str, w: i32, h: i32) -> (Hand, std::path::PathBuf) {
     let d = std::env::temp_dir().join(format!("pshell-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
-    crate::users::lock::Vault::load(&d).change("", crate::users::lock::Method::Pin, "1234").unwrap();
-    let l = Launcher::new(w, h, 1.0, Config::load(&d.join("settings.json")), crate::apps::all(false)).unwrap();
+    crate::users::lock::Vault::load(&d)
+        .change("", crate::users::lock::Method::Pin, "1234")
+        .unwrap();
+    let l = Launcher::new(
+        w,
+        h,
+        1.0,
+        Config::load(&d.join("settings.json")),
+        crate::apps::all(false),
+    )
+    .unwrap();
     (Hand { l, t: 1.0 }, d)
 }
 impl Hand {
@@ -714,7 +975,12 @@ impl Hand {
         let (w, h) = (self.l.w as f32, self.l.h as f32);
         self.pull((w / 2.0, h * 0.9), (w / 2.0, h * 0.5));
         for c in digits.chars().chain(['>']) {
-            let r = self.l.lock.hits[match c { '0' => 10, '>' => 11, c => c as usize - '1' as usize }].0;
+            let r = self.l.lock.hits[match c {
+                '0' => 10,
+                '>' => 11,
+                c => c as usize - '1' as usize,
+            }]
+            .0;
             self.press((r.x + r.w / 2) as f32, (r.y + r.h / 2) as f32);
         }
         while self.l.lock.busy.is_some() {
@@ -740,7 +1006,10 @@ fn locking() {
         a.l.typed(Key::Char('x'));
         a.wait(1.0);
         assert!(only(&mut a) && a.l.shade.open.x == 0.0 && a.l.front() == Some("@notes"));
-        a.pull((w as f32 / 2.0, h as f32 * 0.3), (w as f32 / 2.0, h as f32 * 0.6));
+        a.pull(
+            (w as f32 / 2.0, h as f32 * 0.3),
+            (w as f32 / 2.0, h as f32 * 0.6),
+        );
         a.pin("1235");
         assert!(a.l.lock.on && a.l.lock.hint == "That is not right");
         a.l.lock_now();
@@ -757,11 +1026,18 @@ fn calls_while_locked() {
     let (mut a, d) = pinned("lockcall", 412, 869);
     a.l.lock_now();
     a.l.hear(Heard::Modem(true));
-    a.l.hear(Heard::Call { number: "123".into(), incoming: true, state: State::Incoming });
+    a.l.hear(Heard::Call {
+        number: "123".into(),
+        incoming: true,
+        state: State::Incoming,
+    });
     let seen = |a: &mut Hand| a.l.scene().into_iter().map(|p| p.id).collect::<Vec<_>>();
     for _ in 0..60 {
         a.wait(0.02);
-        assert!(!seen(&mut a).contains(&Id::Pages), "home shows behind the call");
+        assert!(
+            !seen(&mut a).contains(&Id::Pages),
+            "home shows behind the call"
+        );
     }
     assert!(seen(&mut a).contains(&Id::App));
     a.pull((200.0, 3.0), (200.0, 700.0));
@@ -777,7 +1053,12 @@ fn calls_while_locked() {
 
 #[test]
 fn the_power_button() {
-    let mut a = launcher(412, 869, 0, &[("screenTimeout", 5.into()), ("powerSleeps", true.into())]);
+    let mut a = launcher(
+        412,
+        869,
+        0,
+        &[("screenTimeout", 5.into()), ("powerSleeps", true.into())],
+    );
     a.l.set_can_sleep(true);
     a.wait(1.0);
     a.l.actions();
@@ -787,11 +1068,17 @@ fn the_power_button() {
         a.l.power_button(false, a.t);
     };
     a.wait(6.0);
-    assert!(a.l.is_dark() && a.l.actions().contains(&Action::Screen(false)), "goes off by itself");
+    assert!(
+        a.l.is_dark() && a.l.actions().contains(&Action::Screen(false)),
+        "goes off by itself"
+    );
     a.press(200.0, 400.0);
     assert!(a.l.is_dark());
     click(&mut a, 0.1);
-    assert!(!a.l.is_dark() && a.l.lock.on, "the press that wakes doesn't turn it off again");
+    assert!(
+        !a.l.is_dark() && a.l.lock.on,
+        "the press that wakes doesn't turn it off again"
+    );
     a.pull((200.0, 800.0), (200.0, 100.0));
     a.wait(1.0);
     assert!(!a.l.lock.on, "without a PIN a swipe is enough");
@@ -802,8 +1089,16 @@ fn the_power_button() {
     for on in [true, false, true, false] {
         click(&mut a, 0.1);
         a.wait(1.4);
-        let turned: Vec<_> = a.l.actions().into_iter().filter(|a| !matches!(a, Action::Scan(_))).collect();
-        assert_eq!(turned, [Action::Screen(on)], "every press counts until it falls asleep");
+        let turned: Vec<_> =
+            a.l.actions()
+                .into_iter()
+                .filter(|a| !matches!(a, Action::Scan(_)))
+                .collect();
+        assert_eq!(
+            turned,
+            [Action::Screen(on)],
+            "every press counts until it falls asleep"
+        );
     }
     a.wait(5.0);
     assert_eq!(a.l.actions(), [Action::Leave(Leave::Sleep)]);
@@ -823,7 +1118,10 @@ fn the_power_button() {
     let off = a.l.lock.choices.last().unwrap().0;
     let at = ((off.x + 20) as f32, (off.y + 20) as f32);
     a.press(at.0, at.1);
-    assert!(a.l.lock.menu && !a.l.actions().contains(&Action::Leave(Leave::Off)), "asks first");
+    assert!(
+        a.l.lock.menu && !a.l.actions().contains(&Action::Leave(Leave::Off)),
+        "asks first"
+    );
     a.press(at.0, at.1);
     assert!(!a.l.lock.menu && a.l.actions().contains(&Action::Leave(Leave::Off)));
 }
@@ -835,8 +1133,23 @@ fn every_settings_page() {
         let d = std::env::temp_dir().join(format!("pshell-pages{w}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         for page in crate::native::PREFS {
-            let mut l = Launcher::new(w, h, 1.0, Config::load(&d.join("settings.json")), crate::apps::all(false)).unwrap();
-            l.set_system(System { wifi: Some(true), bluetooth: Some(false), airplane: Some(false), volume: Some(0.5), brightness: Some(0.5), can_sleep: true, ..Default::default() });
+            let mut l = Launcher::new(
+                w,
+                h,
+                1.0,
+                Config::load(&d.join("settings.json")),
+                crate::apps::all(false),
+            )
+            .unwrap();
+            l.set_system(System {
+                wifi: Some(true),
+                bluetooth: Some(false),
+                airplane: Some(false),
+                volume: Some(0.5),
+                brightness: Some(0.5),
+                can_sleep: true,
+                ..Default::default()
+            });
             let mut a = Hand { l, t: 1.0 };
             a.l.show("prefs", page);
             a.wait(1.0);
@@ -845,7 +1158,11 @@ fn every_settings_page() {
             for _ in 0..60 {
                 n = n.wrapping_mul(1103515245).wrapping_add(12345);
                 let (x, y) = ((n >> 8) as i32 % w, 80 + (n >> 4) as i32 % (h - 130));
-                if n >> 20 & 7 == 0 { a.pull((x as f32, y as f32), (x as f32, (y - 150).max(60) as f32)) } else { a.press(x as f32, y as f32) }
+                if n >> 20 & 7 == 0 {
+                    a.pull((x as f32, y as f32), (x as f32, (y - 150).max(60) as f32))
+                } else {
+                    a.press(x as f32, y as f32)
+                }
                 a.wait(0.05);
                 a.l.scene();
                 a.l.actions();
@@ -860,9 +1177,20 @@ fn things_that_pop_up() {
     let mut a = launcher(412, 869, 1, &[]);
     a.wait(1.0);
     a.l.actions();
-    let note = |id, title: &str, urgent| Note { id, app: "Mail".into(), from: "x0".into(), title: title.into(), body: "Hello".into(), opens: true, urgent };
+    let note = |id, title: &str, urgent| Note {
+        id,
+        app: "Mail".into(),
+        from: "x0".into(),
+        title: title.into(),
+        body: "Hello".into(),
+        opens: true,
+        urgent,
+    };
     a.l.note(note(1, "One", false));
-    assert!(a.l.actions().contains(&Action::Sound("message-new-instant", true)));
+    assert!(
+        a.l.actions()
+            .contains(&Action::Sound("message-new-instant", true))
+    );
     assert_eq!(a.l.cfg.list("notifiers"), ["Mail"]);
     a.wait(0.2);
     let seen = |a: &mut Hand| a.l.scene().iter().any(|p| p.id == Id::Level);
@@ -874,11 +1202,17 @@ fn things_that_pop_up() {
     a.l.note(note(2, "Two", false));
     a.wait(0.2);
     a.pull((200.0, 60.0), (350.0, 60.0));
-    assert!(!seen(&mut a) && a.l.shade.notes.len() == 2, "wiped away, but still in the list");
+    assert!(
+        !seen(&mut a) && a.l.shade.notes.len() == 2,
+        "wiped away, but still in the list"
+    );
     a.l.note(note(3, "Three", false));
     a.wait(0.2);
     a.press(200.0, 60.0);
-    assert!(a.l.shade.notes.len() == 2 && a.l.front() == Some("x0"), "a tap opens it");
+    assert!(
+        a.l.shade.notes.len() == 2 && a.l.front() == Some("x0"),
+        "a tap opens it"
+    );
     a.l.window_gone("x0");
     a.wait(1.0);
     assert!(a.l.front().is_none());
@@ -889,7 +1223,9 @@ fn things_that_pop_up() {
     a.l.note(note(5, "Five", true));
     a.wait(0.1);
     assert!(seen(&mut a));
-    a.l.cfg.all.insert("muted".into(), serde_json::json!(["Mail"]));
+    a.l.cfg
+        .all
+        .insert("muted".into(), serde_json::json!(["Mail"]));
     let n = a.l.shade.notes.len();
     a.l.note(note(6, "Six", true));
     assert_eq!(a.l.shade.notes.len(), n);
@@ -897,8 +1233,24 @@ fn things_that_pop_up() {
 
 #[test]
 fn music_and_the_battery() {
-    let mut a = launcher(412, 869, 1, &[("cutout", "hole".into()), ("cutX", 0.871.into()), ("cutY", 6.3.into()), ("cutW", 68.0.into()), ("cutH", 28.0.into())]);
-    a.l.set_media(Some(Media { title: "A long song title that goes on".into(), artist: "Somebody".into(), playing: true, art: None }));
+    let mut a = launcher(
+        412,
+        869,
+        1,
+        &[
+            ("cutout", "hole".into()),
+            ("cutX", 0.871.into()),
+            ("cutY", 6.3.into()),
+            ("cutW", 68.0.into()),
+            ("cutH", 28.0.into()),
+        ],
+    );
+    a.l.set_media(Some(Media {
+        title: "A long song title that goes on".into(),
+        artist: "Somebody".into(),
+        playing: true,
+        art: None,
+    }));
     a.wait(1.0);
     let c = a.l.pop.chip;
     let cut = a.l.d.cut.unwrap();
@@ -908,7 +1260,13 @@ fn music_and_the_battery() {
     assert_eq!(a.l.shade.open.x, 1.0);
     a.l.actions();
     let at = a.l.shade_at();
-    let r = a.l.shade.hits.iter().find(|h| h.1 == shade::Item::Media("PlayPause")).unwrap().0;
+    let r =
+        a.l.shade
+            .hits
+            .iter()
+            .find(|h| h.1 == shade::Item::Media("PlayPause"))
+            .unwrap()
+            .0;
     a.press((at.x + r.x + 20) as f32, (at.y + r.y + 20) as f32);
     assert_eq!(a.l.actions(), [Action::Play("PlayPause")]);
     a.l.set_status(Some((50, false)), true);
@@ -916,7 +1274,14 @@ fn music_and_the_battery() {
     assert!(a.l.actions().contains(&Action::Sound("power-plug", true)));
     a.l.set_status(Some((14, false)), true);
     a.l.set_status(Some((13, false)), true);
-    assert_eq!(a.l.shade.notes.iter().filter(|n| n.app == "Battery").count(), 1);
+    assert_eq!(
+        a.l.shade
+            .notes
+            .iter()
+            .filter(|n| n.app == "Battery")
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -977,9 +1342,21 @@ fn recent_apps() {
         assert!(!a.l.recents.on);
         a.wait(0.3);
         up_and_hold(&mut a);
-        let ids = |a: &Hand| a.l.recents.list.iter().map(|r| r.0.clone()).collect::<Vec<_>>();
+        let ids = |a: &Hand| {
+            a.l.recents
+                .list
+                .iter()
+                .map(|r| r.0.clone())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(ids(&a), ["@notes", "x0", "x1"]);
-        assert!(a.l.front().is_none() && a.l.scene().iter().all(|p| matches!(p.id, Id::Cover | Id::List)));
+        assert!(
+            a.l.front().is_none()
+                && a.l
+                    .scene()
+                    .iter()
+                    .all(|p| matches!(p.id, Id::Cover | Id::List))
+        );
         for p in a.l.scene() {
             let s = &a.l.layers[p.id as usize].s;
             assert_eq!(p.from.clip(&s.bounds()), p.from);
@@ -1006,7 +1383,15 @@ fn the_login_screen_stays() {
     for (w, h) in [(412, 869), (1280, 800)] {
         let mut a = launcher(w, h, 3, &[]);
         let (wf, hf) = (w as f32, h as f32);
-        a.l.greet(["ana", "rui"].map(|n| crate::users::people::Person { name: n.into(), full: n.into(), me: false }).to_vec());
+        a.l.greet(
+            ["ana", "rui"]
+                .map(|n| crate::users::people::Person {
+                    name: n.into(),
+                    full: n.into(),
+                    me: false,
+                })
+                .to_vec(),
+        );
         a.wait(0.5);
         // Nothing gets past it: not swipes, not the panel, not locking again.
         a.pull((wf / 2.0, hf - 2.0), (wf / 2.0, hf * 0.2));
@@ -1015,7 +1400,11 @@ fn the_login_screen_stays() {
         a.l.lock_now();
         a.wait(1.0);
         assert!(a.l.locked() && a.l.front().is_none() && a.l.shade.open.x < 0.01);
-        assert!(!a.l.actions().iter().any(|x| matches!(x, Action::Leave(_) | Action::Open(..))));
+        assert!(
+            !a.l.actions()
+                .iter()
+                .any(|x| matches!(x, Action::Leave(_) | Action::Open(..)))
+        );
     }
 }
 
@@ -1078,7 +1467,9 @@ fn a_real_keyboard() {
         let (code, shift) = keys::key_for(c).unwrap();
         a.l.show_keys(Typing::Search);
         a.l.query.clear();
-        if shift { a.l.hard_key(42, 1) }
+        if shift {
+            a.l.hard_key(42, 1)
+        }
         a.l.hard_key(code as u16, 1);
         a.l.hard_key(42, 0);
         assert_eq!(a.l.query, c.to_string());
@@ -1122,20 +1513,32 @@ fn an_app_goes_back_into_its_icon() {
         a.wait(0.1);
         a.up(wf / 2.0, hf - 42.0);
         a.wait(1.0);
-        assert!(a.l.settled() && !a.l.moves() && a.l.layers[Id::App as usize].s.px == before, "{w}x{h}");
+        assert!(
+            a.l.settled() && !a.l.moves() && a.l.layers[Id::App as usize].s.px == before,
+            "{w}x{h}"
+        );
         // A flick: smaller and smaller, and onto the icon.
         a.swipe((wf / 2.0, hf - 2.0), (wf / 2.0, hf * 0.6));
         let mut last = w;
         let mut end = Rect::default();
         for _ in 0..90 {
             a.wait(1.01 / 60.0);
-            let Some(p) = a.l.scene().into_iter().find(|p| matches!(p.id, Id::App | Id::Mini)) else { break };
+            let Some(p) =
+                a.l.scene()
+                    .into_iter()
+                    .find(|p| matches!(p.id, Id::App | Id::Mini))
+            else {
+                break;
+            };
             assert!(p.to.w <= last + 1, "{p:?} after {last}");
             (last, end) = (p.to.w, p.to);
         }
         assert!(a.l.front().is_none(), "{w}x{h}");
         let (ex, ey) = end.middle();
-        assert!((ex - x).hypot(ey - y) < 4.0 && (end.w - a.l.d.icon).abs() < 8, "{end:?} for {x},{y}");
+        assert!(
+            (ex - x).hypot(ey - y) < 4.0 && (end.w - a.l.d.icon).abs() < 8,
+            "{end:?} for {x},{y}"
+        );
     }
 }
 
@@ -1162,7 +1565,16 @@ fn along_the_pill_to_the_last_app() {
 fn the_device_is_turned() {
     for (w, h) in [(412, 869), (1280, 800)] {
         let shape = if w < h { "hole" } else { "notch" };
-        let mut a = launcher(w, h, 40, &[("cutout", shape.into()), ("cutX", 0.871.into()), ("cutW", 68.0.into())]);
+        let mut a = launcher(
+            w,
+            h,
+            40,
+            &[
+                ("cutout", shape.into()),
+                ("cutX", 0.871.into()),
+                ("cutW", 68.0.into()),
+            ],
+        );
         a.l.set_rotates();
         let depth = cutout::depth(&a.l.cfg, w, h);
         assert_eq!(depth > 0, shape == "notch");
@@ -1181,7 +1593,11 @@ fn the_device_is_turned() {
                 // The hole of an S10+ is in the corner beside the clock then, or far away at the bottom.
                 if side && depth == 0 {
                     let b = a.l.d.bar;
-                    assert_eq!((b.left.0 > 34, b.right.1 == nw - 20), (n == 1, true), "{b:?}");
+                    assert_eq!(
+                        (b.left.0 > 34, b.right.1 == nw - 20),
+                        (n == 1, true),
+                        "{b:?}"
+                    );
                 }
                 a.wait(0.5);
                 let mut s = Surface::new(nw, nh);
@@ -1189,13 +1605,23 @@ fn the_device_is_turned() {
                 for i in 0..LAYERS {
                     a.l.layers[i].damage.clear();
                 }
-                let front = a.l.front().map(|f| f.trim_start_matches('@').to_owned()).unwrap_or_default();
+                let front =
+                    a.l.front()
+                        .map(|f| f.trim_start_matches('@').to_owned())
+                        .unwrap_or_default();
                 assert!(front == id || id == "settings", "{front} for {id}");
                 // Everything is still where a finger finds it.
-                assert!(a.l.placed.iter().all(|p| a.l.cell(p.1).h >= a.l.d.icon && p.1.row < a.l.d.rows as usize));
+                assert!(
+                    a.l.placed
+                        .iter()
+                        .all(|p| a.l.cell(p.1).h >= a.l.d.icon && p.1.row < a.l.d.rows as usize)
+                );
             }
             a.l.home();
-            a.swipe((a.l.w as f32 / 2.0, a.l.h as f32 - 2.0), (a.l.w as f32 / 2.0, a.l.h as f32 * 0.5));
+            a.swipe(
+                (a.l.w as f32 / 2.0, a.l.h as f32 - 2.0),
+                (a.l.w as f32 / 2.0, a.l.h as f32 * 0.5),
+            );
             a.wait(1.5);
             a.l.home();
             a.wait(1.0);
@@ -1224,7 +1650,11 @@ fn recents_from_home() {
             }
             a.l.finger(Touch::Up, 1, x, from - 200.0, a.t);
             a.wait(1.0);
-            assert_eq!((a.l.recents.on, a.l.opened()), (hold, !hold), "{w}x{h} from {from}");
+            assert_eq!(
+                (a.l.recents.on, a.l.opened()),
+                (hold, !hold),
+                "{w}x{h} from {from}"
+            );
             if hold {
                 assert_eq!(a.l.recents.list.len(), 1);
             }

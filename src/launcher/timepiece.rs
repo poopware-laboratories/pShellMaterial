@@ -47,7 +47,11 @@ impl Default for Clock {
 }
 fn duration(seconds: u64) -> String {
     let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    if h == 0 { format!("{m:02}:{s:02}") } else { format!("{h}:{m:02}:{s:02}") }
+    if h == 0 {
+        format!("{m:02}:{s:02}")
+    } else {
+        format!("{h}:{m:02}:{s:02}")
+    }
 }
 impl Clock {
     fn press(&mut self, b: Button, t: f64) {
@@ -88,7 +92,11 @@ impl Clock {
             if self.rang {
                 return "Time’s up".into();
             }
-            let left = self.end.map(|e| e - t).or(self.paused).unwrap_or((self.minutes * 60) as f64);
+            let left = self
+                .end
+                .map(|e| e - t)
+                .or(self.paused)
+                .unwrap_or((self.minutes * 60) as f64);
             duration(left.ceil() as u64)
         } else {
             let ds = ((self.elapsed + self.start.map_or(0., |a| t - a)) * 10.) as u64;
@@ -99,7 +107,11 @@ impl Clock {
 impl Launcher {
     #[cfg(target_os = "linux")]
     pub fn clock_wait(&self) -> f64 {
-        if self.front() == Some(ID) && self.watch.tab == 2 && self.watch.start.is_some() { 0.1 } else { self.host_wait().min(self.lock_wait()) }
+        if self.front() == Some(ID) && self.watch.tab == 2 && self.watch.start.is_some() {
+            0.1
+        } else {
+            self.host_wait().min(self.lock_wait())
+        }
     }
     pub(super) fn timepiece_tick(&mut self, t: f64) {
         if self.watch.end.is_some_and(|e| t >= e) {
@@ -123,7 +135,12 @@ impl Launcher {
         }
     }
     pub(super) fn clock_touch(&mut self, event: Touch, id: i32, x: f32, y: f32) {
-        let hit = self.watch.hits.iter().find(|(r, _)| r.has(x, y)).map(|&(_, b)| (id, b));
+        let hit = self
+            .watch
+            .hits
+            .iter()
+            .find(|(r, _)| r.has(x, y))
+            .map(|&(_, b)| (id, b));
         if event == Touch::Down {
             self.watch.held = hit
         }
@@ -158,27 +175,61 @@ impl Launcher {
         let x = (area.w - w) / 2;
         let bottom = area.y + area.h - dp(64.);
         let mut button = |r: Rect, title: &str, button: Button, active: bool| {
-            let (bg, fg) = if active { (t.primary, t.on_primary) } else { (t.container_high, t.text) };
+            let (bg, fg) = if active {
+                (t.primary, t.on_primary)
+            } else {
+                (t.container_high, t.text)
+            };
             s.round(r, r.h as f32 / 2., 0xff000000 | bg);
             let size = (14. * k).min(r.w as f32 / 5.8);
             let line = self.text.line(title, size, Weight::Medium, r.w as f32);
             let (cx, cy) = r.middle();
-            self.text.draw(s, &line, cx - line.width / 2., cy + size * 0.35, 0xff000000 | fg);
+            self.text.draw(
+                s,
+                &line,
+                cx - line.width / 2.,
+                cy + size * 0.35,
+                0xff000000 | fg,
+            );
             watch.hits.push((r, button));
         };
         for (i, title) in ["Clock", "Timer", "Stopwatch"].iter().enumerate() {
-            button(Rect::new(x + i as i32 * w / 3, bottom, w / 3 - dp(3.), dp(50.)), title, Tab(i), watch.tab == i)
+            button(
+                Rect::new(x + i as i32 * w / 3, bottom, w / 3 - dp(3.), dp(50.)),
+                title,
+                Tab(i),
+                watch.tab == i,
+            )
         }
         let mut limit = bottom - dp(10.);
         if watch.tab != 0 {
-            let running = if watch.tab == 1 { watch.end.is_some() } else { watch.start.is_some() };
+            let running = if watch.tab == 1 {
+                watch.end.is_some()
+            } else {
+                watch.start.is_some()
+            };
             limit -= dp(58.);
-            button(Rect::new(x, limit, w / 2 - dp(4.), dp(50.)), if running { "Pause" } else { "Start" }, Start, true);
-            button(Rect::new(x + w / 2 + dp(4.), limit, w / 2 - dp(4.), dp(50.)), "Reset", Reset, false);
+            button(
+                Rect::new(x, limit, w / 2 - dp(4.), dp(50.)),
+                if running { "Pause" } else { "Start" },
+                Start,
+                true,
+            );
+            button(
+                Rect::new(x + w / 2 + dp(4.), limit, w / 2 - dp(4.), dp(50.)),
+                "Reset",
+                Reset,
+                false,
+            );
             if watch.tab == 1 && watch.end.is_none() && watch.paused.is_none() {
                 limit -= dp(56.);
                 for (i, by) in [-1, 1, 5, 15].into_iter().enumerate() {
-                    button(Rect::new(x + i as i32 * w / 4, limit, w / 4 - dp(4.), dp(48.)), &format!("{by:+} min"), Adjust(by), false);
+                    button(
+                        Rect::new(x + i as i32 * w / 4, limit, w / 4 - dp(4.), dp(48.)),
+                        &format!("{by:+} min"),
+                        Adjust(by),
+                        false,
+                    );
                 }
             }
         }
@@ -187,7 +238,11 @@ impl Launcher {
             let d = (h - dp(118.)).min(w - dp(32.)).min(dp(330.)).max(0);
             let y = area.y + (h - d - dp(92.)) / 2;
             watch.display = Rect::new(x, y, w, d + dp(92.));
-            if d > 0 { watch.face = icons::cookie(d, 12., 0.04, t.primary_container) } else { watch.face = Surface::default() }
+            if d > 0 {
+                watch.face = icons::cookie(d, 12., 0.04, t.primary_container)
+            } else {
+                watch.face = Surface::default()
+            }
         } else {
             let dh = h.min(dp(104.));
             watch.display = Rect::new(x, area.y + (h - dh) / 2, w, dh);
@@ -198,7 +253,11 @@ impl Launcher {
     }
     fn clock_display(&mut self, now: f64) {
         let watch = &mut self.watch;
-        let value = if watch.tab == 0 { self.now.clone() } else { watch.read(now) };
+        let value = if watch.tab == 0 {
+            self.now.clone()
+        } else {
+            watch.read(now)
+        };
         if watch.last == value {
             return;
         }
@@ -215,9 +274,18 @@ impl Launcher {
             if d > 0 {
                 s.draw(&watch.face, watch.face.bounds(), (self.w - d) / 2, r.y, 1.);
                 let n = chrono::Local::now();
-                let (hour, minute) = if std::env::var_os("PSHELL_STILL").is_some() { (12, 0) } else { (n.hour(), n.minute()) };
+                let (hour, minute) = if std::env::var_os("PSHELL_STILL").is_some() {
+                    (12, 0)
+                } else {
+                    (n.hour(), n.minute())
+                };
                 for (turn, ratio, thick, c) in [
-                    ((hour as f32 + minute as f32 / 60.) / 12., 0.25, 0.055, t.on_primary_container),
+                    (
+                        (hour as f32 + minute as f32 / 60.) / 12.,
+                        0.25,
+                        0.055,
+                        t.on_primary_container,
+                    ),
                     (minute as f32 / 60., 0.36, 0.04, t.primary),
                 ] {
                     let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
@@ -226,7 +294,12 @@ impl Launcher {
                         let x = cx + sin * i as f32;
                         let y = (r.y + d / 2) as f32 - cos * i as f32;
                         s.round(
-                            Rect::new(x as i32 - diameter / 2, y as i32 - diameter / 2, diameter, diameter),
+                            Rect::new(
+                                x as i32 - diameter / 2,
+                                y as i32 - diameter / 2,
+                                diameter,
+                                diameter,
+                            ),
                             diameter as f32 / 2.,
                             0xff000000 | c,
                         );
@@ -236,11 +309,25 @@ impl Launcher {
             y = (r.y + d) as f32 + 40. * k;
             let date = format!("{}, {}", self.date.0, self.date.1);
             let line = self.text.line(&date, 16. * k, Weight::Regular, r.w as f32);
-            self.text.draw(s, &line, cx - line.width / 2., y + 46. * k, 0xff000000 | t.text_dim);
+            self.text.draw(
+                s,
+                &line,
+                cx - line.width / 2.,
+                y + 46. * k,
+                0xff000000 | t.text_dim,
+            );
         }
-        let size = (if watch.tab == 0 { 50. } else { 72. } * k).min(r.h as f32 * 0.64).min(r.w as f32 / (value.len() as f32 * 0.63));
+        let size = (if watch.tab == 0 { 50. } else { 72. } * k)
+            .min(r.h as f32 * 0.64)
+            .min(r.w as f32 / (value.len() as f32 * 0.63));
         let line = self.text.line(&value, size, Weight::Medium, r.w as f32);
-        self.text.draw(s, &line, cx - line.width / 2., y + size * 0.35, 0xff000000 | t.primary);
+        self.text.draw(
+            s,
+            &line,
+            cx - line.width / 2.,
+            y + size * 0.35,
+            0xff000000 | t.primary,
+        );
         self.drew(Id::App, r);
     }
 }

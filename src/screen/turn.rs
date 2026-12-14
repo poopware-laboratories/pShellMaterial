@@ -19,7 +19,11 @@ pub struct Turn {
 impl Turn {
     /// The size of the picture.
     pub fn size(&self) -> (i32, i32) {
-        if self.n % 2 == 0 { (self.on.w, self.on.h) } else { (self.on.h, self.on.w) }
+        if self.n % 2 == 0 {
+            (self.on.w, self.on.h)
+        } else {
+            (self.on.h, self.on.w)
+        }
     }
     /// Where `r` of a picture of `w` x `h` is when that is turned.
     pub fn inside(&self, r: Rect, w: i32, h: i32) -> Rect {
@@ -99,10 +103,20 @@ const SECONDS: f32 = 0.42;
 
 impl Spin {
     pub fn new(old: &Surface, new: &Surface, from: Turn, to: Turn) -> Spin {
-        Spin { old: old.shrunk(SIDE, SIDE), new: new.shrunk(SIDE, SIDE), from, to, at: 0.0 }
+        Spin {
+            old: old.shrunk(SIDE, SIDE),
+            new: new.shrunk(SIDE, SIDE),
+            from,
+            to,
+            at: 0.0,
+        }
     }
     pub fn step(&mut self, dt: f32, slower: f32) {
-        self.at = if slower <= 0.0 { 1.0 } else { (self.at + dt / SECONDS / slower).min(1.0) };
+        self.at = if slower <= 0.0 {
+            1.0
+        } else {
+            (self.at + dt / SECONDS / slower).min(1.0)
+        };
     }
     pub fn done(&self) -> bool {
         self.at >= 1.0
@@ -120,7 +134,10 @@ impl Spin {
         let ((w0, h0), (w1, h1)) = (self.from.size(), self.to.size());
         // A little smaller halfway, so that the corners don't leave the screen at once.
         let less = 1.0 - 0.12 * (p * std::f32::consts::PI).sin();
-        let (w, h) = (mid(w0 as f32, w1 as f32) * less, mid(h0 as f32, h1 as f32) * less);
+        let (w, h) = (
+            mid(w0 as f32, w1 as f32) * less,
+            mid(h0 as f32, h1 as f32) * less,
+        );
         let ((ax, ay), (bx, by)) = (self.from.on.middle(), self.to.on.middle());
         let k = panel.0 as f32 / on.w as f32;
         let (cx, cy) = (mid(ax, bx) / k, mid(ay, by) / k);
@@ -130,11 +147,21 @@ impl Spin {
         // Along a row and down a column, in both squares at once.
         let (ux, vx) = ((cos / w * one) as i32, (-sin / h * one) as i32);
         let (uy, vy) = ((sin / w * one) as i32, (cos / h * one) as i32);
-        let start = |x: f32, y: f32| (((x * cos + y * sin) / w * one) as i32 + (SIDE << 15), ((y * cos - x * sin) / h * one) as i32 + (SIDE << 15));
+        let start = |x: f32, y: f32| {
+            (
+                ((x * cos + y * sin) / w * one) as i32 + (SIDE << 15),
+                ((y * cos - x * sin) / h * one) as i32 + (SIDE << 15),
+            )
+        };
         let width = on.w;
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4) as i32;
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .clamp(1, 4) as i32;
         let rows = (on.h + threads - 1) / threads;
-        let (old, new) = (&self.old.px[..(SIDE * SIDE) as usize], &self.new.px[..(SIDE * SIDE) as usize]);
+        let (old, new) = (
+            &self.old.px[..(SIDE * SIDE) as usize],
+            &self.new.px[..(SIDE * SIDE) as usize],
+        );
         let part = |px: &mut [u32], top: i32| {
             let high = px.len() as i32 / width;
             for by in (0..high).step_by(16) {
@@ -145,15 +172,21 @@ impl Spin {
                         let (mut u, mut v) = (u0 + uy * j, v0 + vy * j);
                         let row = &mut px[((by + j) * width + bx) as usize..][..n as usize];
                         for o in row {
-                            *o = if (u as u32) < (SIDE as u32) << 16 && (v as u32) < (SIDE as u32) << 16 {
+                            *o = if (u as u32) < (SIDE as u32) << 16
+                                && (v as u32) < (SIDE as u32) << 16
+                            {
                                 let i = ((v >> 16) * SIDE + (u >> 16)) as usize;
                                 match fade {
                                     0 => old[i],
                                     256 => new[i],
                                     f => {
                                         let (a, b) = (old[i], new[i]);
-                                        let rb = ((a & 0xff_00ff) * (256 - f) + (b & 0xff_00ff) * f) >> 8 & 0xff_00ff;
-                                        let g = ((a & 0xff00) * (256 - f) + (b & 0xff00) * f) >> 8 & 0xff00;
+                                        let rb = ((a & 0xff_00ff) * (256 - f)
+                                            + (b & 0xff_00ff) * f)
+                                            >> 8
+                                            & 0xff_00ff;
+                                        let g = ((a & 0xff00) * (256 - f) + (b & 0xff00) * f) >> 8
+                                            & 0xff00;
                                         rb | g
                                     }
                                 }
@@ -187,13 +220,22 @@ struct Sensor {
 
 impl Sensor {
     fn find() -> Option<Sensor> {
-        let dir = std::fs::read_dir("/sys/bus/iio/devices").ok()?.flatten().map(|e| e.path()).find(|p| p.join("in_accel_x_raw").exists())?;
+        let dir = std::fs::read_dir("/sys/bus/iio/devices")
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.join("in_accel_x_raw").exists())?;
         let mut mount = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-        if let Some(m) = ["in_accel_mount_matrix", "in_mount_matrix", "mount_matrix"].iter().find_map(|f| std::fs::read_to_string(dir.join(f)).ok()) {
+        if let Some(m) = ["in_accel_mount_matrix", "in_mount_matrix", "mount_matrix"]
+            .iter()
+            .find_map(|f| std::fs::read_to_string(dir.join(f)).ok())
+        {
             mount = matrix(&m).unwrap_or(mount);
         }
         // The Xoom's device tree has left and right the wrong way round.
-        if std::fs::read("/proc/device-tree/compatible").is_ok_and(|c| String::from_utf8_lossy(&c).contains("motorola,xoom")) {
+        if std::fs::read("/proc/device-tree/compatible")
+            .is_ok_and(|c| String::from_utf8_lossy(&c).contains("motorola,xoom"))
+        {
             mount[0] = mount[0].map(|v| -v);
         }
         Some(Sensor { dir, mount })
@@ -201,15 +243,25 @@ impl Sensor {
     fn read(&self) -> Option<[f32; 3]> {
         let mut v = [0.0; 3];
         for (o, a) in v.iter_mut().zip(["x", "y", "z"]) {
-            *o = std::fs::read_to_string(self.dir.join(format!("in_accel_{a}_raw"))).ok()?.trim().parse().ok()?;
+            *o = std::fs::read_to_string(self.dir.join(format!("in_accel_{a}_raw")))
+                .ok()?
+                .trim()
+                .parse()
+                .ok()?;
         }
-        Some(self.mount.map(|r| r.iter().zip(v).map(|(a, b)| a * b).sum()))
+        Some(
+            self.mount
+                .map(|r| r.iter().zip(v).map(|(a, b)| a * b).sum()),
+        )
     }
 }
 
 /// "1, 0, 0; 0, 1, 0; 0, 0, 1"
 fn matrix(t: &str) -> Option<[[f32; 3]; 3]> {
-    let v: Vec<f32> = t.split([',', ';']).filter_map(|v| v.trim().parse().ok()).collect();
+    let v: Vec<f32> = t
+        .split([',', ';'])
+        .filter_map(|v| v.trim().parse().ok())
+        .collect();
     (v.len() == 9).then(|| [[v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], v[8]]])
 }
 
@@ -220,14 +272,24 @@ fn upright([x, y, z]: [f32; 3]) -> Option<u8> {
     if a.max(b) < 0.5 * all || (a < b * 1.33 && b < a * 1.33) {
         return None;
     }
-    Some(if b > a { if y < 0.0 { 0 } else { 2 } } else if x > 0.0 { 1 } else { 3 })
+    Some(if b > a {
+        if y < 0.0 { 0 } else { 2 }
+    } else if x > 0.0 {
+        1
+    } else {
+        3
+    })
 }
 
 /// Tells how the device is held, while the returned switch is on. None without a sensor.
 pub fn watch(tell: impl Fn(u8) + Send + 'static) -> Option<Arc<AtomicBool>> {
     // For trying it out without a sensor: a file with the number of quarter turns.
     let file = std::env::var_os("PSHELL_TURN");
-    let s = if file.is_some() { None } else { Some(Sensor::find()?) };
+    let s = if file.is_some() {
+        None
+    } else {
+        Some(Sensor::find()?)
+    };
     if let Some(s) = &s {
         s.read()?;
     }
@@ -243,7 +305,9 @@ pub fn watch(tell: impl Fn(u8) + Send + 'static) -> Option<Arc<AtomicBool>> {
             }
             let now = match (&s, &file) {
                 (Some(s), _) => s.read().and_then(upright),
-                (_, Some(f)) => std::fs::read_to_string(f).ok().and_then(|t| t.trim().parse().ok()),
+                (_, Some(f)) => std::fs::read_to_string(f)
+                    .ok()
+                    .and_then(|t| t.trim().parse().ok()),
                 _ => None,
             };
             // Twice the same, so that a shake doesn't count.
@@ -264,7 +328,10 @@ mod tests {
     #[test]
     fn every_way_round() {
         for n in 0..4 {
-            let t = Turn { n, on: Rect::new(0, 3, 40, 20) };
+            let t = Turn {
+                n,
+                on: Rect::new(0, 3, 40, 20),
+            };
             let (w, h) = t.size();
             let mut s = Surface::new(w, h);
             for (i, p) in s.px.iter_mut().enumerate() {
@@ -273,7 +340,9 @@ mod tests {
             let mut out = Surface::new(t.on.w, t.on.h);
             // In two parts, as damage comes.
             for r in [Rect::new(0, 0, w, 7), Rect::new(0, 7, w, h - 7)] {
-                turned(&s, r, t, |x, y, px| out.px[(y * out.w + x) as usize..][..px.len()].copy_from_slice(px));
+                turned(&s, r, t, |x, y, px| {
+                    out.px[(y * out.w + x) as usize..][..px.len()].copy_from_slice(px)
+                });
             }
             for (x, y) in [(0, 0), (w - 1, 0), (5, 9), (w - 1, h - 1)] {
                 let p = t.place(Rect::new(x, y, 1, 1));
@@ -286,25 +355,54 @@ mod tests {
 
     #[test]
     fn spins_from_one_to_the_other() {
-        let (a, b) = (Turn { n: 0, on: Rect::new(0, 0, 320, 200) }, Turn { n: 1, on: Rect::new(0, 0, 320, 200) });
+        let (a, b) = (
+            Turn {
+                n: 0,
+                on: Rect::new(0, 0, 320, 200),
+            },
+            Turn {
+                n: 1,
+                on: Rect::new(0, 0, 320, 200),
+            },
+        );
         let (mut old, mut new) = (Surface::new(320, 200), Surface::new(200, 320));
         old.clear(Rect::new(0, 0, 320, 100), 0xffff_0000); // red on top
         new.clear(Rect::new(0, 0, 200, 160), 0xff00_ff00); // green on top
         let mut s = Spin::new(&old, &new, a, b);
         let mut on = Surface::new(160, 100);
         s.draw(&mut on, (320, 200));
-        assert_eq!((on.at(80, 10) & 0xff_ffff, on.at(80, 90) & 0xff_ffff), (0xff_0000, 0));
+        assert_eq!(
+            (on.at(80, 10) & 0xff_ffff, on.at(80, 90) & 0xff_ffff),
+            (0xff_0000, 0)
+        );
         while !s.done() {
             s.step(0.016, 1.0);
             s.draw(&mut on, (320, 200));
         }
         // Up is to the right now.
-        assert_eq!((on.at(150, 50) & 0xff_ffff, on.at(10, 50) & 0xff_ffff), (0x00_ff00, 0));
+        assert_eq!(
+            (on.at(150, 50) & 0xff_ffff, on.at(10, 50) & 0xff_ffff),
+            (0x00_ff00, 0)
+        );
     }
 
     #[test]
     fn where_down_is() {
-        assert_eq!(matrix("-1, 0, 0; 0, -1, 0; 0, 0, -1").unwrap()[1], [0.0, -1.0, 0.0]);
-        assert_eq!([[0.0, -9.8, 0.5], [9.8, 0.0, 0.0], [0.0, 9.0, 3.0], [-9.0, 1.0, 0.0], [0.0, 1.0, 9.8], [7.0, 7.0, 0.0]].map(upright), [Some(0), Some(1), Some(2), Some(3), None, None]);
+        assert_eq!(
+            matrix("-1, 0, 0; 0, -1, 0; 0, 0, -1").unwrap()[1],
+            [0.0, -1.0, 0.0]
+        );
+        assert_eq!(
+            [
+                [0.0, -9.8, 0.5],
+                [9.8, 0.0, 0.0],
+                [0.0, 9.0, 3.0],
+                [-9.0, 1.0, 0.0],
+                [0.0, 1.0, 9.8],
+                [7.0, 7.0, 0.0]
+            ]
+            .map(upright),
+            [Some(0), Some(1), Some(2), Some(3), None, None]
+        );
     }
 }

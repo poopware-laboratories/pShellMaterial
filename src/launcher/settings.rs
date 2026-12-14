@@ -4,25 +4,79 @@ use super::*;
 
 pub(super) const PANEL: &str = "@settings";
 const PAGES: [(&str, &str, &str, &str); 16] = [
-    ("Network", "wifi", "Network", "Wi-Fi, Bluetooth and mobile data"),
-    ("Display", "light_mode", "Display", "Brightness, text size and sleep"),
-    ("Notifications", "notifications", "Sound and notifications", "Sounds, alerts and Do not disturb"),
-    ("Colour", "palette", "Wallpaper and colour", "Background, accent and style"),
+    (
+        "Network",
+        "wifi",
+        "Network",
+        "Wi-Fi, Bluetooth and mobile data",
+    ),
+    (
+        "Display",
+        "light_mode",
+        "Display",
+        "Brightness, text size and sleep",
+    ),
+    (
+        "Notifications",
+        "notifications",
+        "Sound and notifications",
+        "Sounds, alerts and Do not disturb",
+    ),
+    (
+        "Colour",
+        "palette",
+        "Wallpaper and colour",
+        "Background, accent and style",
+    ),
     ("Home", "home", "Home screen", "Grid, dock and search bar"),
     ("Icons", "star", "Icons", "Size, shape and icon packs"),
-    ("StatusBar", "smartphone", "Status bar", "Clock, battery and signal"),
-    ("QuickSettings", "apps", "Quick settings", "Choose tiles for the shade"),
-    ("Security", "fingerprint", "Lock screen", "PIN, password and fingerprint"),
+    (
+        "StatusBar",
+        "smartphone",
+        "Status bar",
+        "Clock, battery and signal",
+    ),
+    (
+        "QuickSettings",
+        "apps",
+        "Quick settings",
+        "Choose tiles for the shade",
+    ),
+    (
+        "Security",
+        "fingerprint",
+        "Lock screen",
+        "PIN, password and fingerprint",
+    ),
     ("Users", "group", "Users", "Accounts on this device"),
     ("Keys", "keyboard", "Keyboard", "Appearance and key size"),
-    ("Gestures", "smartphone", "Gestures", "Back edges and navigation pill"),
+    (
+        "Gestures",
+        "smartphone",
+        "Gestures",
+        "Back edges and navigation pill",
+    ),
     ("Language", "language", "Language", "Apps and dates"),
-    ("Terminal", "terminal", "Terminal", "Text size, extra keys and updates"),
+    (
+        "Terminal",
+        "terminal",
+        "Terminal",
+        "Text size, extra keys and updates",
+    ),
     ("Android", "android", "Android apps", "Waydroid"),
-    ("About", "info", "About this device", "Hardware, software and battery"),
+    (
+        "About",
+        "info",
+        "About this device",
+        "Hardware, software and battery",
+    ),
 ];
-const SWITCHES: [(&str, &str); 4] =
-    [("dark", "Dark theme"), ("themedIcons", "Themed icons"), ("labels", "App labels"), ("clock24", "24-hour clock")];
+const SWITCHES: [(&str, &str); 4] = [
+    ("dark", "Dark theme"),
+    ("themedIcons", "Themed icons"),
+    ("labels", "App labels"),
+    ("clock24", "24-hour clock"),
+];
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Control {
@@ -139,7 +193,10 @@ impl Launcher {
         let rows = self.rows();
         let k = self.k;
         let dp = |x: f32| (x * k).round() as i32;
-        let fs = k * self.cfg.all["fontScale"].as_f64().unwrap_or(1.).clamp(0.8, 1.5) as f32;
+        let fs = k * self.cfg.all["fontScale"]
+            .as_f64()
+            .unwrap_or(1.)
+            .clamp(0.8, 1.5) as f32;
         let wide = self.w >= dp(880.);
         let pad = dp(if wide { 32. } else { 16. });
         let gap = dp(12.);
@@ -155,10 +212,11 @@ impl Launcher {
         s.clear(area, solid(t.surface));
         let hits = &mut self.panel.hits;
         hits.clear();
-        let mut label = |s: &mut Surface, x: i32, y: i32, w: i32, size: f32, word: &str, ink: u32, weight| {
-            let line = self.text.line(word, size * fs, weight, w as f32);
-            self.text.draw(s, &line, x as f32, y as f32, solid(ink));
-        };
+        let mut label =
+            |s: &mut Surface, x: i32, y: i32, w: i32, size: f32, word: &str, ink: u32, weight| {
+                let line = self.text.line(word, size * fs, weight, w as f32);
+                self.text.draw(s, &line, x as f32, y as f32, solid(ink));
+            };
         let mut left = pad;
         if !home {
             let back = Rect::new(pad, top + dp(8.), dp(48.), dp(48.));
@@ -172,7 +230,14 @@ impl Launcher {
                 s,
                 left,
                 top + dp(42.),
-                area.w - pad - left - if home { if wide { dp(320.) } else { dp(56.) } } else { 0 },
+                area.w
+                    - pad
+                    - left
+                    - if home {
+                        if wide { dp(320.) } else { dp(56.) }
+                    } else {
+                        0
+                    },
                 27.,
                 "Settings",
                 t.text,
@@ -198,7 +263,11 @@ impl Launcher {
                     r.y + dp(30.),
                     w - dp(60.),
                     15.,
-                    if self.panel.query.is_empty() { "Search settings" } else { &self.panel.query },
+                    if self.panel.query.is_empty() {
+                        "Search settings"
+                    } else {
+                        &self.panel.query
+                    },
                     t.text_dim,
                     Weight::Regular,
                 );
@@ -214,17 +283,39 @@ impl Launcher {
         }
         if home && area.h >= dp(490.) {
             let cols = if wide { 4 } else { 2 };
-            let n = if area.h < dp(600.) || (!wide && width < dp(310.)) { cols } else { 4 };
+            let n = if area.h < dp(600.) || (!wide && width < dp(310.)) {
+                cols
+            } else {
+                4
+            };
             let chip = (width - (cols - 1) * dp(8.)) / cols;
             for (i, &(key, name)) in SWITCHES.iter().take(n as usize).enumerate() {
                 let i = i as i32;
-                let r = Rect::new(pad + i % cols * (chip + dp(8.)), y + i / cols * dp(54.), chip, dp(48.));
+                let r = Rect::new(
+                    pad + i % cols * (chip + dp(8.)),
+                    y + i / cols * dp(54.),
+                    chip,
+                    dp(48.),
+                );
                 let on = self.cfg.on(key);
-                let (bg, fg) = if on { (t.primary_container, t.on_primary_container) } else { (t.container_high, t.text_dim) };
+                let (bg, fg) = if on {
+                    (t.primary_container, t.on_primary_container)
+                } else {
+                    (t.container_high, t.text_dim)
+                };
                 s.round(r, 24. * k, solid(bg));
                 let g = icons::glyph(if on { "check" } else { "add" }, dp(18.), fg);
                 s.draw(&g, g.bounds(), r.x + dp(12.), r.y + dp(15.), 1.);
-                label(s, r.x + dp(36.), r.y + dp(29.), chip - dp(42.), if wide { 15. } else { 13. }, name, fg, Weight::Medium);
+                label(
+                    s,
+                    r.x + dp(36.),
+                    r.y + dp(29.),
+                    chip - dp(42.),
+                    if wide { 15. } else { 13. },
+                    name,
+                    fg,
+                    Weight::Medium,
+                );
                 hits.push((r, Toggle(key)));
             }
             y += n / cols * dp(54.) + dp(8.);
@@ -236,21 +327,40 @@ impl Launcher {
         let cols = if wide && rows.len() > 4 { 2 } else { 1 };
         let count = rows.len().div_ceil(cols).max(1) as i32;
         let col = (width - gap * (cols as i32 - 1)) / cols as i32;
-        let row = (dp(66.).max((49. * fs) as i32)).max((viewport.h / count).min(dp(76.))).min(MAX_SIDE / count);
+        let row = (dp(66.).max((49. * fs) as i32))
+            .max((viewport.h / count).min(dp(76.)))
+            .min(MAX_SIDE / count);
         let height = (count * row).max(viewport.h);
         self.panel.roll.max = (height - viewport.h) as f32;
         self.panel.roll.x = self.panel.roll.x.clamp(0., self.panel.roll.max);
         // Short lists can be painted straight into the app. Search needs a
         // movable layer because the rising keyboard reduces the visible area.
         let scroll = height > viewport.h || search;
-        let (ox,oy) = if scroll {(0,0)} else {(viewport.x,viewport.y)};
+        let (ox, oy) = if scroll {
+            (0, 0)
+        } else {
+            (viewport.x, viewport.y)
+        };
         let canvas = if scroll {
-            if (list.w,list.h) != (width,height) {list=Surface::new(width,height)}
-            list.clear(list.bounds(),solid(t.surface));
+            if (list.w, list.h) != (width, height) {
+                list = Surface::new(width, height)
+            }
+            list.clear(list.bounds(), solid(t.surface));
             &mut list
-        } else { &mut *s };
+        } else {
+            &mut *s
+        };
         if rows.is_empty() {
-            label(canvas, dp(12.), dp(42.), width - dp(24.), 16., "No matching settings", t.text_dim, Weight::Regular)
+            label(
+                canvas,
+                dp(12.),
+                dp(42.),
+                width - dp(24.),
+                16.,
+                "No matching settings",
+                t.text_dim,
+                Weight::Regular,
+            )
         }
         let arrow = icons::glyph("chevron_right", dp(20.), t.text_dim);
         for (i, Row(icon, name, sub, control)) in rows.into_iter().enumerate() {
@@ -258,25 +368,57 @@ impl Launcher {
             let (x, y) = (ox + ix * (col + gap), oy + iy * row);
             let r = Rect::new(x, y, col, row - dp(2.));
             let a = if iy == 0 { 20. } else { 4. } * k;
-            let b = if iy == count - 1 || i + 1 == total { 20. } else { 4. } * k;
+            let b = if iy == count - 1 || i + 1 == total {
+                20.
+            } else {
+                4.
+            } * k;
             canvas.round_corners(r, [a, a, b, b], solid(t.container));
             let mid = y + r.h / 2;
             let g = icons::glyph(icon, dp(22.), t.primary);
             canvas.draw(&g, g.bounds(), x + dp(15.), mid - g.h / 2, 1.);
-            canvas.draw(&arrow, arrow.bounds(), x + col - dp(33.), mid - arrow.h / 2, 1.);
+            canvas.draw(
+                &arrow,
+                arrow.bounds(),
+                x + col - dp(33.),
+                mid - arrow.h / 2,
+                1.,
+            );
             let room = col - dp(94.);
-            label(canvas, x + dp(50.), mid - (2. * fs) as i32, room, 16., name, t.text, Weight::Medium);
-            label(canvas, x + dp(50.), mid + (17. * fs) as i32, room, 13., &sub, t.text_dim, Weight::Regular);
-            hits.push((Rect::new(viewport.x + x - ox, viewport.y + y - oy, r.w, r.h), control));
+            label(
+                canvas,
+                x + dp(50.),
+                mid - (2. * fs) as i32,
+                room,
+                16.,
+                name,
+                t.text,
+                Weight::Medium,
+            );
+            label(
+                canvas,
+                x + dp(50.),
+                mid + (17. * fs) as i32,
+                room,
+                13.,
+                &sub,
+                t.text_dim,
+                Weight::Regular,
+            );
+            hits.push((
+                Rect::new(viewport.x + x - ox, viewport.y + y - oy, r.w, r.h),
+                control,
+            ));
         }
         if scroll {
             // Keep an opening snapshot. During search the list is already on its own plane.
-            if !search || self.panel.roll.max==0. {
+            if !search || self.panel.roll.max == 0. {
                 let start = self.panel.roll.x.round() as i32;
                 for i in 0..viewport.h {
                     let dst = ((viewport.y + i) * s.w + pad) as usize;
                     let src = ((start + i) * width) as usize;
-                    s.px[dst..dst + width as usize].copy_from_slice(&list.px[src..src + width as usize]);
+                    s.px[dst..dst + width as usize]
+                        .copy_from_slice(&list.px[src..src + width as usize]);
                 }
             }
             self.layers[Id::List as usize].set(list);
@@ -295,22 +437,48 @@ impl Launcher {
         let Some(&(r, _)) = self.panel.hits.iter().find(|h| h.1 == c) else {
             return;
         };
-        let (v, g) = if c == Volume { (self.system.volume, "volume_up") } else { (self.system.brightness, "light_mode") };
+        let (v, g) = if c == Volume {
+            (self.system.volume, "volume_up")
+        } else {
+            (self.system.brightness, "light_mode")
+        };
         let s = &mut self.layers[Id::App as usize].s;
         s.clear(r, 0xff000000 | self.theme.surface);
         if let Some(v) = v {
-            shade::slider(s, r, v, g, &self.theme, self.theme.container_highest, self.k);
+            shade::slider(
+                s,
+                r,
+                v,
+                g,
+                &self.theme,
+                self.theme.container_highest,
+                self.k,
+            );
         } else {
-            let msg = if c == Volume { "Volume unavailable" } else { "Brightness unavailable" };
-            let line = self.text.line(msg, 16. * self.k, Weight::Regular, r.w as f32);
-            self.text.draw(s, &line, r.x as f32, (r.y + r.h * 2 / 3) as f32, 0xff000000 | self.theme.text_dim);
+            let msg = if c == Volume {
+                "Volume unavailable"
+            } else {
+                "Brightness unavailable"
+            };
+            let line = self
+                .text
+                .line(msg, 16. * self.k, Weight::Regular, r.w as f32);
+            self.text.draw(
+                s,
+                &line,
+                r.x as f32,
+                (r.y + r.h * 2 / 3) as f32,
+                0xff000000 | self.theme.text_dim,
+            );
         }
         self.drew(Id::App, r);
     }
 
     pub(super) fn stamp_list(&mut self) {
         // Keep the visible slice while the whole app shrinks on the way home.
-        let Some(p) = self.settings_list() else { return };
+        let Some(p) = self.settings_list() else {
+            return;
+        };
         let (lower, upper) = self.layers.split_at_mut(Id::List as usize);
         let s = &mut lower[Id::App as usize].s;
         let list = &upper[0].s;
@@ -332,8 +500,14 @@ impl Launcher {
         }
         let v = self.panel.viewport;
         let height = self.list_height();
-        let y = (self.panel.roll.x.round() as i32).min(self.layers[Id::List as usize].s.h - height).max(0);
-        (height > 0).then_some(Put { id: Id::List, from: Rect::new(0, y, v.w, height), to: Rect::new(v.x, v.y, v.w, height) })
+        let y = (self.panel.roll.x.round() as i32)
+            .min(self.layers[Id::List as usize].s.h - height)
+            .max(0);
+        (height > 0).then_some(Put {
+            id: Id::List,
+            from: Rect::new(0, y, v.w, height),
+            to: Rect::new(v.x, v.y, v.w, height),
+        })
     }
     pub(super) fn settings_tick(&mut self, dt: f32) -> bool {
         if self.front() != Some(PANEL) {
@@ -357,8 +531,9 @@ impl Launcher {
         self.cfg.all.insert(key.into(), value);
         self.actions.push(Action::Save(vec![key]));
         match key {
-            "dark" | "themedIcons" | "seed" | "style" | "iconShape" | "iconSize" | "cropIcons" | "labels" | "showSearch"
-            | "showGlance" | "statusPad" | "columns" | "drawerColumns" | "rows" => self.reload(),
+            "dark" | "themedIcons" | "seed" | "style" | "iconShape" | "iconSize" | "cropIcons"
+            | "labels" | "showSearch" | "showGlance" | "statusPad" | "columns"
+            | "drawerColumns" | "rows" => self.reload(),
             _ => {
                 self.status_changed();
                 self.draw_settings();
@@ -370,9 +545,14 @@ impl Launcher {
         if what == Touch::Down && p.held.is_none() {
             let list = p.viewport.has(x, y);
             let dy = if list { p.roll.x.round() as i32 } else { 0 };
-            let hit = p.hits.iter().enumerate().find(|(i, (r, _))| (*i >= p.list_at) == list && r.has(x, y + dy as f32));
-            p.held =
-                hit.map(|(_, &(r, c))| (id, Rect::new(r.x, r.y - dy, r.w, r.h), c)).or_else(|| list.then_some((id, p.viewport, List)));
+            let hit = p
+                .hits
+                .iter()
+                .enumerate()
+                .find(|(i, (r, _))| (*i >= p.list_at) == list && r.has(x, y + dy as f32));
+            p.held = hit
+                .map(|(_, &(r, c))| (id, Rect::new(r.x, r.y - dy, r.w, r.h), c))
+                .or_else(|| list.then_some((id, p.viewport, List)));
             p.dragging = false;
             p.start = y;
             p.last = y;
@@ -415,7 +595,11 @@ impl Launcher {
             return;
         }
         if p.dragging {
-            p.roll.v = if p.roll.max > 0. { -p.speed.get(self.clock).1 } else { 0. };
+            p.roll.v = if p.roll.max > 0. {
+                -p.speed.get(self.clock).1
+            } else {
+                0.
+            };
             return;
         }
         if !r.has(x, y) {

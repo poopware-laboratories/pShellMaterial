@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Starts the shell: on the real screen, or as pictures for trying it out anywhere.
 #![recursion_limit = "256"]
+mod apps;
+mod config;
 mod draw;
+mod launcher;
+mod native;
 mod screen;
 mod services;
 mod users;
-mod apps;
-mod config;
-mod launcher;
-mod native;
 
 use launcher::{Action, Launcher, Touch};
 use std::path::PathBuf;
@@ -47,25 +47,49 @@ pub struct Options {
 }
 
 impl Options {
-    pub fn display_scale(&self,w:i32,h:i32)->f32 {
-        if self.scale>0. { return self.scale; }
-        let short=w.min(h);
-        if w.max(h)*10>=short*17 && short>=640 {
-            ((short as f32/380.).round()).clamp(2.,4.)
-        } else {1.}
+    pub fn display_scale(&self, w: i32, h: i32) -> f32 {
+        if self.scale > 0. {
+            return self.scale;
+        }
+        let short = w.min(h);
+        if w.max(h) * 10 >= short * 17 && short >= 640 {
+            ((short as f32 / 380.).round()).clamp(2., 4.)
+        } else {
+            1.
+        }
     }
 }
 
 fn options() -> Result<Options, String> {
     let home = std::env::var("HOME").unwrap_or_default();
     let state = std::env::var("XDG_STATE_HOME").unwrap_or(format!("{home}/.local/state"));
-    let mut o = Options { state: PathBuf::from(state).join("pshellmaterial"), scale: 0.0, picture: None, settings_picture: false, native: "settings".into(), what: String::new(), hand: String::new(), open_settings: false, greeter: false, size: (1280, 800), seconds: None, demo: false, dry: false };
+    let mut o = Options {
+        state: PathBuf::from(state).join("pshellmaterial"),
+        scale: 0.0,
+        picture: None,
+        settings_picture: false,
+        native: "settings".into(),
+        what: String::new(),
+        hand: String::new(),
+        open_settings: false,
+        greeter: false,
+        size: (1280, 800),
+        seconds: None,
+        demo: false,
+        dry: false,
+    };
     let mut a = std::env::args().skip(1);
     while let Some(k) = a.next() {
         let mut v = || a.next().ok_or(format!("{k} needs a value"));
         match k.as_str() {
             "--state" => o.state = v()?.into(),
-            "--scale" => o.scale = v()?.parse().ok().filter(|s| (0.5..=6.0).contains(s)).ok_or("--scale must be between 0.5 and 6")?,
+            "--scale" => {
+                o.scale = v()?
+                    .parse()
+                    .ok()
+                    .filter(|s| (0.5..=6.0).contains(s))
+                    .ok_or("--scale must be between 0.5 and 6")?
+            }
             "--open-settings" => o.open_settings = true,
             "--greeter" => o.greeter = true,
             "--open" => o.what = v()?,
@@ -75,9 +99,18 @@ fn options() -> Result<Options, String> {
                 o.settings_picture = true;
                 o.picture = Some(v()?);
             }
-            "--settings-picture" => {o.settings_picture = true; o.picture = Some(v()?);},
+            "--settings-picture" => {
+                o.settings_picture = true;
+                o.picture = Some(v()?);
+            }
             "--picture" => o.picture = Some(v()?),
-            "--size" => o.size = v()?.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).filter(|s| s.0 >= 240 && s.1 >= 240 && s.0 <= 4096 && s.1 <= 4096).ok_or("--size must look like 1280x800")?,
+            "--size" => {
+                o.size = v()?
+                    .split_once('x')
+                    .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                    .filter(|s| s.0 >= 240 && s.1 >= 240 && s.0 <= 4096 && s.1 <= 4096)
+                    .ok_or("--size must look like 1280x800")?
+            }
             "--seconds" => o.seconds = Some(v()?.parse().map_err(|_| "--seconds needs a number")?),
             "--demo" => o.demo = true,
             "--dry" => o.dry = true,
@@ -94,7 +127,17 @@ pub fn clock(h24: bool, seconds: bool) -> (String, String, String) {
         return ("12:00".into(), "Monday".into(), "1 January".into());
     }
     let n = chrono::Local::now();
-    (n.format(match (h24,seconds){(true,true)=>"%H:%M:%S",(false,true)=>"%-I:%M:%S",(true,false)=>"%H:%M",_=>"%-I:%M"}).to_string(), n.format("%A").to_string(), n.format("%-d %B").to_string())
+    (
+        n.format(match (h24, seconds) {
+            (true, true) => "%H:%M:%S",
+            (false, true) => "%-I:%M:%S",
+            (true, false) => "%H:%M",
+            _ => "%-I:%M",
+        })
+        .to_string(),
+        n.format("%A").to_string(),
+        n.format("%-d %B").to_string(),
+    )
 }
 
 fn pictures(l: &mut Launcher, file: &str) -> Result<(), String> {
@@ -106,7 +149,8 @@ fn pictures(l: &mut Launcher, file: &str) -> Result<(), String> {
         }
         let mut s = draw::surface::Surface::new(l.w, l.h);
         l.compose(&mut s);
-        s.save(&file.replace(".png", name)).map_err(|e| e.to_string())
+        s.save(&file.replace(".png", name))
+            .map_err(|e| e.to_string())
     };
     let (w, h) = (l.w as f32, l.h as f32);
     shot(l, ".png", 0.0, &mut t)?;
@@ -116,7 +160,12 @@ fn pictures(l: &mut Launcher, file: &str) -> Result<(), String> {
     l.home();
     l.touch(Touch::Down, w * 0.5, h * 0.9, t);
     for i in 0..20 {
-        l.touch(Touch::Move, w * 0.5, h * (0.9 - i as f32 * 0.025), t + i as f64 / 60.0);
+        l.touch(
+            Touch::Move,
+            w * 0.5,
+            h * (0.9 - i as f32 * 0.025),
+            t + i as f64 / 60.0,
+        );
     }
     t += 0.5;
     shot(l, "-opening.png", 0.0, &mut t)?;
@@ -126,9 +175,26 @@ fn pictures(l: &mut Launcher, file: &str) -> Result<(), String> {
     l.show_keys(launcher::Typing::Search);
     shot(l, "-search.png", 1.0, &mut t)?;
     l.home();
-    l.set_system(launcher::System { torch: None, can_sleep: true, wifi: Some(true), network: "Example".into(), bluetooth: Some(false), airplane: None, brightness: Some(0.6), volume: Some(0.35) });
+    l.set_system(launcher::System {
+        torch: None,
+        can_sleep: true,
+        wifi: Some(true),
+        network: "Example".into(),
+        bluetooth: Some(false),
+        airplane: None,
+        brightness: Some(0.6),
+        volume: Some(0.35),
+    });
     for i in 1..4 {
-        l.note(launcher::Note { id: i, app: "Messages".into(), from: String::new(), title: "Ana".into(), body: "See you at eight?".into(), opens: false, urgent: false });
+        l.note(launcher::Note {
+            id: i,
+            app: "Messages".into(),
+            from: String::new(),
+            title: "Ana".into(),
+            body: "See you at eight?".into(),
+            opens: false,
+            urgent: false,
+        });
     }
     l.touch(Touch::Down, w * 0.5, 2.0, t);
     l.touch(Touch::Move, w * 0.5, 60.0, t);
@@ -143,18 +209,34 @@ fn run() -> Result<(), String> {
     let cfg = config::Config::load(&o.state.join("settings.json"));
     let apps = apps::all(true);
     if let Some(f) = &o.picture {
-        let mut l = Launcher::new(o.size.0, o.size.1, o.display_scale(o.size.0,o.size.1), cfg, apps)?;
-        let (t, d, m) = clock(l.cfg.on("clock24"),l.cfg.on("clockSeconds"));
+        let mut l = Launcher::new(
+            o.size.0,
+            o.size.1,
+            o.display_scale(o.size.0, o.size.1),
+            cfg,
+            apps,
+        )?;
+        let (t, d, m) = clock(l.cfg.on("clock24"), l.cfg.on("clockSeconds"));
         l.set_time(&t, &d, &m);
         l.set_status(Some((76, true)), true);
         if o.settings_picture {
-            l.set_system(launcher::System { brightness: Some(0.65), volume: Some(0.42), ..Default::default() });
+            l.set_system(launcher::System {
+                brightness: Some(0.65),
+                volume: Some(0.42),
+                ..Default::default()
+            });
             let start = std::time::Instant::now();
             l.show(&o.native, &o.what);
-            if !l.front().is_some_and(|id|id.starts_with('@')) {return Err("Native layout unavailable at this size".into());}
-            eprintln!("{} draw (shell already initialized): {:?}", o.native,start.elapsed());
+            if !l.front().is_some_and(|id| id.starts_with('@')) {
+                return Err("Native layout unavailable at this size".into());
+            }
+            eprintln!(
+                "{} draw (shell already initialized): {:?}",
+                o.native,
+                start.elapsed()
+            );
             hand(&mut l, &o.hand)?;
-            let mut s = draw::surface::Surface::new(l.w,l.h);
+            let mut s = draw::surface::Surface::new(l.w, l.h);
             l.compose(&mut s);
             return s.save(f).map_err(|e| e.to_string());
         }
@@ -163,7 +245,9 @@ fn run() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     return screen::kms::run(&o, cfg, apps);
     #[cfg(not(target_os = "linux"))]
-    Err(format!("Only Linux has a screen to run on. Try --picture FILE.\n\n{HELP}"))
+    Err(format!(
+        "Only Linux has a screen to run on. Try --picture FILE.\n\n{HELP}"
+    ))
 }
 
 /// Plays a few steps, for pictures of something further in.
@@ -182,7 +266,10 @@ fn hand(l: &mut Launcher, steps: &str) -> Result<(), String> {
     wait(l, 1.0);
     for step in steps.split(';').map(str::trim).filter(|s| !s.is_empty()) {
         let (what, with) = step.split_once(' ').unwrap_or((step, ""));
-        let n: Vec<f32> = with.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+        let n: Vec<f32> = with
+            .split(',')
+            .filter_map(|v| v.trim().parse().ok())
+            .collect();
         match (what, &n[..]) {
             ("wait", [s]) => drop(wait(l, *s as f64)),
             ("tap" | "hold", [x, y]) => {
@@ -225,12 +312,33 @@ fn hand(l: &mut Launcher, steps: &str) -> Result<(), String> {
                 let t = wait(l, *s as f64);
                 l.power_button(false, t);
             }
-            ("music", _) => l.set_media(Some(launcher::Media { title: "Clair de lune".into(), artist: "Claude Debussy".into(), playing: true, art: None })),
-            ("note", _) => l.note(launcher::Note { id: 77, app: "Mail".into(), from: String::new(), title: "Anna".into(), body: "The photos from Saturday are here".into(), opens: true, urgent: false }),
+            ("music", _) => l.set_media(Some(launcher::Media {
+                title: "Clair de lune".into(),
+                artist: "Claude Debussy".into(),
+                playing: true,
+                art: None,
+            })),
+            ("note", _) => l.note(launcher::Note {
+                id: 77,
+                app: "Mail".into(),
+                from: String::new(),
+                title: "Anna".into(),
+                body: "The photos from Saturday are here".into(),
+                opens: true,
+                urgent: false,
+            }),
             ("clock", _) => l.set_time("14:35", "Monday", "14 December"),
             ("lock", _) => l.lock_now(),
             ("recents", _) => l.open_recents(),
-            ("greet", _) => l.greet(["Ana", "Rui"].map(|n| users::people::Person { name: n.to_lowercase(), full: n.into(), me: false }).to_vec()),
+            ("greet", _) => l.greet(
+                ["Ana", "Rui"]
+                    .map(|n| users::people::Person {
+                        name: n.to_lowercase(),
+                        full: n.into(),
+                        me: false,
+                    })
+                    .to_vec(),
+            ),
             ("show", _) => {
                 l.show(with, "");
                 wait(l, 1.0);
@@ -238,12 +346,20 @@ fn hand(l: &mut Launcher, steps: &str) -> Result<(), String> {
             // As if a modem said so.
             ("ring", _) => {
                 l.hear(services::line::Heard::Modem(true));
-                l.hear(services::line::Heard::Call { number: with.into(), incoming: true, state: services::line::State::Incoming });
+                l.hear(services::line::Heard::Call {
+                    number: with.into(),
+                    incoming: true,
+                    state: services::line::State::Incoming,
+                });
                 wait(l, 0.6);
             }
             ("sms", _) => {
                 let (number, text) = with.split_once(' ').unwrap_or((with, ""));
-                l.hear(services::line::Heard::Sms { number: number.into(), text: text.into(), at: services::line::now() });
+                l.hear(services::line::Heard::Sms {
+                    number: number.into(),
+                    text: text.into(),
+                    at: services::line::now(),
+                });
             }
             ("type", _) => {
                 for c in with.chars() {

@@ -66,7 +66,26 @@ pub struct Files {
 }
 impl Default for Files {
     fn default() -> Self {
-        Files { folder: None, trail: vec![], places: vec![], entries: vec![], picked: BTreeSet::new(), carried: None, words: None, ask: None, reply: String::new(), said: String::new(), wrong: String::new(), busy: false, loading: false, look: (Order::Name, false, false), small: Small::default(), seen: 0..0, stamp: None, turn: 0 }
+        Files {
+            folder: None,
+            trail: vec![],
+            places: vec![],
+            entries: vec![],
+            picked: BTreeSet::new(),
+            carried: None,
+            words: None,
+            ask: None,
+            reply: String::new(),
+            said: String::new(),
+            wrong: String::new(),
+            busy: false,
+            loading: false,
+            look: (Order::Name, false, false),
+            small: Small::default(),
+            seen: 0..0,
+            stamp: None,
+            turn: 0,
+        }
     }
 }
 struct Listed(u32, Result<Vec<Entry>, String>);
@@ -85,7 +104,9 @@ pub fn glyph(k: Kind) -> &'static str {
     }
 }
 pub fn day(t: std::time::SystemTime) -> String {
-    chrono::DateTime::<chrono::Local>::from(t).format("%-d %b %Y").to_string()
+    chrono::DateTime::<chrono::Local>::from(t)
+        .format("%-d %b %Y")
+        .to_string()
 }
 
 impl Files {
@@ -95,18 +116,64 @@ impl Files {
         let Some(f) = self.folder.clone() else {
             let home = disk::home();
             self.entries.clear();
-            self.places = disk::shelves(&home).into_iter().map(|(n, glyph, path)| Place { name: n.into(), glyph, path, space: None }).collect();
-            let user = home.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            for (name, glyph, path) in [("This device".to_owned(), "smartphone", home)].into_iter().chain(disk::cards(&user).into_iter().map(|c| (c.file_name().unwrap_or_default().to_string_lossy().into_owned(), "sd_card", c))) {
+            self.places = disk::shelves(&home)
+                .into_iter()
+                .map(|(n, glyph, path)| Place {
+                    name: n.into(),
+                    glyph,
+                    path,
+                    space: None,
+                })
+                .collect();
+            let user = home
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            for (name, glyph, path) in [("This device".to_owned(), "smartphone", home)]
+                .into_iter()
+                .chain(disk::cards(&user).into_iter().map(|c| {
+                    (
+                        c.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned(),
+                        "sd_card",
+                        c,
+                    )
+                }))
+            {
                 let space = disk::space(&path);
-                self.places.push(Place { name, glyph, path, space: space.or(Some((0, 0))) });
+                self.places.push(Place {
+                    name,
+                    glyph,
+                    path,
+                    space: space.or(Some((0, 0))),
+                });
             }
             return;
         };
         self.stamp = changed(&f);
-        let (order, words, hidden, turn) = (self.look.0, self.words.clone().unwrap_or_default(), self.look.2, self.turn);
+        let (order, words, hidden, turn) = (
+            self.look.0,
+            self.words.clone().unwrap_or_default(),
+            self.look.2,
+            self.turn,
+        );
         self.loading = true;
-        cx.work(move || Listed(turn, disk::listing(&f, order, hidden, &words).map_err(|e| if e.kind() == std::io::ErrorKind::PermissionDenied { "You may not look into this folder" } else { "This folder can't be opened" }.into())));
+        cx.work(move || {
+            Listed(
+                turn,
+                disk::listing(&f, order, hidden, &words).map_err(|e| {
+                    if e.kind() == std::io::ErrorKind::PermissionDenied {
+                        "You may not look into this folder"
+                    } else {
+                        "This folder can't be opened"
+                    }
+                    .into()
+                }),
+            )
+        });
     }
     fn enter(&mut self, to: PathBuf, cx: &mut Cx) {
         self.trail.push((self.folder.take(), ()));
@@ -119,55 +186,148 @@ impl Files {
         self.load(cx);
     }
     fn name(&self, p: &Path) -> String {
-        self.places.iter().find(|q| q.path == p).map(|q| q.name.clone()).unwrap_or_else(|| p.file_name().unwrap_or_default().to_string_lossy().into_owned())
+        self.places
+            .iter()
+            .find(|q| q.path == p)
+            .map(|q| q.name.clone())
+            .unwrap_or_else(|| {
+                p.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            })
     }
     fn across(&self, cx: &Cx) -> usize {
-        if self.look.1 { ((cx.size.0 / 130.0) as usize).clamp(3, 8) } else { 1 }
+        if self.look.1 {
+            ((cx.size.0 / 130.0) as usize).clamp(3, 8)
+        } else {
+            1
+        }
     }
     fn set(&mut self, cx: &mut Cx) {
         // Keys of other versions stay.
-        let mut v: Value = cx.load("files").and_then(|t| serde_json::from_str(&t).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
-        v["order"] = match self.look.0 { Order::Name => "name", Order::New => "new", Order::Large => "large" }.into();
+        let mut v: Value = cx
+            .load("files")
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
+        v["order"] = match self.look.0 {
+            Order::Name => "name",
+            Order::New => "new",
+            Order::Large => "large",
+        }
+        .into();
         v["grid"] = self.look.1.into();
         v["hidden"] = self.look.2.into();
         cx.store("files", &v.to_string());
     }
     fn show_small(&mut self, cx: &mut Cx) {
         let n = self.across(cx);
-        let (a, b) = ((self.seen.start * n).min(self.entries.len()), (self.seen.end * n).min(self.entries.len()));
-        let list = self.entries[a..b].iter().filter(|e| e.kind == Kind::Picture).map(|e| e.path.clone()).collect();
+        let (a, b) = (
+            (self.seen.start * n).min(self.entries.len()),
+            (self.seen.end * n).min(self.entries.len()),
+        );
+        let list = self.entries[a..b]
+            .iter()
+            .filter(|e| e.kind == Kind::Picture)
+            .map(|e| e.path.clone())
+            .collect();
         self.small.want(list, cx, SMALL);
     }
     fn dialog(&self) -> Option<Dialog> {
-        let buttons = |yes: &str, look| Item::Buttons(vec![("Cancel".into(), Look::Quiet, (DO, CANCEL)), (yes.into(), look, (DO, OK))]);
+        let buttons = |yes: &str, look| {
+            Item::Buttons(vec![
+                ("Cancel".into(), Look::Quiet, (DO, CANCEL)),
+                (yes.into(), look, (DO, OK)),
+            ])
+        };
         let n = self.picked.len();
         Some(match self.ask? {
             Ask::Sort => {
-                let o = |i, name: &str, on| Item::Row(Row { glyph: "", title: name.into(), msg: Some((ORDER, i)), end: End::Check(on), ..Default::default() });
-                let mut body = vec![o(0, "Name", self.look.0 == Order::Name), o(1, "Newest first", self.look.0 == Order::New), o(2, "Largest first", self.look.0 == Order::Large)];
+                let o = |i, name: &str, on| {
+                    Item::Row(Row {
+                        glyph: "",
+                        title: name.into(),
+                        msg: Some((ORDER, i)),
+                        end: End::Check(on),
+                        ..Default::default()
+                    })
+                };
+                let mut body = vec![
+                    o(0, "Name", self.look.0 == Order::Name),
+                    o(1, "Newest first", self.look.0 == Order::New),
+                    o(2, "Largest first", self.look.0 == Order::Large),
+                ];
                 body.push(Item::Gap(4.0));
                 body.push(Item::switch("", "As a grid", "", self.look.1, (DO, GRID)));
-                body.push(Item::switch("", "Hidden files", "", self.look.2, (DO, HIDDEN)));
-                Dialog { title: "Sort by".into(), body }
+                body.push(Item::switch(
+                    "",
+                    "Hidden files",
+                    "",
+                    self.look.2,
+                    (DO, HIDDEN),
+                ));
+                Dialog {
+                    title: "Sort by".into(),
+                    body,
+                }
             }
-            Ask::Delete => Dialog { title: if n == 1 { format!("Move {} to the trash?", self.name(self.picked.first()?)) } else { format!("Move {n} items to the trash?") }, body: vec![buttons("Move to trash", Look::Filled)] },
+            Ask::Delete => Dialog {
+                title: if n == 1 {
+                    format!("Move {} to the trash?", self.name(self.picked.first()?))
+                } else {
+                    format!("Move {n} items to the trash?")
+                },
+                body: vec![buttons("Move to trash", Look::Filled)],
+            },
             a => {
-                let mut body = vec![Item::Field { id: NAME, hint: "Name".into(), text: self.reply.clone(), secret: false, lines: 1 }];
+                let mut body = vec![Item::Field {
+                    id: NAME,
+                    hint: "Name".into(),
+                    text: self.reply.clone(),
+                    secret: false,
+                    lines: 1,
+                }];
                 if !self.wrong.is_empty() {
                     body.push(Item::text(self.wrong.clone()));
                 }
-                body.push(buttons(if a == Ask::Make { "Create" } else { "Rename" }, Look::Filled));
-                Dialog { title: if a == Ask::Make { "New folder" } else { "Rename" }.into(), body }
+                body.push(buttons(
+                    if a == Ask::Make { "Create" } else { "Rename" },
+                    Look::Filled,
+                ));
+                Dialog {
+                    title: if a == Ask::Make {
+                        "New folder"
+                    } else {
+                        "Rename"
+                    }
+                    .into(),
+                    body,
+                }
             }
         })
     }
     fn answer(&mut self, cx: &mut Cx) {
         let ok = match self.ask {
-            Some(Ask::Make) => self.folder.as_ref().is_some_and(|f| disk::make(f, self.reply.trim())),
-            Some(Ask::Rename) => self.picked.first().is_some_and(|p| disk::rename(p, self.reply.trim())),
+            Some(Ask::Make) => self
+                .folder
+                .as_ref()
+                .is_some_and(|f| disk::make(f, self.reply.trim())),
+            Some(Ask::Rename) => self
+                .picked
+                .first()
+                .is_some_and(|p| disk::rename(p, self.reply.trim())),
             Some(Ask::Delete) => {
-                let left: Vec<PathBuf> = self.picked.iter().filter(|p| disk::trash(p).is_err()).cloned().collect();
-                self.said = left.first().map(|p| format!("{} can't be deleted", self.name(p))).unwrap_or_default();
+                let left: Vec<PathBuf> = self
+                    .picked
+                    .iter()
+                    .filter(|p| disk::trash(p).is_err())
+                    .cloned()
+                    .collect();
+                self.said = left
+                    .first()
+                    .map(|p| format!("{} can't be deleted", self.name(p)))
+                    .unwrap_or_default();
                 true
             }
             _ => true,
@@ -184,9 +344,20 @@ impl Files {
 
 impl App for Files {
     fn opened(&mut self, what: &str, cx: &mut Cx) {
-        if let Some(v) = cx.load("files").and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+        if let Some(v) = cx
+            .load("files")
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        {
             let on = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
-            self.look = (match v.get("order").and_then(Value::as_str) { Some("new") => Order::New, Some("large") => Order::Large, _ => Order::Name }, on("grid"), on("hidden"));
+            self.look = (
+                match v.get("order").and_then(Value::as_str) {
+                    Some("new") => Order::New,
+                    Some("large") => Order::Large,
+                    _ => Order::Name,
+                },
+                on("grid"),
+                on("hidden"),
+            );
         }
         if Path::new(what).is_dir() {
             self.folder = Some(what.into());
@@ -196,16 +367,40 @@ impl App for Files {
 
     fn view(&mut self, cx: &Cx) -> View {
         let n = self.picked.len();
-        let mut v = View { dialog: self.dialog(), ..Default::default() };
+        let mut v = View {
+            dialog: self.dialog(),
+            ..Default::default()
+        };
         let Some(folder) = &self.folder else {
             v.title = "Files".into();
             let cols = if cx.wide { 3 } else { 2 };
-            let shelf: Vec<(usize, &Place)> = self.places.iter().enumerate().filter(|p| p.1.space.is_none()).collect();
-            v.body.extend(shelf.chunks(cols).enumerate().flat_map(|(r, c)| c.iter().enumerate().map(move |(i, p)| (r * cols + i, *p))).map(|(_, (i, p))| Item::row(p.glyph, p.name.clone(), "", (PLACE, i as i64))));
+            let shelf: Vec<(usize, &Place)> = self
+                .places
+                .iter()
+                .enumerate()
+                .filter(|p| p.1.space.is_none())
+                .collect();
+            v.body.extend(
+                shelf
+                    .chunks(cols)
+                    .enumerate()
+                    .flat_map(|(r, c)| c.iter().enumerate().map(move |(i, p)| (r * cols + i, *p)))
+                    .map(|(_, (i, p))| Item::row(p.glyph, p.name.clone(), "", (PLACE, i as i64))),
+            );
             v.body.push(Item::Head("Storage".into()));
-            for (i, p) in self.places.iter().enumerate().filter(|p| p.1.space.is_some()) {
+            for (i, p) in self
+                .places
+                .iter()
+                .enumerate()
+                .filter(|p| p.1.space.is_some())
+            {
                 let (free, all) = p.space.unwrap_or_default();
-                v.body.push(Item::row(p.glyph, p.name.clone(), format!("{} free of {}", disk::bytes(free), disk::bytes(all)), (PLACE, i as i64)));
+                v.body.push(Item::row(
+                    p.glyph,
+                    p.name.clone(),
+                    format!("{} free of {}", disk::bytes(free), disk::bytes(all)),
+                    (PLACE, i as i64),
+                ));
                 if all > 0 {
                     v.body.push(Item::Meter(1.0 - free as f32 / all as f32));
                 }
@@ -214,9 +409,16 @@ impl App for Files {
         };
         v.back = true;
         v.full = self.look.1;
-        v.title = if n > 0 { format!("{n} selected") } else { self.name(folder) };
+        v.title = if n > 0 {
+            format!("{n} selected")
+        } else {
+            self.name(folder)
+        };
         if n > 0 {
-            v.actions = vec![("content_copy", (DO, COPY)), ("drive_file_move", (DO, MOVE))];
+            v.actions = vec![
+                ("content_copy", (DO, COPY)),
+                ("drive_file_move", (DO, MOVE)),
+            ];
             if n == 1 {
                 v.actions.push(("edit", (DO, RENAME)));
             }
@@ -224,32 +426,92 @@ impl App for Files {
         } else if self.words.is_some() {
             v.actions = vec![("close", (DO, SEARCH))];
         } else {
-            v.actions = vec![("search", (DO, SEARCH)), ("create_new_folder", (DO, MAKE)), ("sort", (DO, SORT))];
+            v.actions = vec![
+                ("search", (DO, SEARCH)),
+                ("create_new_folder", (DO, MAKE)),
+                ("sort", (DO, SORT)),
+            ];
         }
         if let Some(w) = &self.words {
-            v.body.push(Item::Field { id: WORDS, hint: format!("Search in {}", self.name(folder)), text: w.clone(), secret: false, lines: 1 });
+            v.body.push(Item::Field {
+                id: WORDS,
+                hint: format!("Search in {}", self.name(folder)),
+                text: w.clone(),
+                secret: false,
+                lines: 1,
+            });
         }
         if self.look.1 {
             let cols = self.across(cx);
             for (r, row) in self.entries.chunks(cols).enumerate() {
-                let list = row.iter().enumerate().map(|(i, e)| Cell { glyph: glyph(e.kind), pic: self.small.get(&e.path), label: e.name.clone(), on: self.picked.contains(&e.path), msg: Some((ENTRY, (r * cols + i) as i64)), ..Default::default() }).collect();
-                v.body.push(Item::Cells { cols: cols as i32, high: cx.size.0 / cols as f32 + 12.0, gap: 10.0, list });
+                let list = row
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| Cell {
+                        glyph: glyph(e.kind),
+                        pic: self.small.get(&e.path),
+                        label: e.name.clone(),
+                        on: self.picked.contains(&e.path),
+                        msg: Some((ENTRY, (r * cols + i) as i64)),
+                        ..Default::default()
+                    })
+                    .collect();
+                v.body.push(Item::Cells {
+                    cols: cols as i32,
+                    high: cx.size.0 / cols as f32 + 12.0,
+                    gap: 10.0,
+                    list,
+                });
             }
         } else {
             for (i, e) in self.entries.iter().enumerate() {
                 let on = self.picked.contains(&e.path);
-                let sub = if e.kind == Kind::Folder { day(e.at) } else { format!("{} · {}", disk::bytes(e.size), day(e.at)) };
-                v.body.push(Item::Row(Row { glyph: if on { "check" } else { glyph(e.kind) }, pic: self.small.get(&e.path).filter(|_| !on), title: e.name.clone(), sub, msg: Some((ENTRY, i as i64)), on, ..Default::default() }));
+                let sub = if e.kind == Kind::Folder {
+                    day(e.at)
+                } else {
+                    format!("{} · {}", disk::bytes(e.size), day(e.at))
+                };
+                v.body.push(Item::Row(Row {
+                    glyph: if on { "check" } else { glyph(e.kind) },
+                    pic: self.small.get(&e.path).filter(|_| !on),
+                    title: e.name.clone(),
+                    sub,
+                    msg: Some((ENTRY, i as i64)),
+                    on,
+                    ..Default::default()
+                }));
             }
         }
         if self.entries.is_empty() && !self.loading {
-            let text = if !self.said.is_empty() { self.said.clone() } else if self.words.as_ref().is_some_and(|w| !w.is_empty()) { "Nothing found".into() } else { "This folder is empty".into() };
-            if self.words.is_some() { v.body.push(Item::Text { text, size: 16.0, dim: true, middle: true }) } else { v.empty = Some(("folder", text)) }
+            let text = if !self.said.is_empty() {
+                self.said.clone()
+            } else if self.words.as_ref().is_some_and(|w| !w.is_empty()) {
+                "Nothing found".into()
+            } else {
+                "This folder is empty".into()
+            };
+            if self.words.is_some() {
+                v.body.push(Item::Text {
+                    text,
+                    size: 16.0,
+                    dim: true,
+                    middle: true,
+                })
+            } else {
+                v.empty = Some(("folder", text))
+            }
         }
         if self.busy {
             v.said = "Working on it…".into();
         } else if let Some((_, moving)) = &self.carried {
-            v.foot = vec![("Cancel".into(), Look::Quiet, (DO, CANCEL)), (if *moving { "Move here" } else { "Copy here" }.into(), Look::Filled, (DO, HERE))];
+            v.foot = vec![
+                ("Cancel".into(), Look::Quiet, (DO, CANCEL)),
+                (
+                    if *moving { "Move here" } else { "Copy here" }.into(),
+                    Look::Filled,
+                    (DO, HERE),
+                ),
+            ];
         } else if !self.entries.is_empty() {
             v.said = self.said.clone();
         }
@@ -265,13 +527,16 @@ impl App for Files {
                 }
             }
             (ENTRY, i) => {
-                let Some(e) = self.entries.get(i as usize).cloned() else { return };
+                let Some(e) = self.entries.get(i as usize).cloned() else {
+                    return;
+                };
                 if !self.picked.is_empty() {
                     self.hold(m, cx);
                 } else if e.kind == Kind::Folder {
                     self.enter(e.path, cx);
                 } else if e.kind == Kind::Picture {
-                    cx.out.push(Out::Go("gallery", e.path.to_string_lossy().into_owned()));
+                    cx.out
+                        .push(Out::Go("gallery", e.path.to_string_lossy().into_owned()));
                 } else {
                     cx.out.push(Out::Open(e.path));
                 }
@@ -290,9 +555,25 @@ impl App for Files {
                 self.load(cx);
             }
             (DO, what @ (MAKE | RENAME)) => {
-                self.reply = if what == RENAME { self.picked.first().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).unwrap_or_default() } else { String::new() };
+                self.reply = if what == RENAME {
+                    self.picked
+                        .first()
+                        .map(|p| {
+                            p.file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .into_owned()
+                        })
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
                 self.wrong.clear();
-                self.ask = Some(if what == RENAME { Ask::Rename } else { Ask::Make });
+                self.ask = Some(if what == RENAME {
+                    Ask::Rename
+                } else {
+                    Ask::Make
+                });
                 cx.focus(Some(NAME));
             }
             (DO, SORT) => self.ask = Some(Ask::Sort),
@@ -308,10 +589,15 @@ impl App for Files {
                 self.load(cx);
             }
             (DO, what @ (COPY | MOVE)) => {
-                self.carried = Some((std::mem::take(&mut self.picked).into_iter().collect(), what == MOVE));
+                self.carried = Some((
+                    std::mem::take(&mut self.picked).into_iter().collect(),
+                    what == MOVE,
+                ));
             }
             (DO, HERE) => {
-                if let (Some((paths, moving)), Some(to)) = (self.carried.take(), self.folder.clone()) {
+                if let (Some((paths, moving)), Some(to)) =
+                    (self.carried.take(), self.folder.clone())
+                {
                     self.busy = true;
                     cx.work(move || Moved(disk::transfer(&paths, &to, moving)));
                 }
@@ -328,7 +614,9 @@ impl App for Files {
     }
     fn hold(&mut self, m: Msg, _: &mut Cx) -> bool {
         let (ENTRY, i) = m else { return false };
-        let Some(e) = self.entries.get(i as usize) else { return false };
+        let Some(e) = self.entries.get(i as usize) else {
+            return false;
+        };
         if !self.picked.remove(&e.path) {
             self.picked.insert(e.path.clone());
         }
@@ -344,7 +632,11 @@ impl App for Files {
         }
     }
     fn enter(&mut self, f: u16, cx: &mut Cx) {
-        if f == NAME { self.answer(cx) } else { cx.focus(None) }
+        if f == NAME {
+            self.answer(cx)
+        } else {
+            cx.focus(None)
+        }
     }
     fn back(&mut self, cx: &mut Cx) -> bool {
         self.said.clear();
@@ -403,7 +695,10 @@ impl App for Files {
     fn beat(&mut self, cx: &mut Cx) {
         // A download, or another program.
         if let Some(f) = &self.folder
-            && self.picked.is_empty() && self.ask.is_none() && !self.loading && changed(f) != self.stamp
+            && self.picked.is_empty()
+            && self.ask.is_none()
+            && !self.loading
+            && changed(f) != self.stamp
         {
             self.load(cx);
         }

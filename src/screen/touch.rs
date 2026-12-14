@@ -59,7 +59,8 @@ pub enum Event {
 fn range(f: &File, axis: u16) -> Option<(i32, i32)> {
     let mut v = [0i32; 6]; // value, minimum, maximum, fuzz, flat, resolution
     // EVIOCGABS(axis): read a struct input_absinfo.
-    let ask = 2u32 << 30 | (size_of_val(&v) as u32) << 16 | (b'E' as u32) << 8 | (0x40 + axis as u32);
+    let ask =
+        2u32 << 30 | (size_of_val(&v) as u32) << 16 | (b'E' as u32) << 8 | (0x40 + axis as u32);
     // SAFETY: the kernel writes one input_absinfo, which is these six numbers.
     let ok = unsafe { libc::ioctl(f.as_raw_fd(), ask as _, v.as_mut_ptr()) } >= 0;
     (ok && v[2] > v[1]).then_some((v[1], v[2]))
@@ -77,17 +78,28 @@ fn keys(f: &File) -> [u8; 96] {
 
 pub fn devices() -> Vec<Device> {
     let mut out = vec![];
-    for e in std::fs::read_dir("/dev/input").into_iter().flatten().flatten() {
+    for e in std::fs::read_dir("/dev/input")
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         if !e.file_name().to_string_lossy().starts_with("event") {
             continue;
         }
         use std::os::unix::fs::OpenOptionsExt;
-        let Ok(file) = File::options().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(e.path()) else { continue };
+        let Ok(file) = File::options()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(e.path())
+        else {
+            continue;
+        };
         let bits = keys(&file);
         let has = |k: usize| bits[k / 8] >> (k % 8) & 1 == 1;
         let axes = |x, y| range(&file, x).zip(range(&file, y)).map(|(x, y)| [x, y]);
         let fingers = axes(X, Y);
-        let pointer = fingers.is_none() && (has(BUTTON as usize) || has(TOUCHING as usize)) && !has(ON_PAD);
+        let pointer =
+            fingers.is_none() && (has(BUTTON as usize) || has(TOUCHING as usize)) && !has(ON_PAD);
         let range = if pointer { axes(PEN_X, PEN_Y) } else { fingers };
         let keyboard = has(KEY_A);
         if keyboard {
@@ -95,7 +107,14 @@ pub fn devices() -> Vec<Device> {
             // SAFETY: EVIOCGRAB takes a number.
             unsafe { libc::ioctl(file.as_raw_fd(), 0x4004_4590u32 as _, 1) };
         }
-        out.push(Device { file, range, keyboard, pointer, slot: 0, fingers: Default::default() });
+        out.push(Device {
+            file,
+            range,
+            keyboard,
+            pointer,
+            slot: 0,
+            fingers: Default::default(),
+        });
     }
     out
 }
@@ -109,8 +128,18 @@ impl Device {
             }
             for e in b[..n].as_chunks::<SIZE>().0 {
                 let e = &e[WORDS..];
-                let (kind, code) = (u16::from_ne_bytes([e[0], e[1]]), u16::from_ne_bytes([e[2], e[3]]));
-                self.take(kind, code, i32::from_ne_bytes([e[4], e[5], e[6], e[7]]), w, h, out);
+                let (kind, code) = (
+                    u16::from_ne_bytes([e[0], e[1]]),
+                    u16::from_ne_bytes([e[2], e[3]]),
+                );
+                self.take(
+                    kind,
+                    code,
+                    i32::from_ne_bytes([e[4], e[5], e[6], e[7]]),
+                    w,
+                    h,
+                    out,
+                );
             }
         }
     }
@@ -118,14 +147,26 @@ impl Device {
     fn take(&mut self, kind: u16, code: u16, v: i32, w: i32, h: i32, out: &mut Vec<Event>) {
         match (kind, code) {
             (EV_KEY, KEY_POWER) if v < 2 => out.push(Event::Power(v == 1)),
-            (EV_KEY, KEY_QUIETER | KEY_LOUDER) if v < 2 => out.push(Event::Volume(if v == 0 { 0 } else if code == KEY_LOUDER { 1 } else { -1 })),
+            (EV_KEY, KEY_QUIETER | KEY_LOUDER) if v < 2 => out.push(Event::Volume(if v == 0 {
+                0
+            } else if code == KEY_LOUDER {
+                1
+            } else {
+                -1
+            })),
             (EV_KEY, BUTTON | TOUCHING) if self.pointer => self.fingers[0].down = v > 0,
-            (EV_ABS, PEN_X) if self.pointer => (self.fingers[0].at.0, self.fingers[0].moved) = (v, true),
-            (EV_ABS, PEN_Y) if self.pointer => (self.fingers[0].at.1, self.fingers[0].moved) = (v, true),
+            (EV_ABS, PEN_X) if self.pointer => {
+                (self.fingers[0].at.0, self.fingers[0].moved) = (v, true)
+            }
+            (EV_ABS, PEN_Y) if self.pointer => {
+                (self.fingers[0].at.1, self.fingers[0].moved) = (v, true)
+            }
             (EV_KEY, 1..=255) if self.keyboard => out.push(Event::Key(code, v)),
             (EV_ABS, SLOT) => self.slot = v.max(0) as usize,
             (EV_ABS, FINGER | X | Y) => {
-                let Some(f) = self.fingers.get_mut(self.slot) else { return };
+                let Some(f) = self.fingers.get_mut(self.slot) else {
+                    return;
+                };
                 match code {
                     FINGER => f.down = v >= 0,
                     X => (f.at.0, f.moved) = (v, true),
@@ -134,7 +175,9 @@ impl Device {
             }
             (EV_SYN, 0) => {
                 let Some([x, y]) = self.range else { return };
-                let map = |v: i32, r: (i32, i32), size: i32| (v - r.0) as f32 / (r.1 - r.0 + 1) as f32 * size as f32;
+                let map = |v: i32, r: (i32, i32), size: i32| {
+                    (v - r.0) as f32 / (r.1 - r.0 + 1) as f32 * size as f32
+                };
                 for (i, f) in self.fingers.iter_mut().enumerate() {
                     let what = match (f.was, f.down) {
                         (false, true) => Touch::Down,
@@ -143,7 +186,12 @@ impl Device {
                         _ => continue,
                     };
                     (f.was, f.moved) = (f.down, false);
-                    out.push(Event::Touch(what, i as i32, map(f.at.0, x, w), map(f.at.1, y, h)));
+                    out.push(Event::Touch(
+                        what,
+                        i as i32,
+                        map(f.at.0, x, w),
+                        map(f.at.1, y, h),
+                    ));
                 }
             }
             _ => {}
@@ -157,21 +205,75 @@ mod tests {
 
     #[test]
     fn two_fingers() {
-        let mut d = Device { file: File::open("/dev/null").unwrap(), range: Some([(0, 1023), (0, 1023)]), keyboard: false, pointer: false, slot: 0, fingers: Default::default() };
+        let mut d = Device {
+            file: File::open("/dev/null").unwrap(),
+            range: Some([(0, 1023), (0, 1023)]),
+            keyboard: false,
+            pointer: false,
+            slot: 0,
+            fingers: Default::default(),
+        };
         let mut out = vec![];
-        for (k, c, v) in [(3, FINGER, 5), (3, X, 512), (3, Y, 256), (0, 0, 0), (3, SLOT, 1), (3, FINGER, 6), (3, X, 1), (0, 0, 0), (3, SLOT, 0), (3, X, 0), (0, 0, 0), (3, FINGER, -1), (0, 0, 0), (1, KEY_POWER, 1)] {
+        for (k, c, v) in [
+            (3, FINGER, 5),
+            (3, X, 512),
+            (3, Y, 256),
+            (0, 0, 0),
+            (3, SLOT, 1),
+            (3, FINGER, 6),
+            (3, X, 1),
+            (0, 0, 0),
+            (3, SLOT, 0),
+            (3, X, 0),
+            (0, 0, 0),
+            (3, FINGER, -1),
+            (0, 0, 0),
+            (1, KEY_POWER, 1),
+        ] {
             d.take(k, c, v, 1280, 800, &mut out);
         }
-        assert_eq!(out, [Event::Touch(Touch::Down, 0, 640.0, 200.0), Event::Touch(Touch::Down, 1, 1.25, 0.0), Event::Touch(Touch::Move, 0, 0.0, 200.0), Event::Touch(Touch::Up, 0, 0.0, 200.0), Event::Power(true)]);
+        assert_eq!(
+            out,
+            [
+                Event::Touch(Touch::Down, 0, 640.0, 200.0),
+                Event::Touch(Touch::Down, 1, 1.25, 0.0),
+                Event::Touch(Touch::Move, 0, 0.0, 200.0),
+                Event::Touch(Touch::Up, 0, 0.0, 200.0),
+                Event::Power(true)
+            ]
+        );
     }
 
     #[test]
     fn a_virtual_machine() {
-        let mut d = Device { file: File::open("/dev/null").unwrap(), range: Some([(0, 1023), (0, 1023)]), keyboard: true, pointer: true, slot: 0, fingers: Default::default() };
+        let mut d = Device {
+            file: File::open("/dev/null").unwrap(),
+            range: Some([(0, 1023), (0, 1023)]),
+            keyboard: true,
+            pointer: true,
+            slot: 0,
+            fingers: Default::default(),
+        };
         let mut out = vec![];
-        for (k, c, v) in [(3, PEN_X, 512), (3, PEN_Y, 256), (0, 0, 0), (1, BUTTON, 1), (0, 0, 0), (1, BUTTON, 0), (0, 0, 0), (1, 30, 1)] {
+        for (k, c, v) in [
+            (3, PEN_X, 512),
+            (3, PEN_Y, 256),
+            (0, 0, 0),
+            (1, BUTTON, 1),
+            (0, 0, 0),
+            (1, BUTTON, 0),
+            (0, 0, 0),
+            (1, 30, 1),
+        ] {
             d.take(k, c, v, 1280, 800, &mut out);
         }
-        assert_eq!(out, [Event::Touch(Touch::Down, 0, 640.0, 200.0), Event::Touch(Touch::Up, 0, 640.0, 200.0), Event::Key(30, 1)]);
+        assert_eq!(
+            out,
+            [
+                Event::Touch(Touch::Down, 0, 640.0, 200.0),
+                Event::Touch(Touch::Up, 0, 640.0, 200.0),
+                Event::Key(30, 1)
+            ]
+        );
     }
 }

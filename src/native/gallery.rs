@@ -33,12 +33,18 @@ struct Found(Vec<Entry>);
 struct Large(PathBuf, Option<Surface>);
 
 fn month(e: &Entry) -> String {
-    chrono::DateTime::<chrono::Local>::from(e.at).format("%B %Y").to_string()
+    chrono::DateTime::<chrono::Local>::from(e.at)
+        .format("%B %Y")
+        .to_string()
 }
 
 impl Gallery {
     fn path(&self) -> Option<PathBuf> {
-        self.only.clone().or_else(|| self.now.and_then(|i| self.all.get(i)).map(|e| e.path.clone()))
+        self.only.clone().or_else(|| {
+            self.now
+                .and_then(|i| self.all.get(i))
+                .map(|e| e.path.clone())
+        })
     }
     fn open(&mut self, cx: &mut Cx) {
         self.said.clear();
@@ -71,20 +77,49 @@ impl App for Gallery {
     }
     fn view(&mut self, cx: &Cx) -> View {
         if let Some(p) = self.path() {
-            let mut v = View { back: true, title: p.file_name().unwrap_or_default().to_string_lossy().into_owned(), said: self.said.clone(), ..Default::default() };
+            let mut v = View {
+                back: true,
+                title: p
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                said: self.said.clone(),
+                ..Default::default()
+            };
             match &self.large {
                 // The one before stays until this one is there.
                 Some((_, pic)) if !self.failed => v.picture = Some(pic.clone()),
-                _ => v.empty = Some(("image", if self.failed { "This picture can't be opened" } else { "" }.into())),
+                _ => {
+                    v.empty = Some((
+                        "image",
+                        if self.failed {
+                            "This picture can't be opened"
+                        } else {
+                            ""
+                        }
+                        .into(),
+                    ))
+                }
             }
             v.actions = vec![("palette", (DO, WALL)), ("delete", (DO, DELETE))];
             if self.sure {
-                v.dialog = Some(Dialog { title: "Move this picture to the trash?".into(), body: vec![Item::Buttons(vec![("Cancel".into(), Look::Quiet, (DO, CANCEL)), ("Move to trash".into(), Look::Filled, (DO, OK))])] });
+                v.dialog = Some(Dialog {
+                    title: "Move this picture to the trash?".into(),
+                    body: vec![Item::Buttons(vec![
+                        ("Cancel".into(), Look::Quiet, (DO, CANCEL)),
+                        ("Move to trash".into(), Look::Filled, (DO, OK)),
+                    ])],
+                });
             }
             return v;
         }
         let cols = ((cx.size.0 / 150.0) as usize).max(3);
-        let mut v = View { title: "Gallery".into(), full: true, ..Default::default() };
+        let mut v = View {
+            title: "Gallery".into(),
+            full: true,
+            ..Default::default()
+        };
         self.rows.clear();
         let mut i = 0;
         while i < self.all.len() {
@@ -94,14 +129,34 @@ impl App for Gallery {
             self.rows.push(i..i);
             while i < end {
                 let to = (i + cols).min(end);
-                let list = (i..to).map(|n| Cell { pic: self.small.get(&self.all[n].path), look: Look::Tonal, msg: Some((OPEN, n as i64)), ..Default::default() }).collect();
-                v.body.push(Item::Cells { cols: cols as i32, high: 0.0, gap: 8.0, list });
+                let list = (i..to)
+                    .map(|n| Cell {
+                        pic: self.small.get(&self.all[n].path),
+                        look: Look::Tonal,
+                        msg: Some((OPEN, n as i64)),
+                        ..Default::default()
+                    })
+                    .collect();
+                v.body.push(Item::Cells {
+                    cols: cols as i32,
+                    high: 0.0,
+                    gap: 8.0,
+                    list,
+                });
                 self.rows.push(i..to);
                 i = to;
             }
         }
         if self.all.is_empty() {
-            v.empty = Some(("image", if self.ready { "No pictures in Pictures or Downloads" } else { "Looking for pictures…" }.into()));
+            v.empty = Some((
+                "image",
+                if self.ready {
+                    "No pictures in Pictures or Downloads"
+                } else {
+                    "Looking for pictures…"
+                }
+                .into(),
+            ));
         }
         v
     }
@@ -113,7 +168,10 @@ impl App for Gallery {
             }
             (DO, WALL) => {
                 if let Some(p) = self.path() {
-                    cx.set("wallpaper", format!("file://{}", p.to_string_lossy().replace(' ', "%20")));
+                    cx.set(
+                        "wallpaper",
+                        format!("file://{}", p.to_string_lossy().replace(' ', "%20")),
+                    );
                     self.said = "Wallpaper changed".into();
                     cx.out.push(Out::Reload);
                 }
@@ -194,8 +252,14 @@ impl App for Gallery {
         if self.path().is_some() {
             return;
         }
-        let rows = &self.rows[self.seen.start.min(self.rows.len())..self.seen.end.min(self.rows.len())];
-        let list = rows.iter().flat_map(|r| r.clone()).filter_map(|i| self.all.get(i)).map(|e| e.path.clone()).collect();
+        let rows =
+            &self.rows[self.seen.start.min(self.rows.len())..self.seen.end.min(self.rows.len())];
+        let list = rows
+            .iter()
+            .flat_map(|r| r.clone())
+            .filter_map(|i| self.all.get(i))
+            .map(|e| e.path.clone())
+            .collect();
         self.small.want(list, cx, SMALL);
     }
     fn left(&mut self, _: &mut Cx) {

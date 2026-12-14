@@ -59,12 +59,29 @@ fn merge(points: Vec<Net>) -> Vec<Net> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn look(_scan: bool) -> Option<Vec<Net>> {
-    let n = |name: &str, strength, kind, known| Net { raw: name.into(), kind, strength, active: known, known, path: name.into() };
-    Some(merge(vec![n("Garden", 70, Kind::Psk, false), n("Example Wi-Fi", 90, Kind::Psk, true), n("Library", 70, Kind::Open, false), n("Office", 40, Kind::Other, false), n("Upstairs", 10, Kind::Sae, false)]))
+    let n = |name: &str, strength, kind, known| Net {
+        raw: name.into(),
+        kind,
+        strength,
+        active: known,
+        known,
+        path: name.into(),
+    };
+    Some(merge(vec![
+        n("Garden", 70, Kind::Psk, false),
+        n("Example Wi-Fi", 90, Kind::Psk, true),
+        n("Library", 70, Kind::Open, false),
+        n("Office", 40, Kind::Other, false),
+        n("Upstairs", 10, Kind::Sae, false),
+    ]))
 }
 #[cfg(not(target_os = "linux"))]
 pub fn join(n: &Net, password: &str) -> Result<(), String> {
-    if n.kind == Kind::Open || n.known || password != "wrongpass" { Ok(()) } else { Err("Couldn't connect. Check the password".into()) }
+    if n.kind == Kind::Open || n.known || password != "wrongpass" {
+        Ok(())
+    } else {
+        Err("Couldn't connect. Check the password".into())
+    }
 }
 #[cfg(not(target_os = "linux"))]
 pub fn forget(_: &Net) -> Result<(), String> {
@@ -86,29 +103,56 @@ mod linux {
 
     fn at<'a>(b: &Connection, path: &str, iface: &str) -> zbus::Result<Proxy<'a>> {
         // Uncached: with a cache every access point would be watched for changes.
-        zbus::blocking::proxy::Builder::new(b).destination(NM)?.path(path.to_owned())?.interface(format!("{NM}{iface}"))?.cache_properties(zbus::proxy::CacheProperties::No).build()
+        zbus::blocking::proxy::Builder::new(b)
+            .destination(NM)?
+            .path(path.to_owned())?
+            .interface(format!("{NM}{iface}"))?
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
     }
     fn all(b: &Connection, path: &str, iface: &str) -> zbus::Result<Part> {
-        let p: Proxy = zbus::blocking::proxy::Builder::new(b).destination(NM)?.path(path.to_owned())?.interface("org.freedesktop.DBus.Properties")?.cache_properties(zbus::proxy::CacheProperties::No).build()?;
+        let p: Proxy = zbus::blocking::proxy::Builder::new(b)
+            .destination(NM)?
+            .path(path.to_owned())?
+            .interface("org.freedesktop.DBus.Properties")?
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()?;
         p.call("GetAll", &(format!("{NM}{iface}"),))
     }
     fn num(p: &Part, k: &str) -> u32 {
-        p.get(k).and_then(|v| u32::try_from(v.clone()).ok().or_else(|| u8::try_from(v.clone()).ok().map(u32::from))).unwrap_or(0)
+        p.get(k)
+            .and_then(|v| {
+                u32::try_from(v.clone())
+                    .ok()
+                    .or_else(|| u8::try_from(v.clone()).ok().map(u32::from))
+            })
+            .unwrap_or(0)
     }
     fn bytes(v: &OwnedValue) -> Vec<u8> {
         Vec::<u8>::try_from(v.clone()).unwrap_or_default()
     }
     fn device(b: &Connection) -> Option<OwnedObjectPath> {
         let all_of: Vec<OwnedObjectPath> = at(b, ROOT, "").ok()?.call("GetDevices", &()).ok()?;
-        all_of.into_iter().find(|d| all(b, d.as_str(), ".Device").is_ok_and(|p| num(&p, "DeviceType") == 2))
+        all_of
+            .into_iter()
+            .find(|d| all(b, d.as_str(), ".Device").is_ok_and(|p| num(&p, "DeviceType") == 2))
     }
     fn saved(b: &Connection) -> HashMap<Vec<u8>, OwnedObjectPath> {
-        let get = || -> zbus::Result<Vec<OwnedObjectPath>> { at(b, &format!("{ROOT}/Settings"), ".Settings")?.call("ListConnections", &()) };
+        let get = || -> zbus::Result<Vec<OwnedObjectPath>> {
+            at(b, &format!("{ROOT}/Settings"), ".Settings")?.call("ListConnections", &())
+        };
         let one = |p: OwnedObjectPath| {
-            let c: HashMap<String, Part> = at(b, p.as_str(), ".Settings.Connection").ok()?.call("GetSettings", &()).ok()?;
+            let c: HashMap<String, Part> = at(b, p.as_str(), ".Settings.Connection")
+                .ok()?
+                .call("GetSettings", &())
+                .ok()?;
             Some((bytes(c.get("802-11-wireless")?.get("ssid")?), p))
         };
-        get().unwrap_or_default().into_iter().filter_map(one).collect()
+        get()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(one)
+            .collect()
     }
 
     pub fn look(scan: bool) -> Option<Vec<Net>> {
@@ -125,7 +169,14 @@ mod linux {
         let one = |p: OwnedObjectPath| {
             let a = all(&b, p.as_str(), ".AccessPoint").ok()?; // may have gone out of range meanwhile
             let raw = bytes(a.get("Ssid")?);
-            Some(Net { kind: kind(num(&a, "Flags"), num(&a, "WpaFlags"), num(&a, "RsnFlags")), strength: num(&a, "Strength") as u8, active: p == active, known: known.contains_key(&raw), raw, path: p.to_string() })
+            Some(Net {
+                kind: kind(num(&a, "Flags"), num(&a, "WpaFlags"), num(&a, "RsnFlags")),
+                strength: num(&a, "Strength") as u8,
+                active: p == active,
+                known: known.contains_key(&raw),
+                raw,
+                path: p.to_string(),
+            })
         };
         Some(merge(points.into_iter().filter_map(one).collect()))
     }
@@ -133,16 +184,46 @@ mod linux {
     fn denied(e: &zbus::Error) -> bool {
         matches!(e, zbus::Error::MethodError(n, ..) if n.contains("PermissionDenied"))
     }
-    fn add(b: &Connection, dev: &OwnedObjectPath, n: &Net, password: &str, user: &str) -> zbus::Result<(OwnedObjectPath, OwnedObjectPath)> {
-        let mut first: HashMap<&str, Value> = HashMap::from([("id", n.name().into()), ("type", "802-11-wireless".into())]);
+    fn add(
+        b: &Connection,
+        dev: &OwnedObjectPath,
+        n: &Net,
+        password: &str,
+        user: &str,
+    ) -> zbus::Result<(OwnedObjectPath, OwnedObjectPath)> {
+        let mut first: HashMap<&str, Value> =
+            HashMap::from([("id", n.name().into()), ("type", "802-11-wireless".into())]);
         if !user.is_empty() {
             first.insert("permissions", vec![format!("user:{user}:")].into());
         }
-        let mut c = HashMap::from([("connection", first), ("802-11-wireless", HashMap::from([("ssid", Value::from(n.raw.clone()))]))]);
+        let mut c = HashMap::from([
+            ("connection", first),
+            (
+                "802-11-wireless",
+                HashMap::from([("ssid", Value::from(n.raw.clone()))]),
+            ),
+        ]);
         if n.kind != Kind::Open {
-            c.insert("802-11-wireless-security", HashMap::from([("key-mgmt", if n.kind == Kind::Sae { "sae" } else { "wpa-psk" }.into()), ("psk", password.into())]));
+            c.insert(
+                "802-11-wireless-security",
+                HashMap::from([
+                    (
+                        "key-mgmt",
+                        if n.kind == Kind::Sae {
+                            "sae"
+                        } else {
+                            "wpa-psk"
+                        }
+                        .into(),
+                    ),
+                    ("psk", password.into()),
+                ]),
+            );
         }
-        at(b, ROOT, "")?.call("AddAndActivateConnection", &(c, dev, ObjectPath::try_from(n.path.as_str())?))
+        at(b, ROOT, "")?.call(
+            "AddAndActivateConnection",
+            &(c, dev, ObjectPath::try_from(n.path.as_str())?),
+        )
     }
 
     /// Waits until it is connected or not. Without a password a known network uses the one it has.
@@ -151,13 +232,38 @@ mod linux {
         let dev = device(&b).ok_or("Wi-Fi is not available")?;
         let known = saved(&b).remove(&n.raw).filter(|_| password.is_empty());
         let r = match &known {
-            Some(p) => at(&b, ROOT, "").and_then(|m| m.call("ActivateConnection", &(p, &dev, ObjectPath::try_from(n.path.as_str())?))).map(|a: OwnedObjectPath| (None, a)),
+            Some(p) => at(&b, ROOT, "")
+                .and_then(|m| {
+                    m.call(
+                        "ActivateConnection",
+                        &(p, &dev, ObjectPath::try_from(n.path.as_str())?),
+                    )
+                })
+                .map(|a: OwnedObjectPath| (None, a)),
             None => add(&b, &dev, n, password, "")
-                .or_else(|e| if denied(&e) { add(&b, &dev, n, password, &crate::users::lock::user().unwrap_or_default()) } else { Err(e) }) // theirs alone, which needs fewer rights
+                .or_else(|e| {
+                    if denied(&e) {
+                        add(
+                            &b,
+                            &dev,
+                            n,
+                            password,
+                            &crate::users::lock::user().unwrap_or_default(),
+                        )
+                    } else {
+                        Err(e)
+                    }
+                }) // theirs alone, which needs fewer rights
                 .map(|(new, a)| (Some(new), a)),
         };
         let (new, active) = r.map_err(|e| {
-            if denied(&e) { "You may not change networks" } else if format!("{e:?}").contains("Unknown") { "That network is out of range" } else { "Couldn't connect" }
+            if denied(&e) {
+                "You may not change networks"
+            } else if format!("{e:?}").contains("Unknown") {
+                "That network is out of range"
+            } else {
+                "Couldn't connect"
+            }
         })?;
         for _ in 0..90 {
             std::thread::sleep(std::time::Duration::from_millis(500));
@@ -170,15 +276,31 @@ mod linux {
         }
         if let Some(new) = new {
             // A wrong password must not be tried again and again.
-            let _ = at(&b, new.as_str(), ".Settings.Connection").and_then(|p| p.call::<_, _, ()>("Delete", &()));
+            let _ = at(&b, new.as_str(), ".Settings.Connection")
+                .and_then(|p| p.call::<_, _, ()>("Delete", &()));
         }
-        Err(if n.kind == Kind::Open { "Couldn't connect" } else { "Couldn't connect. Check the password" }.into())
+        Err(if n.kind == Kind::Open {
+            "Couldn't connect"
+        } else {
+            "Couldn't connect. Check the password"
+        }
+        .into())
     }
 
     pub fn forget(n: &Net) -> Result<(), String> {
         let b = Connection::system().map_err(|e| e.to_string())?;
-        let Some(p) = saved(&b).remove(&n.raw) else { return Ok(()) };
-        at(&b, p.as_str(), ".Settings.Connection").and_then(|p| p.call::<_, _, ()>("Delete", &())).map_err(|e| if denied(&e) { "You may not change networks".into() } else { e.to_string() })
+        let Some(p) = saved(&b).remove(&n.raw) else {
+            return Ok(());
+        };
+        at(&b, p.as_str(), ".Settings.Connection")
+            .and_then(|p| p.call::<_, _, ()>("Delete", &()))
+            .map_err(|e| {
+                if denied(&e) {
+                    "You may not change networks".into()
+                } else {
+                    e.to_string()
+                }
+            })
     }
 }
 
@@ -187,10 +309,41 @@ mod tests {
     use super::*;
     #[test]
     fn one_entry_per_network() {
-        let n = |name: &str, strength, active, known| Net { raw: name.into(), kind: Kind::Psk, strength, active, known, path: String::new() };
-        let l = merge(vec![n("b", 90, false, false), n("a", 20, false, true), n("a", 80, false, true), n("c", 10, true, true), n("c", 99, false, true), n("\0", 99, false, false)]);
+        let n = |name: &str, strength, active, known| Net {
+            raw: name.into(),
+            kind: Kind::Psk,
+            strength,
+            active,
+            known,
+            path: String::new(),
+        };
+        let l = merge(vec![
+            n("b", 90, false, false),
+            n("a", 20, false, true),
+            n("a", 80, false, true),
+            n("c", 10, true, true),
+            n("c", 99, false, true),
+            n("\0", 99, false, false),
+        ]);
         let got: Vec<_> = l.iter().map(|n| (n.name(), n.bars())).collect();
         assert_eq!(got, [("c".into(), 1), ("a".into(), 4), ("b".into(), 4)]);
-        assert_eq!([kind(0, 0, 0), kind(1, 0, 0), kind(1, 0x100, 0x400), kind(1, 0, 0x400), kind(0, 0, 0x800), kind(1, 0, 0x200)], [Kind::Open, Kind::Other, Kind::Psk, Kind::Sae, Kind::Open, Kind::Other]);
+        assert_eq!(
+            [
+                kind(0, 0, 0),
+                kind(1, 0, 0),
+                kind(1, 0x100, 0x400),
+                kind(1, 0, 0x400),
+                kind(0, 0, 0x800),
+                kind(1, 0, 0x200)
+            ],
+            [
+                Kind::Open,
+                Kind::Other,
+                Kind::Psk,
+                Kind::Sae,
+                Kind::Open,
+                Kind::Other
+            ]
+        );
     }
 }

@@ -12,7 +12,9 @@ fn open(p: &Path) -> Option<DynamicImage> {
     std::panic::catch_unwind(|| decode(p)).ok().flatten()
 }
 fn decode(p: &Path) -> Option<DynamicImage> {
-    let mut r = ImageReader::new(BufReader::new(std::fs::File::open(p).ok()?)).with_guessed_format().ok()?;
+    let mut r = ImageReader::new(BufReader::new(std::fs::File::open(p).ok()?))
+        .with_guessed_format()
+        .ok()?;
     let mut l = image::Limits::default();
     l.max_alloc = Some(260 << 20);
     r.limits(l);
@@ -32,7 +34,11 @@ fn surface(i: &DynamicImage) -> Surface {
 /// As large as fits in `w` x `h`, never larger than it is.
 pub fn fitting(p: &Path, w: u32, h: u32) -> Option<Surface> {
     let i = open(p)?;
-    let small = if i.width() > w || i.height() > h { i.resize(w, h, FilterType::Triangle) } else { i };
+    let small = if i.width() > w || i.height() > h {
+        i.resize(w, h, FilterType::Triangle)
+    } else {
+        i
+    };
     Some(surface(&small))
 }
 
@@ -43,11 +49,25 @@ pub fn square(p: &Path, side: u32) -> Option<Surface> {
     (p, m.modified().ok(), m.len(), side).hash(&mut h);
     let dir = super::storage::xdg("XDG_CACHE_HOME", ".cache").join("pshell/small");
     let kept = dir.join(format!("{:016x}.jpg", h.finish()));
-    if let Some(i) = image::open(&kept).ok().filter(|i| i.width() == side && i.height() == side) {
+    if let Some(i) = image::open(&kept)
+        .ok()
+        .filter(|i| i.width() == side && i.height() == side)
+    {
         return Some(surface(&i));
     }
     let i = open(p)?;
-    let i = DynamicImage::from(i.thumbnail_exact(i.width().min(side * 2 * i.width() / i.width().min(i.height()).max(1)).max(1), i.height().min(side * 2 * i.height() / i.width().min(i.height()).max(1)).max(1)).to_rgb8()).resize_to_fill(side, side, FilterType::Triangle);
+    let i = DynamicImage::from(
+        i.thumbnail_exact(
+            i.width()
+                .min(side * 2 * i.width() / i.width().min(i.height()).max(1))
+                .max(1),
+            i.height()
+                .min(side * 2 * i.height() / i.width().min(i.height()).max(1))
+                .max(1),
+        )
+        .to_rgb8(),
+    )
+    .resize_to_fill(side, side, FilterType::Triangle);
     let mut data = std::io::Cursor::new(vec![]);
     if i.write_to(&mut data, image::ImageFormat::Jpeg).is_ok() {
         let _ = super::write(&kept, data.get_ref()); // without the cache it is only slower
@@ -73,7 +93,11 @@ impl Small {
         if self.have.len() > 160 {
             self.have.retain(|p, _| list.contains(p));
         }
-        self.want = list.into_iter().filter(|p| !self.have.contains_key(p)).rev().collect();
+        self.want = list
+            .into_iter()
+            .filter(|p| !self.have.contains_key(p))
+            .rev()
+            .collect();
         self.next(cx, side);
     }
     fn next(&mut self, cx: &mut super::Cx, side: u32) {

@@ -31,7 +31,10 @@ pub enum Order {
 }
 
 pub fn kind(name: &str) -> Kind {
-    let end = name.rsplit_once('.').map(|e| e.1.to_lowercase()).unwrap_or_default();
+    let end = name
+        .rsplit_once('.')
+        .map(|e| e.1.to_lowercase())
+        .unwrap_or_default();
     match end.as_str() {
         "jpg" | "jpeg" | "png" | "webp" => Kind::Picture,
         "mp3" | "ogg" | "flac" | "opus" | "m4a" | "wav" => Kind::Music,
@@ -42,7 +45,11 @@ pub fn kind(name: &str) -> Kind {
 
 /// Everything in a folder, folders first. With words: what matches them, in the folders inside too.
 pub fn listing(folder: &Path, order: Order, hidden: bool, words: &str) -> io::Result<Vec<Entry>> {
-    let words: Vec<String> = words.to_lowercase().split_whitespace().map(str::to_owned).collect();
+    let words: Vec<String> = words
+        .to_lowercase()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
     let mut found = vec![];
     let mut waiting = vec![folder.to_owned()];
     let mut first = true;
@@ -60,10 +67,23 @@ pub fn listing(folder: &Path, order: Order, hidden: bool, words: &str) -> io::Re
             }
             let path = e.path();
             // A link to nowhere is still there.
-            let Ok(m) = std::fs::metadata(&path).or_else(|_| std::fs::symlink_metadata(&path)) else { continue };
+            let Ok(m) = std::fs::metadata(&path).or_else(|_| std::fs::symlink_metadata(&path))
+            else {
+                continue;
+            };
             let low = name.to_lowercase();
             if words.iter().all(|w| low.contains(w)) {
-                found.push(Entry { kind: if m.is_dir() { Kind::Folder } else { kind(&name) }, size: if m.is_dir() { 0 } else { m.len() }, at: m.modified().unwrap_or(SystemTime::UNIX_EPOCH), path: path.clone(), name });
+                found.push(Entry {
+                    kind: if m.is_dir() {
+                        Kind::Folder
+                    } else {
+                        kind(&name)
+                    },
+                    size: if m.is_dir() { 0 } else { m.len() },
+                    at: m.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                    path: path.clone(),
+                    name,
+                });
             }
             if !words.is_empty() && e.file_type().is_ok_and(|t| t.is_dir()) {
                 waiting.push(path);
@@ -73,10 +93,22 @@ pub fn listing(folder: &Path, order: Order, hidden: bool, words: &str) -> io::Re
     found.sort_by_cached_key(|e| {
         let (a, b) = match order {
             Order::Name => (0, String::new()),
-            Order::New => (u64::MAX - e.at.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs()), String::new()),
+            Order::New => (
+                u64::MAX
+                    - e.at
+                        .duration_since(SystemTime::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs()),
+                String::new(),
+            ),
             Order::Large => (u64::MAX - e.size, String::new()),
         };
-        (e.kind != Kind::Folder, a, b, e.name.to_lowercase(), e.name.clone())
+        (
+            e.kind != Kind::Folder,
+            a,
+            b,
+            e.name.to_lowercase(),
+            e.name.clone(),
+        )
     });
     Ok(found)
 }
@@ -94,23 +126,53 @@ pub fn home() -> PathBuf {
 }
 /// One of the XDG folders, which are in the home folder unless told otherwise.
 pub fn xdg(key: &str, usual: &str) -> PathBuf {
-    std::env::var_os(key).filter(|v| !cfg!(test) && !v.is_empty()).map_or_else(|| home().join(usual), PathBuf::from)
+    std::env::var_os(key)
+        .filter(|v| !cfg!(test) && !v.is_empty())
+        .map_or_else(|| home().join(usual), PathBuf::from)
 }
 
 /// The usual folders, wherever xdg-user-dirs put them: name, glyph, folder.
 pub fn shelves(home: &Path) -> Vec<(&'static str, &'static str, PathBuf)> {
-    let text = std::fs::read_to_string(xdg("XDG_CONFIG_HOME", ".config").join("user-dirs.dirs")).unwrap_or_default();
-    let named = |key: &str| text.lines().find_map(|l| Some(l.trim().strip_prefix(&format!("XDG_{key}_DIR="))?.trim_matches('"').replace("$HOME", &home.to_string_lossy()))).map(PathBuf::from);
-    [("Downloads", "download", "DOWNLOAD"), ("Pictures", "image", "PICTURES"), ("Documents", "draft", "DOCUMENTS"), ("Music", "music_note", "MUSIC"), ("Videos", "movie", "VIDEOS")]
-        .into_iter()
-        .map(|(name, glyph, key)| (name, glyph, named(key).unwrap_or_else(|| home.join(name))))
-        .filter(|(_, _, p)| p != home && p.is_dir())
-        .collect()
+    let text = std::fs::read_to_string(xdg("XDG_CONFIG_HOME", ".config").join("user-dirs.dirs"))
+        .unwrap_or_default();
+    let named = |key: &str| {
+        text.lines()
+            .find_map(|l| {
+                Some(
+                    l.trim()
+                        .strip_prefix(&format!("XDG_{key}_DIR="))?
+                        .trim_matches('"')
+                        .replace("$HOME", &home.to_string_lossy()),
+                )
+            })
+            .map(PathBuf::from)
+    };
+    [
+        ("Downloads", "download", "DOWNLOAD"),
+        ("Pictures", "image", "PICTURES"),
+        ("Documents", "draft", "DOCUMENTS"),
+        ("Music", "music_note", "MUSIC"),
+        ("Videos", "movie", "VIDEOS"),
+    ]
+    .into_iter()
+    .map(|(name, glyph, key)| (name, glyph, named(key).unwrap_or_else(|| home.join(name))))
+    .filter(|(_, _, p)| p != home && p.is_dir())
+    .collect()
 }
 
 /// Memory cards and USB drives.
 pub fn cards(user: &str) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = ["/media", "/run/media"].iter().flat_map(|t| std::fs::read_dir(Path::new(t).join(user)).into_iter().flatten().flatten().map(|e| e.path())).filter(|p| device(p).is_ok() && device(p).ok() != p.parent().and_then(|d| device(d).ok())).collect();
+    let mut out: Vec<PathBuf> = ["/media", "/run/media"]
+        .iter()
+        .flat_map(|t| {
+            std::fs::read_dir(Path::new(t).join(user))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+        })
+        .filter(|p| device(p).is_ok() && device(p).ok() != p.parent().and_then(|d| device(d).ok()))
+        .collect();
     out.sort();
     out
 }
@@ -124,7 +186,12 @@ pub fn space(p: &Path) -> Option<(u64, u64)> {
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
     let ok = unsafe { libc::statvfs(c.as_ptr(), &mut s) } == 0;
     #[allow(clippy::unnecessary_cast)]
-    ok.then(|| (s.f_bavail as u64 * s.f_frsize as u64, s.f_blocks as u64 * s.f_frsize as u64))
+    ok.then(|| {
+        (
+            s.f_bavail as u64 * s.f_frsize as u64,
+            s.f_blocks as u64 * s.f_frsize as u64,
+        )
+    })
 }
 
 pub fn bytes(n: u64) -> String {
@@ -133,11 +200,19 @@ pub fn bytes(n: u64) -> String {
         (v, i) = (v / 1000.0, i + 1);
     }
     let unit = ["B", "kB", "MB", "GB", "TB"][i];
-    if i > 0 && v < 100.0 { format!("{v:.1} {unit}") } else { format!("{v:.0} {unit}") }
+    if i > 0 && v < 100.0 {
+        format!("{v:.1} {unit}")
+    } else {
+        format!("{v:.0} {unit}")
+    }
 }
 
 pub fn fits(name: &str) -> bool {
-    !name.trim().is_empty() && !name.contains(['/', '\0']) && name != "." && name != ".." && name.len() <= 255
+    !name.trim().is_empty()
+        && !name.contains(['/', '\0'])
+        && name != "."
+        && name != ".."
+        && name.len() <= 255
 }
 fn there(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok()
@@ -147,10 +222,22 @@ fn there(p: &Path) -> bool {
 pub fn free_name(folder: &Path, name: &str) -> PathBuf {
     let p = Path::new(name);
     let (stem, end) = match (p.file_stem(), p.extension()) {
-        (Some(s), Some(e)) => (s.to_string_lossy().into_owned(), format!(".{}", e.to_string_lossy())),
+        (Some(s), Some(e)) => (
+            s.to_string_lossy().into_owned(),
+            format!(".{}", e.to_string_lossy()),
+        ),
         _ => (name.to_owned(), String::new()),
     };
-    (1..).map(|n| folder.join(if n == 1 { name.to_owned() } else { format!("{stem} ({n}){end}") })).find(|p| !there(p)).unwrap_or_else(|| folder.join(name))
+    (1..)
+        .map(|n| {
+            folder.join(if n == 1 {
+                name.to_owned()
+            } else {
+                format!("{stem} ({n}){end}")
+            })
+        })
+        .find(|p| !there(p))
+        .unwrap_or_else(|| folder.join(name))
 }
 
 fn copy_all(from: &Path, to: &Path) -> io::Result<()> {
@@ -170,21 +257,36 @@ fn copy_all(from: &Path, to: &Path) -> io::Result<()> {
         return Err(io::Error::other("not a file")); // reading a pipe would wait forever
     }
     // `create_new`: never over something that appeared meanwhile.
-    let mut out = std::fs::File::options().write(true).create_new(true).open(to)?;
+    let mut out = std::fs::File::options()
+        .write(true)
+        .create_new(true)
+        .open(to)?;
     io::copy(&mut std::fs::File::open(from)?, &mut out)?;
     out.set_permissions(m.permissions())?;
     out.set_modified(m.modified()?)?;
     out.sync_all()
 }
 fn remove(p: &Path) -> io::Result<()> {
-    if std::fs::symlink_metadata(p)?.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) }
+    if std::fs::symlink_metadata(p)?.is_dir() {
+        std::fs::remove_dir_all(p)
+    } else {
+        std::fs::remove_file(p)
+    }
 }
 
 /// Copies or moves into a folder. Never replaces anything. The error is a sentence for the user.
 pub fn transfer(paths: &[PathBuf], folder: &Path, moving: bool) -> Result<(), String> {
     for p in paths {
-        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let into_itself = std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) && match (folder.canonicalize(), p.canonicalize()) { (Ok(f), Ok(p)) => f.starts_with(p), _ => true };
+        let name = p
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let into_itself = std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
+            && match (folder.canonicalize(), p.canonicalize()) {
+                (Ok(f), Ok(p)) => f.starts_with(p),
+                _ => true,
+            };
         if into_itself {
             return Err(format!("{name} can't go inside itself"));
         }
@@ -192,7 +294,16 @@ pub fn transfer(paths: &[PathBuf], folder: &Path, moving: bool) -> Result<(), St
             continue;
         }
         let to = free_name(folder, &name);
-        let trouble = |e: io::Error| if e.kind() == io::ErrorKind::StorageFull { format!("{name} doesn't fit") } else { format!("{name} couldn't be {}", if moving { "moved" } else { "copied" }) };
+        let trouble = |e: io::Error| {
+            if e.kind() == io::ErrorKind::StorageFull {
+                format!("{name} doesn't fit")
+            } else {
+                format!(
+                    "{name} couldn't be {}",
+                    if moving { "moved" } else { "copied" }
+                )
+            }
+        };
         if moving {
             match std::fs::rename(p, &to) {
                 Ok(()) => continue,
@@ -207,7 +318,9 @@ pub fn transfer(paths: &[PathBuf], folder: &Path, moving: bool) -> Result<(), St
             return Err(trouble(e));
         }
         if moving && remove(p).is_err() {
-            return Err(format!("{name} was copied, but the original couldn't be removed"));
+            return Err(format!(
+                "{name} was copied, but the original couldn't be removed"
+            ));
         }
     }
     Ok(())
@@ -226,7 +339,10 @@ pub fn trash(p: &Path) -> io::Result<()> {
     let data = xdg("XDG_DATA_HOME", ".local/share");
     std::fs::create_dir_all(&data)?;
     let here = std::fs::symlink_metadata(p)?.dev();
-    let parent = p.parent().ok_or(io::ErrorKind::InvalidInput)?.canonicalize()?;
+    let parent = p
+        .parent()
+        .ok_or(io::ErrorKind::InvalidInput)?
+        .canonicalize()?;
     let full = parent.join(p.file_name().ok_or(io::ErrorKind::InvalidInput)?);
     let (dir, said) = if device(&data)? == here {
         (data.join("Trash"), full.clone())
@@ -235,8 +351,14 @@ pub fn trash(p: &Path) -> io::Result<()> {
         while let Some(up) = top.parent().filter(|u| device(u).is_ok_and(|d| d == here)) {
             top = up.to_owned();
         }
-        let inside = full.strip_prefix(&top).map_err(io::Error::other)?.to_owned();
-        (top.join(format!(".Trash-{}", unsafe { libc::getuid() })), inside)
+        let inside = full
+            .strip_prefix(&top)
+            .map_err(io::Error::other)?
+            .to_owned();
+        (
+            top.join(format!(".Trash-{}", unsafe { libc::getuid() })),
+            inside,
+        )
     };
     if full.starts_with(&dir) || dir.starts_with(&full) {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -244,22 +366,57 @@ pub fn trash(p: &Path) -> io::Result<()> {
     let (files, info) = (dir.join("files"), dir.join("info"));
     std::fs::create_dir_all(&files)?;
     std::fs::create_dir_all(&info)?;
-    let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let written: String = said.as_os_str().as_bytes().iter().map(|b| if b.is_ascii_alphanumeric() || b"/-_.~".contains(b) { (*b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    let text = format!("[Trash Info]\nPath={written}\nDeletionDate={}\n", chrono::Local::now().format("%Y-%m-%dT%H:%M:%S"));
+    let name = p
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let written: String = said
+        .as_os_str()
+        .as_bytes()
+        .iter()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"/-_.~".contains(b) {
+                (*b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    let text = format!(
+        "[Trash Info]\nPath={written}\nDeletionDate={}\n",
+        chrono::Local::now().format("%Y-%m-%dT%H:%M:%S")
+    );
     for n in 1..10000 {
-        let name = if n == 1 { name.clone() } else { format!("{name}.{n}") };
+        let name = if n == 1 {
+            name.clone()
+        } else {
+            format!("{name}.{n}")
+        };
         let note = info.join(format!("{name}.trashinfo"));
         // Whoever creates this file owns the name.
-        let mut f = match std::fs::File::options().write(true).create_new(true).open(&note) {
+        let mut f = match std::fs::File::options()
+            .write(true)
+            .create_new(true)
+            .open(&note)
+        {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         };
-        let done = io::Write::write_all(&mut f, text.as_bytes()).and_then(|_| if there(&files.join(&name)) { Err(io::ErrorKind::AlreadyExists.into()) } else { std::fs::rename(p, files.join(&name)) });
+        let done = io::Write::write_all(&mut f, text.as_bytes()).and_then(|_| {
+            if there(&files.join(&name)) {
+                Err(io::ErrorKind::AlreadyExists.into())
+            } else {
+                std::fs::rename(p, files.join(&name))
+            }
+        });
         if done.is_err() {
             let _ = std::fs::remove_file(&note);
-            if done.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::AlreadyExists) {
+            if done
+                .as_ref()
+                .is_err_and(|e| e.kind() == io::ErrorKind::AlreadyExists)
+            {
                 continue;
             }
         }
@@ -270,8 +427,18 @@ pub fn trash(p: &Path) -> io::Result<()> {
 
 /// Every picture in the usual places, newest first.
 pub fn pictures(home: &Path) -> Vec<Entry> {
-    let user = home.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let mut waiting: Vec<PathBuf> = shelves(home).into_iter().filter(|s| matches!(s.0, "Downloads" | "Pictures")).map(|s| s.2).chain([home.join("DCIM"), home.join("Download")]).chain(cards(&user)).collect();
+    let user = home
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let mut waiting: Vec<PathBuf> = shelves(home)
+        .into_iter()
+        .filter(|s| matches!(s.0, "Downloads" | "Pictures"))
+        .map(|s| s.2)
+        .chain([home.join("DCIM"), home.join("Download")])
+        .chain(cards(&user))
+        .collect();
     let (mut seen, mut out) = (std::collections::HashSet::new(), vec![]);
     while let Some(d) = waiting.pop().filter(|_| out.len() < 5000) {
         if !d.canonicalize().is_ok_and(|r| seen.insert(r)) {
@@ -310,13 +477,29 @@ mod tests {
         std::fs::write(d.join("b/one.txt"), "other").unwrap();
         std::os::unix::fs::symlink("nowhere", d.join("a/link")).unwrap();
         transfer(&[d.join("a/one.txt")], &d.join("b"), false).unwrap();
-        assert_eq!(std::fs::read_to_string(d.join("b/one.txt")).unwrap(), "other");
-        assert_eq!(std::fs::read_to_string(d.join("b/one (2).txt")).unwrap(), "1");
+        assert_eq!(
+            std::fs::read_to_string(d.join("b/one.txt")).unwrap(),
+            "other"
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.join("b/one (2).txt")).unwrap(),
+            "1"
+        );
         transfer(&[d.join("a")], &d.join("b"), true).unwrap();
-        assert!(!there(&d.join("a")) && d.join("b/a/in/two").is_file() && there(&d.join("b/a/link")));
-        assert!(transfer(&[d.join("b")], &d.join("b/a"), true).unwrap_err().contains("inside itself"));
+        assert!(
+            !there(&d.join("a")) && d.join("b/a/in/two").is_file() && there(&d.join("b/a/link"))
+        );
+        assert!(
+            transfer(&[d.join("b")], &d.join("b/a"), true)
+                .unwrap_err()
+                .contains("inside itself")
+        );
         assert!(transfer(&[d.join("gone")], &d, false).is_err());
-        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "nothing half copied stays");
+        assert_eq!(
+            std::fs::read_dir(&d).unwrap().count(),
+            1,
+            "nothing half copied stays"
+        );
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -328,14 +511,33 @@ mod tests {
         }
         std::fs::create_dir_all(d.join("Zoo/deep")).unwrap();
         std::fs::write(d.join("Zoo/deep/b2.txt"), "").unwrap();
-        let names = |o, h, w| listing(&d, o, h, w).unwrap().into_iter().map(|e| e.name).collect::<Vec<_>>();
-        assert_eq!(names(Order::Name, false, ""), ["Zoo", "A.JPG", "b.txt", "z.mp3"]);
-        assert_eq!(names(Order::Large, true, ""), ["Zoo", ".hidden", "b.txt", "z.mp3", "A.JPG"]);
+        let names = |o, h, w| {
+            listing(&d, o, h, w)
+                .unwrap()
+                .into_iter()
+                .map(|e| e.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(Order::Name, false, ""),
+            ["Zoo", "A.JPG", "b.txt", "z.mp3"]
+        );
+        assert_eq!(
+            names(Order::Large, true, ""),
+            ["Zoo", ".hidden", "b.txt", "z.mp3", "A.JPG"]
+        );
         assert_eq!(names(Order::Name, false, "B .tx"), ["b.txt", "b2.txt"]);
         assert!(listing(&d.join("none"), Order::Name, false, "").is_err());
-        assert!(!rename(&d.join("b.txt"), "z.mp3") && !rename(&d.join("b.txt"), "a/b") && rename(&d.join("b.txt"), "c.txt"));
+        assert!(
+            !rename(&d.join("b.txt"), "z.mp3")
+                && !rename(&d.join("b.txt"), "a/b")
+                && rename(&d.join("b.txt"), "c.txt")
+        );
         assert!(make(&d, "new") && !make(&d, "new") && !make(&d, ".."));
-        assert_eq!((bytes(999), bytes(1500), bytes(123_456_789)), ("999 B".into(), "1.5 kB".into(), "123 MB".into()));
+        assert_eq!(
+            (bytes(999), bytes(1500), bytes(123_456_789)),
+            ("999 B".into(), "1.5 kB".into(), "123 MB".into())
+        );
         std::fs::remove_dir_all(d).unwrap();
     }
 }

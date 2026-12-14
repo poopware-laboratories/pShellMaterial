@@ -4,7 +4,10 @@
 /// How long movements take, in percent of the usual time.
 static SLOWER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
 pub fn set_scale(s: f32) {
-    SLOWER.store((s.clamp(0.0, 3.0) * 100.0) as u32, std::sync::atomic::Ordering::Relaxed);
+    SLOWER.store(
+        (s.clamp(0.0, 3.0) * 100.0) as u32,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 pub fn scale() -> f32 {
@@ -24,7 +27,13 @@ pub struct Spring {
 impl Spring {
     /// `near` is how close to the target counts as there.
     pub const fn new(x: f32, speed: f32, near: f32) -> Self {
-        Self { x, v: 0.0, to: x, speed, near }
+        Self {
+            x,
+            v: 0.0,
+            to: x,
+            speed,
+            near,
+        }
     }
     pub fn jump(&mut self, x: f32) {
         (self.x, self.to, self.v) = (x, x, 0.0);
@@ -76,9 +85,21 @@ impl Roll {
         (self.v, self.to) = (0.0, None);
     }
     pub fn step(&mut self, dt: f32) {
-        let edge = if self.x < 0.0 { Some(0.0) } else if self.x > self.max { Some(self.max) } else { None };
+        let edge = if self.x < 0.0 {
+            Some(0.0)
+        } else if self.x > self.max {
+            Some(self.max)
+        } else {
+            None
+        };
         if let Some(to) = edge.or(self.to) {
-            let mut s = Spring { x: self.x, v: self.v, to, speed: 16.0, near: 0.5 };
+            let mut s = Spring {
+                x: self.x,
+                v: self.v,
+                to,
+                speed: 16.0,
+                near: 0.5,
+            };
             s.step(dt);
             (self.x, self.v) = (s.x, s.v);
             if !s.moving() {
@@ -109,10 +130,16 @@ impl Speed {
         self.0.push((t, x, y));
     }
     pub fn get(&self, now: f64) -> (f32, f32) {
-        let (Some(a), Some(b)) = (self.0.first(), self.0.last()) else { return (0.0, 0.0) };
+        let (Some(a), Some(b)) = (self.0.first(), self.0.last()) else {
+            return (0.0, 0.0);
+        };
         let dt = (b.0 - a.0) as f32;
         // A finger that rested before leaving was not flinging.
-        if dt < 0.008 || now - b.0 > 0.08 { (0.0, 0.0) } else { ((b.1 - a.1) / dt, (b.2 - a.2) / dt) }
+        if dt < 0.008 || now - b.0 > 0.08 {
+            (0.0, 0.0)
+        } else {
+            ((b.1 - a.1) / dt, (b.2 - a.2) / dt)
+        }
     }
 }
 
@@ -138,7 +165,11 @@ mod tests {
 
     #[test]
     fn rolling_stops_inside() {
-        let mut r = Roll { v: 9000.0, max: 500.0, ..Default::default() };
+        let mut r = Roll {
+            v: 9000.0,
+            max: 500.0,
+            ..Default::default()
+        };
         for _ in 0..300 {
             r.step(0.016);
         }

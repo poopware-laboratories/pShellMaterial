@@ -14,16 +14,37 @@ pub enum Key {
 }
 
 /// The kernel's codes of the keys that write something, on an American keyboard.
-const ROWS: [(u16, &str, &str); 4] = [(2, "1234567890-=", "!@#$%^&*()_+"), (16, "qwertyuiop[]", "QWERTYUIOP{}"), (30, "asdfghjkl;'`", "ASDFGHJKL:\"~"), (43, "\\zxcvbnm,./", "|ZXCVBNM<>?")];
+const ROWS: [(u16, &str, &str); 4] = [
+    (2, "1234567890-=", "!@#$%^&*()_+"),
+    (16, "qwertyuiop[]", "QWERTYUIOP{}"),
+    (30, "asdfghjkl;'`", "ASDFGHJKL:\"~"),
+    (43, "\\zxcvbnm,./", "|ZXCVBNM<>?"),
+];
 /// The key for a letter, and whether it needs Shift.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn key_for(c: char) -> Option<(u32, bool)> {
-    let find = |(from, plain, shifted): (u16, &str, &str)| [(plain, false), (shifted, true)].into_iter().find_map(|(row, shift)| Some(((from as usize + row.find(c)?) as u32, shift)));
-    if c == ' ' { Some((57, false)) } else { ROWS.into_iter().find_map(find) }
+    let find = |(from, plain, shifted): (u16, &str, &str)| {
+        [(plain, false), (shifted, true)]
+            .into_iter()
+            .find_map(|(row, shift)| Some(((from as usize + row.find(c)?) as u32, shift)))
+    };
+    if c == ' ' {
+        Some((57, false))
+    } else {
+        ROWS.into_iter().find_map(find)
+    }
 }
 fn char_for(code: u16, shift: bool) -> Option<char> {
-    let find = |(from, plain, shifted): (u16, &str, &str)| if shift { shifted } else { plain }.chars().nth(code.checked_sub(from)? as usize);
-    if code == 57 { Some(' ') } else { ROWS.into_iter().find_map(find) }
+    let find = |(from, plain, shifted): (u16, &str, &str)| {
+        if shift { shifted } else { plain }
+            .chars()
+            .nth(code.checked_sub(from)? as usize)
+    };
+    if code == 57 {
+        Some(' ')
+    } else {
+        ROWS.into_iter().find_map(find)
+    }
 }
 
 /// Who gets what is typed.
@@ -54,16 +75,33 @@ pub struct Keys {
 
 impl Keys {
     pub fn new() -> Keys {
-        Keys { up: Spring::new(0.0, 22.0, 0.5), to: Typing::Nobody, list: vec![], shift: 0, shift_at: -1.0, page: 0, hard: (false, false), down: vec![] }
+        Keys {
+            up: Spring::new(0.0, 22.0, 0.5),
+            to: Typing::Nobody,
+            list: vec![],
+            shift: 0,
+            shift_at: -1.0,
+            page: 0,
+            hard: (false, false),
+            down: vec![],
+        }
     }
 }
 
-const PAGES: [[&str; 3]; 3] = [["qwertyuiop", "asdfghjkl", "zxcvbnm"], ["1234567890", "@#$%&-+()", "*\"':;!?"], ["~`|<>[]{}^", "€£¥°§_=/\\", "«»¿¡…–•"]];
+const PAGES: [[&str; 3]; 3] = [
+    ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
+    ["1234567890", "@#$%&-+()", "*\"':;!?"],
+    ["~`|<>[]{}^", "€£¥°§_=/\\", "«»¿¡…–•"],
+];
 
 impl Launcher {
     fn key_row(&self) -> i32 {
-        let factor=self.cfg.all["kbdHeight"].as_f64().unwrap_or(1.).clamp(0.8,1.3) as f32;
-        self.px(56.*factor).min(((self.h-self.d.status-self.nav()-self.px(132.))/4).max(self.px(30.)))
+        let factor = self.cfg.all["kbdHeight"]
+            .as_f64()
+            .unwrap_or(1.)
+            .clamp(0.8, 1.3) as f32;
+        self.px(56. * factor)
+            .min(((self.h - self.d.status - self.nav() - self.px(132.)) / 4).max(self.px(30.)))
     }
 
     pub(super) fn keys_height(&self) -> i32 {
@@ -78,7 +116,15 @@ impl Launcher {
         let mut put = |line: i32, at: &mut f32, wide: f32, k: Key| {
             let x = side + (*at * unit) as i32;
             *at += wide;
-            self.keys.list.push((Rect::new(x, self.k.round() as i32 * 6 + line * row, side + (*at * unit) as i32 - x, row), k));
+            self.keys.list.push((
+                Rect::new(
+                    x,
+                    self.k.round() as i32 * 6 + line * row,
+                    side + (*at * unit) as i32 - x,
+                    row,
+                ),
+                k,
+            ));
         };
         for (i, l) in PAGES[self.keys.page].iter().enumerate() {
             let mut at = [0.0, 0.5, 1.5][i];
@@ -93,7 +139,14 @@ impl Launcher {
             }
         }
         let mut at = 0.0;
-        for (wide, k) in [(1.5, Key::Symbols), (1.0, Key::Hide), (1.0, Key::Char(',')), (4.0, Key::Char(' ')), (1.0, Key::Char('.')), (1.5, Key::Enter)] {
+        for (wide, k) in [
+            (1.5, Key::Symbols),
+            (1.0, Key::Hide),
+            (1.0, Key::Char(',')),
+            (4.0, Key::Char(' ')),
+            (1.0, Key::Char('.')),
+            (1.5, Key::Enter),
+        ] {
             put(3, &mut at, wide, k);
         }
         let back = 0xff00_0000 | self.theme.container;
@@ -110,7 +163,9 @@ impl Launcher {
     }
 
     fn draw_key(&mut self, i: usize, pressed: bool) {
-        let Some(&(all, key)) = self.keys.list.get(i) else { return };
+        let Some(&(all, key)) = self.keys.list.get(i) else {
+            return;
+        };
         let (gx, gy) = (self.px(3.0), self.px(4.0));
         let r = Rect::new(all.x + gx, all.y + gy, all.w - 2 * gx, all.h - 2 * gy);
         let t = &self.theme;
@@ -119,23 +174,53 @@ impl Launcher {
         let (mut back, ink) = match key {
             Key::Enter => (t.primary, t.on_primary),
             _ if lit => (t.primary_container, t.text),
-            _ if plain => (if t.dark { t.container_highest } else { t.surface }, t.text),
-            _ => (if t.dark { t.container_high } else { t.secondary_container }, t.text),
+            _ if plain => (
+                if t.dark {
+                    t.container_highest
+                } else {
+                    t.surface
+                },
+                t.text,
+            ),
+            _ => (
+                if t.dark {
+                    t.container_high
+                } else {
+                    t.secondary_container
+                },
+                t.text,
+            ),
         };
         if pressed {
             back = mix(back, ink, 0.25);
         }
-        if plain && !pressed && !self.cfg.on("kbdBorders") {back=t.container;}
+        if plain && !pressed && !self.cfg.on("kbdBorders") {
+            back = t.container;
+        }
         let under = 0xff00_0000 | t.container;
         let (word, glyph) = match key {
             Key::Char(' ') => (String::new(), ""),
             Key::Char(c) => (self.cased(c).to_string(), ""),
             Key::Symbols => (if self.keys.page == 0 { "?123" } else { "ABC" }.into(), ""),
-            Key::Shift if self.keys.page == 0 => (String::new(), if self.keys.shift == 2 { "keyboard_capslock" } else { "shift" }),
+            Key::Shift if self.keys.page == 0 => (
+                String::new(),
+                if self.keys.shift == 2 {
+                    "keyboard_capslock"
+                } else {
+                    "shift"
+                },
+            ),
             Key::Shift => (if self.keys.page == 1 { "=\\<" } else { "?123" }.into(), ""),
             Key::Back => (String::new(), "backspace"),
             Key::Hide => (String::new(), "keyboard_hide"),
-            Key::Enter => (String::new(), if self.keys.to == Typing::Search { "search" } else { "keyboard_return" }),
+            Key::Enter => (
+                String::new(),
+                if self.keys.to == Typing::Search {
+                    "search"
+                } else {
+                    "keyboard_return"
+                },
+            ),
         };
         let s = &mut self.layers[Id::Keys as usize].s;
         s.clear(all, under);
@@ -143,16 +228,32 @@ impl Launcher {
         if !word.is_empty() {
             let size = if plain { 21.0 } else { 15.0 } * self.k;
             let l = self.text.line(&word, size, Weight::Regular, r.w as f32);
-            self.text.draw(s, &l, r.x as f32 + (r.w as f32 - l.width) / 2.0, r.y as f32 + r.h as f32 / 2.0 + size * 0.35, 0xff00_0000 | ink);
+            self.text.draw(
+                s,
+                &l,
+                r.x as f32 + (r.w as f32 - l.width) / 2.0,
+                r.y as f32 + r.h as f32 / 2.0 + size * 0.35,
+                0xff00_0000 | ink,
+            );
         } else if !glyph.is_empty() {
             let g = icons::glyph(glyph, (22.0 * self.k) as i32, ink);
-            s.draw(&g, g.bounds(), r.x + (r.w - g.w) / 2, r.y + (r.h - g.h) / 2, 1.0);
+            s.draw(
+                &g,
+                g.bounds(),
+                r.x + (r.w - g.w) / 2,
+                r.y + (r.h - g.h) / 2,
+                1.0,
+            );
         }
         self.drew(Id::Keys, all);
     }
 
     fn cased(&self, c: char) -> char {
-        if self.keys.shift > 0 && self.keys.page == 0 { c.to_uppercase().next().unwrap_or(c) } else { c }
+        if self.keys.shift > 0 && self.keys.page == 0 {
+            c.to_uppercase().next().unwrap_or(c)
+        } else {
+            c
+        }
     }
 
     pub fn show_keys(&mut self, to: Typing) {
@@ -190,8 +291,14 @@ impl Launcher {
         let y = y - (self.h as f32 - self.keys.up.x);
         match what {
             Touch::Down => {
-                let Some(i) = self.keys.list.iter().position(|k| k.0.has(x, y)) else { return };
-                let again = if self.keys.list[i].1 == Key::Back { self.clock + 0.4 } else { f64::MAX };
+                let Some(i) = self.keys.list.iter().position(|k| k.0.has(x, y)) else {
+                    return;
+                };
+                let again = if self.keys.list[i].1 == Key::Back {
+                    self.clock + 0.4
+                } else {
+                    f64::MAX
+                };
                 // Two thumbs: the first key counts as soon as the second goes down.
                 for (_, k, _) in std::mem::take(&mut self.keys.down) {
                     self.let_go(k);
@@ -219,7 +326,9 @@ impl Launcher {
 
     fn let_go(&mut self, i: usize) {
         self.draw_key(i, false);
-        let Some(&(_, key)) = self.keys.list.get(i) else { return };
+        let Some(&(_, key)) = self.keys.list.get(i) else {
+            return;
+        };
         match key {
             Key::Back => {} // already did it
             Key::Shift if self.keys.page > 0 => {
@@ -228,7 +337,13 @@ impl Launcher {
             }
             Key::Shift => {
                 let twice = self.clock - self.keys.shift_at < 0.35;
-                self.keys.shift = if self.keys.shift == 0 { 1 } else if twice && self.keys.shift == 1 { 2 } else { 0 };
+                self.keys.shift = if self.keys.shift == 0 {
+                    1
+                } else if twice && self.keys.shift == 1 {
+                    2
+                } else {
+                    0
+                };
                 self.keys.shift_at = self.clock;
                 self.draw_keys();
             }
@@ -280,7 +395,11 @@ impl Launcher {
     fn written(&self, code: u16) -> Option<char> {
         let (shift, caps) = self.keys.hard;
         let c = char_for(code, shift)?;
-        Some(if caps && c.is_ascii_alphabetic() { (c as u8 ^ 32) as char } else { c })
+        Some(if caps && c.is_ascii_alphabetic() {
+            (c as u8 ^ 32) as char
+        } else {
+            c
+        })
     }
     /// A key of a real keyboard, which is taken for an American one.
     pub fn hard_key(&mut self, code: u16, v: i32) {
@@ -296,9 +415,16 @@ impl Launcher {
             self.set_screen(true);
         }
         if code == META && v == 1 && !self.locked() {
-            return if self.window.is_some() { self.leave_window() } else { self.home() };
+            return if self.window.is_some() {
+                self.leave_window()
+            } else {
+                self.home()
+            };
         }
-        let app = self.window.as_ref().is_some_and(|w| !w.id.starts_with('@')) && !self.locked() && self.shade.open.x == 0.0 && !self.recents.on;
+        let app = self.window.as_ref().is_some_and(|w| !w.id.starts_with('@'))
+            && !self.locked()
+            && self.shade.open.x == 0.0
+            && !self.recents.on;
         if app {
             if v == 1 {
                 self.hide_app_keys(); // no need for two
@@ -357,11 +483,24 @@ impl Launcher {
     /// Which apps the list shows for what was typed: names that start with it first, then words that do, then any part.
     pub(super) fn search(&mut self) {
         let q = self.query.trim().to_lowercase();
-        let mut found: Vec<(u8, usize)> = self.apps.iter().enumerate().filter_map(|(i, a)| {
-            let n = a.name.to_lowercase();
-            let rank = if n.starts_with(&q) { 0 } else if n.split_whitespace().any(|w| w.starts_with(&q)) { 1 } else if n.contains(&q) { 2 } else { return None };
-            Some((rank, i))
-        }).collect();
+        let mut found: Vec<(u8, usize)> = self
+            .apps
+            .iter()
+            .enumerate()
+            .filter_map(|(i, a)| {
+                let n = a.name.to_lowercase();
+                let rank = if n.starts_with(&q) {
+                    0
+                } else if n.split_whitespace().any(|w| w.starts_with(&q)) {
+                    1
+                } else if n.contains(&q) {
+                    2
+                } else {
+                    return None;
+                };
+                Some((rank, i))
+            })
+            .collect();
         found.sort();
         self.listed = found.into_iter().map(|f| f.1).collect();
         self.unlight();

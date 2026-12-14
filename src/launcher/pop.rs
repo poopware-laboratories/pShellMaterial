@@ -43,10 +43,22 @@ impl Launcher {
     pub(super) fn announce(&mut self, n: &Note) {
         let quiet = self.cfg.on("dnd") && !n.urgent;
         if !quiet {
-            self.sound(match n.from.as_str() { "clock" => "alarm-clock-elapsed", "messages" => "message-new-sms", _ => "message-new-instant" });
+            self.sound(match n.from.as_str() {
+                "clock" => "alarm-clock-elapsed",
+                "messages" => "message-new-sms",
+                _ => "message-new-instant",
+            });
         }
-        let own = self.front().is_some_and(|f| f.trim_start_matches('@') == n.from);
-        if quiet || own || !self.cfg.on("headsUp") || self.lock.on || self.lock.dark || self.shade.open.x > 0.0 {
+        let own = self
+            .front()
+            .is_some_and(|f| f.trim_start_matches('@') == n.from);
+        if quiet
+            || own
+            || !self.cfg.on("headsUp")
+            || self.lock.on
+            || self.lock.dark
+            || self.shade.open.x > 0.0
+        {
             return;
         }
         let k = self.k;
@@ -57,7 +69,11 @@ impl Launcher {
         s.round(s.bounds(), 26.0 * k, 0xff00_0000 | t.container_high);
         let one = |t: &str| t.replace('\n', " ");
         let (x, max) = (20.0 * k, w as f32 - 40.0 * k);
-        for (text, size, y, ink, weight) in [(&n.app, 12.0, 22.0, t.primary, Weight::Medium), (&n.title, 15.0, 43.0, t.text, Weight::Medium), (&n.body, 13.5, 63.0, t.text_dim, Weight::Regular)] {
+        for (text, size, y, ink, weight) in [
+            (&n.app, 12.0, 22.0, t.primary, Weight::Medium),
+            (&n.title, 15.0, 43.0, t.text, Weight::Medium),
+            (&n.body, 13.5, 63.0, t.text_dim, Weight::Regular),
+        ] {
             let l = self.text.line(&one(text), size * k, weight, max);
             self.text.draw(&mut s, &l, x, y * k, 0xff00_0000 | ink);
         }
@@ -73,7 +89,8 @@ impl Launcher {
     /// Over everything else that may be there at the moment.
     pub(super) fn popped(&self) -> Option<Rect> {
         let b = self.layers[Id::Level as usize].s.bounds();
-        (self.pop.until > self.clock && self.shade.open.x <= 0.0 && !self.lock.on).then(|| Rect::new((self.w - b.w) / 2, self.d.status + self.px(4.0), b.w, b.h))
+        (self.pop.until > self.clock && self.shade.open.x <= 0.0 && !self.lock.on)
+            .then(|| Rect::new((self.w - b.w) / 2, self.d.status + self.px(4.0), b.w, b.h))
     }
     pub(super) fn pop_touch(&mut self, what: Touch, x: f32, y: f32) {
         match what {
@@ -83,7 +100,9 @@ impl Launcher {
             }
             Touch::Move => {}
             _ => {
-                let Some((x0, y0)) = self.pop.from.take() else { return };
+                let Some((x0, y0)) = self.pop.from.take() else {
+                    return;
+                };
                 let far = (x - x0).hypot(y - y0) > 20.0 * self.k;
                 self.pop.until = 0.0;
                 if !far && what == Touch::Up && self.pop.note != 0 {
@@ -103,8 +122,17 @@ impl Launcher {
 
     /// Looks what is going on, for the status bar. Called every second.
     pub(super) fn activity(&mut self) {
-        let left = self.watch.end.map(|e| (e - self.clock).max(0.0).ceil() as i64);
-        let clock = |s: i64| if s < 3600 { format!("{}:{:02}", s / 60, s % 60) } else { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) };
+        let left = self
+            .watch
+            .end
+            .map(|e| (e - self.clock).max(0.0).ceil() as i64);
+        let clock = |s: i64| {
+            if s < 3600 {
+                format!("{}:{:02}", s / 60, s % 60)
+            } else {
+                format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+            }
+        };
         let now = if !self.cfg.on("island") {
             None
         } else if let Some(c) = &self.line.call {
@@ -112,16 +140,28 @@ impl Launcher {
         } else if let Some(s) = left {
             (self.front() != Some(timepiece::ID)).then(|| ("timer", clock(s), "clock"))
         } else {
-            self.pop.media.as_ref().filter(|m| m.playing).map(|m| ("music_note", m.title.clone(), ""))
+            self.pop
+                .media
+                .as_ref()
+                .filter(|m| m.playing)
+                .map(|m| ("music_note", m.title.clone(), ""))
         };
         if now != self.pop.doing {
             self.pop.doing = now;
             self.status_changed();
         }
-        let ringing = self.line.call.as_ref().is_some_and(|c| c.state == crate::services::line::State::Incoming);
+        let ringing = self
+            .line
+            .call
+            .as_ref()
+            .is_some_and(|c| c.state == crate::services::line::State::Incoming);
         if ringing != self.pop.ringing {
             self.pop.ringing = ringing;
-            if ringing { self.sound("phone-incoming-call") } else { self.actions.push(Action::Quiet("phone-incoming-call")) }
+            if ringing {
+                self.sound("phone-incoming-call")
+            } else {
+                self.actions.push(Action::Quiet("phone-incoming-call"))
+            }
         }
     }
     /// A tap on the status bar.
@@ -142,15 +182,31 @@ impl Launcher {
 
     /// The charger came or went, or the battery runs low.
     pub(super) fn power_changed(&mut self) {
-        let Some((level, plugged)) = self.battery else { return };
-        if self.pop.plugged.replace(plugged).is_some_and(|p| p != plugged) {
-            self.sound(if plugged { "power-plug" } else { "power-unplug" });
+        let Some((level, plugged)) = self.battery else {
+            return;
+        };
+        if self
+            .pop
+            .plugged
+            .replace(plugged)
+            .is_some_and(|p| p != plugged)
+        {
+            self.sound(if plugged {
+                "power-plug"
+            } else {
+                "power-unplug"
+            });
         }
         if plugged || level > 20 {
             self.pop.warned = false;
         } else if level <= 15 && !self.pop.warned {
             self.pop.warned = true;
-            self.local_note("Battery", "", &format!("{level}% left"), "Connect the charger soon");
+            self.local_note(
+                "Battery",
+                "",
+                &format!("{level}% left"),
+                "Connect the charger soon",
+            );
         }
     }
 }

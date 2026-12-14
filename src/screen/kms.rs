@@ -2,15 +2,18 @@
 //! The real screen. Each layer of the launcher becomes a plane of the display controller where that is
 //! possible; where it isn't, the processor puts them together.
 
-use crate::launcher::{Action, Change, Id, LAYERS, Launcher, Put, Touch, Typing};
 use crate::draw::surface::{Rect, Surface};
+use crate::launcher::{Action, Change, Id, LAYERS, Launcher, Put, Touch, Typing};
 use crate::screen::touch::{self, Event};
-use crate::services::system::{Device, Report};
-use crate::screen::wl::{News, Server};
 use crate::screen::turn::{self, Spin, Turn};
+use crate::screen::wl::{News, Server};
+use crate::services::system::{Device, Report};
 use crate::{Options, act, apps::App, clock, config::Config};
 use drm::buffer::{Buffer, DrmFourcc};
-use drm::control::{AtomicCommitFlags as Flags, Device as _, Event as Flip, PlaneType, atomic::AtomicModeReq, connector, crtc, dumbbuffer::DumbBuffer, framebuffer, plane, property};
+use drm::control::{
+    AtomicCommitFlags as Flags, Device as _, Event as Flip, PlaneType, atomic::AtomicModeReq,
+    connector, crtc, dumbbuffer::DumbBuffer, framebuffer, plane, property,
+};
 use drm::{ClientCapability, Device as _};
 use std::collections::HashMap;
 use std::fs::File;
@@ -71,7 +74,13 @@ impl Screen {
     fn open() -> Result<Screen, String> {
         let mut last = "no screen found".to_string();
         for i in 0..4 {
-            let Ok(f) = File::options().read(true).write(true).open(format!("/dev/dri/card{i}")) else { continue };
+            let Ok(f) = File::options()
+                .read(true)
+                .write(true)
+                .open(format!("/dev/dri/card{i}"))
+            else {
+                continue;
+            };
             match Self::on(Card(f)) {
                 Ok(s) => return Ok(s),
                 Err(e) => last = e,
@@ -81,18 +90,49 @@ impl Screen {
     }
 
     fn on(card: Card) -> Result<Screen, String> {
-        card.set_client_capability(ClientCapability::UniversalPlanes, true).map_err(text)?;
-        card.set_client_capability(ClientCapability::Atomic, true).map_err(text)?;
+        card.set_client_capability(ClientCapability::UniversalPlanes, true)
+            .map_err(text)?;
+        card.set_client_capability(ClientCapability::Atomic, true)
+            .map_err(text)?;
         let res = card.resource_handles().map_err(text)?;
-        let con = res.connectors().iter().filter_map(|c| card.get_connector(*c, false).ok()).find(|c| c.state() == connector::State::Connected && !c.modes().is_empty()).ok_or("nothing is connected")?;
+        let con = res
+            .connectors()
+            .iter()
+            .filter_map(|c| card.get_connector(*c, false).ok())
+            .find(|c| c.state() == connector::State::Connected && !c.modes().is_empty())
+            .ok_or("nothing is connected")?;
         let mode = con.modes()[0];
         // Stay with the controller that shows the picture now, if there is one.
-        let now = con.current_encoder().and_then(|e| card.get_encoder(e).ok()).and_then(|e| e.crtc());
-        let crtc = now.or_else(|| con.encoders().iter().filter_map(|e| card.get_encoder(*e).ok()).flat_map(|e| res.filter_crtcs(e.possible_crtcs())).next()).ok_or("nothing drives this screen")?;
-        let named = |card: &Card, set: drm::control::PropertyValueSet| -> Result<HashMap<String, (property::Handle, u64)>, String> {
-            Ok(set.iter().filter_map(|(&id, &v)| Some((card.get_property(id).ok()?.name().to_str().ok()?.to_owned(), (id, v)))).collect())
+        let now = con
+            .current_encoder()
+            .and_then(|e| card.get_encoder(e).ok())
+            .and_then(|e| e.crtc());
+        let crtc = now
+            .or_else(|| {
+                con.encoders()
+                    .iter()
+                    .filter_map(|e| card.get_encoder(*e).ok())
+                    .flat_map(|e| res.filter_crtcs(e.possible_crtcs()))
+                    .next()
+            })
+            .ok_or("nothing drives this screen")?;
+        let named = |card: &Card,
+                     set: drm::control::PropertyValueSet|
+         -> Result<HashMap<String, (property::Handle, u64)>, String> {
+            Ok(set
+                .iter()
+                .filter_map(|(&id, &v)| {
+                    Some((
+                        card.get_property(id).ok()?.name().to_str().ok()?.to_owned(),
+                        (id, v),
+                    ))
+                })
+                .collect())
         };
-        let driver = card.get_driver().map(|d| d.name().to_string_lossy().into_owned()).unwrap_or_default();
+        let driver = card
+            .get_driver()
+            .map(|d| d.name().to_string_lossy().into_owned())
+            .unwrap_or_default();
         let mut planes = vec![];
         for id in card.plane_handles().map_err(text)? {
             let info = card.get_plane(id).map_err(text)?;
@@ -103,7 +143,13 @@ impl Screen {
             let kind = p.get("type").map_or(0, |t| t.1);
             // Real cursor planes are small. On the first Tegras the third ordinary plane only has that name.
             if kind != PlaneType::Cursor as u32 as u64 || driver == "tegra" {
-                planes.push((kind != PlaneType::Primary as u32 as u64, Plane { id, props: p.into_iter().map(|(k, v)| (k, v.0)).collect() }));
+                planes.push((
+                    kind != PlaneType::Primary as u32 as u64,
+                    Plane {
+                        id,
+                        props: p.into_iter().map(|(k, v)| (k, v.0)).collect(),
+                    },
+                ));
             }
         }
         planes.sort_by_key(|p| p.0);
@@ -113,55 +159,121 @@ impl Screen {
         }
         let (w, h) = (mode.size().0 as i32, mode.size().1 as i32);
         let layered = planes.len() >= 3 && std::env::var_os("PSHELL_NO_PLANES").is_none();
-        let mut s = Screen { w, h, crtc, con: con.handle(), planes, straight: driver == "tegra", layered, card, pictures: Default::default(), whole: vec![], turn: Turn { n: 0, on: Rect::new(0, 0, w, h) }, halves: vec![], can_grow: layered, composite: Surface::default(), front: 0 };
-        let first = s.picture(w,h,true)?;
+        let mut s = Screen {
+            w,
+            h,
+            crtc,
+            con: con.handle(),
+            planes,
+            straight: driver == "tegra",
+            layered,
+            card,
+            pictures: Default::default(),
+            whole: vec![],
+            turn: Turn {
+                n: 0,
+                on: Rect::new(0, 0, w, h),
+            },
+            halves: vec![],
+            can_grow: layered,
+            composite: Surface::default(),
+            front: 0,
+        };
+        let first = s.picture(w, h, true)?;
         s.whole.push(first);
         // Light the screen with an empty picture; everything after this only changes planes.
         let mut r = AtomicModeReq::new();
         let cp = named(&s.card, s.card.get_properties(con.handle()).map_err(text)?)?;
         let rp = named(&s.card, s.card.get_properties(crtc).map_err(text)?)?;
         let blob = s.card.create_property_blob(&mode).map_err(text)?;
-        r.add_property(con.handle(), cp.get("CRTC_ID").ok_or("no CRTC_ID")?.0, property::Value::CRTC(Some(crtc)));
+        r.add_property(
+            con.handle(),
+            cp.get("CRTC_ID").ok_or("no CRTC_ID")?.0,
+            property::Value::CRTC(Some(crtc)),
+        );
         r.add_property(crtc, rp.get("MODE_ID").ok_or("no MODE_ID")?.0, blob);
-        r.add_property(crtc, rp.get("ACTIVE").ok_or("no ACTIVE")?.0, property::Value::Boolean(true));
+        r.add_property(
+            crtc,
+            rp.get("ACTIVE").ok_or("no ACTIVE")?.0,
+            property::Value::Boolean(true),
+        );
         let all = Rect::new(0, 0, w, h);
         s.plane(&mut r, 0, Some((s.whole[0].fb, all, all)))?;
         for i in 1..s.planes.len() {
             s.plane(&mut r, i, None)?;
         }
-        s.card.atomic_commit(Flags::ALLOW_MODESET, r).map_err(|e| format!("can't take over the screen: {e}"))?;
-        eprintln!("{driver} {w}x{h}, {} planes, {}", s.planes.len(), if s.layered { "layers in hardware" } else { "layers put together by the processor" });
+        s.card
+            .atomic_commit(Flags::ALLOW_MODESET, r)
+            .map_err(|e| format!("can't take over the screen: {e}"))?;
+        eprintln!(
+            "{driver} {w}x{h}, {} planes, {}",
+            s.planes.len(),
+            if s.layered {
+                "layers in hardware"
+            } else {
+                "layers put together by the processor"
+            }
+        );
         Ok(s)
     }
 
     /// The backlight, where there is one. Other screens are told to show nothing.
     fn light(&self, on: bool) {
         let mut any = false;
-        for e in std::fs::read_dir("/sys/class/backlight").into_iter().flatten().flatten() {
+        for e in std::fs::read_dir("/sys/class/backlight")
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             any |= std::fs::write(e.path().join("bl_power"), if on { "0" } else { "4" }).is_ok();
         }
         if !any {
-            let Ok(props) = self.card.get_properties(self.con) else { return };
+            let Ok(props) = self.card.get_properties(self.con) else {
+                return;
+            };
             for (&id, _) in props.iter() {
-                if self.card.get_property(id).is_ok_and(|p| p.name().to_bytes() == b"DPMS")
+                if self
+                    .card
+                    .get_property(id)
+                    .is_ok_and(|p| p.name().to_bytes() == b"DPMS")
                     && let Err(e) = self.card.set_property(self.con, id, if on { 0 } else { 3 })
                 {
-                    eprintln!("the screen doesn't turn {}: {e}", if on { "on" } else { "off" });
+                    eprintln!(
+                        "the screen doesn't turn {}: {e}",
+                        if on { "on" } else { "off" }
+                    );
                 }
             }
         }
     }
 
     fn picture(&self, w: i32, h: i32, only_solid: bool) -> Result<Picture, String> {
-        let buffer = self.card.create_dumb_buffer((w as u32, h as u32), DrmFourcc::Argb8888, 32).map_err(|e| format!("no memory for a {w}x{h} layer: {e}"))?;
+        let buffer = self
+            .card
+            .create_dumb_buffer((w as u32, h as u32), DrmFourcc::Argb8888, 32)
+            .map_err(|e| format!("no memory for a {w}x{h} layer: {e}"))?;
         let solid = self.card.add_framebuffer(&buffer, 24, 32).map_err(text)?;
-        let fb = if only_solid { solid } else { self.card.add_framebuffer(&buffer, 32, 32).map_err(text)? };
+        let fb = if only_solid {
+            solid
+        } else {
+            self.card.add_framebuffer(&buffer, 32, 32).map_err(text)?
+        };
         Ok(Picture { buffer, fb, solid })
     }
 
-    fn plane(&self, r: &mut AtomicModeReq, i: usize, show: Option<(framebuffer::Handle, Rect, Rect)>) -> Result<(), String> {
+    fn plane(
+        &self,
+        r: &mut AtomicModeReq,
+        i: usize,
+        show: Option<(framebuffer::Handle, Rect, Rect)>,
+    ) -> Result<(), String> {
         let p = &self.planes[i];
-        let mut set = |k: &str, v: property::Value<'static>| p.props.get(k).map(|id| r.add_property(p.id, *id, v)).ok_or(format!("the screen has no {k}"));
+        let mut set = |k: &str, v: property::Value<'static>| {
+            p.props
+                .get(k)
+                .map(|id| r.add_property(p.id, *id, v))
+                .ok_or(format!("the screen has no {k}"))
+        };
         let Some((fb, from, to)) = show else {
             set("FB_ID", property::Value::Framebuffer(None))?;
             return set("CRTC_ID", property::Value::CRTC(None));
@@ -169,7 +281,12 @@ impl Screen {
         let u = property::Value::UnsignedRange;
         set("FB_ID", property::Value::Framebuffer(Some(fb)))?;
         set("CRTC_ID", property::Value::CRTC(Some(self.crtc)))?;
-        for (k, v) in [("SRC_X", from.x), ("SRC_Y", from.y), ("SRC_W", from.w), ("SRC_H", from.h)] {
+        for (k, v) in [
+            ("SRC_X", from.x),
+            ("SRC_Y", from.y),
+            ("SRC_W", from.w),
+            ("SRC_H", from.h),
+        ] {
             set(k, u((v as u64) << 16))?;
         }
         for (k, v) in [("CRTC_X", to.x), ("CRTC_Y", to.y)] {
@@ -183,8 +300,15 @@ impl Screen {
 
     /// The part of the panel to use for a turn. Beside a camera nothing is drawn.
     fn turned(&self, n: u8, cfg: &Config) -> Turn {
-        let d = if n % 2 == 1 { crate::launcher::cutout::depth(cfg, self.w, self.h) } else { 0 };
-        Turn { n, on: Rect::new(0, d, self.w, self.h - d) }
+        let d = if n % 2 == 1 {
+            crate::launcher::cutout::depth(cfg, self.w, self.h)
+        } else {
+            0
+        };
+        Turn {
+            n,
+            on: Rect::new(0, d, self.w, self.h - d),
+        }
     }
 
     /// Shows one moment of turning.
@@ -192,7 +316,11 @@ impl Screen {
         let bad = |e: String| io::Error::other(e);
         let all = Rect::new(0, 0, self.w, self.h);
         loop {
-            let (w, h) = if self.can_grow { (self.w / 2, self.h / 2) } else { (self.w, self.h) };
+            let (w, h) = if self.can_grow {
+                (self.w / 2, self.h / 2)
+            } else {
+                (self.w, self.h)
+            };
             while self.halves.len() < 2 {
                 let p = self.picture(w, h, true).map_err(bad)?;
                 self.halves.push(p);
@@ -202,13 +330,28 @@ impl Screen {
                 self.composite = Surface::new(w, h);
             }
             s.draw(&mut self.composite, (self.w, self.h));
-            copy(&self.card, &mut self.halves[self.front], &self.composite, Rect::new(0, 0, w, h), false, None)?;
+            copy(
+                &self.card,
+                &mut self.halves[self.front],
+                &self.composite,
+                Rect::new(0, 0, w, h),
+                false,
+                None,
+            )?;
             let mut r = AtomicModeReq::new();
-            self.plane(&mut r, 0, Some((self.halves[self.front].fb, Rect::new(0, 0, w, h), all))).map_err(bad)?;
+            self.plane(
+                &mut r,
+                0,
+                Some((self.halves[self.front].fb, Rect::new(0, 0, w, h), all)),
+            )
+            .map_err(bad)?;
             for i in 1..self.planes.len() {
                 self.plane(&mut r, i, None).map_err(bad)?;
             }
-            match self.card.atomic_commit(Flags::NONBLOCK | Flags::PAGE_FLIP_EVENT, r) {
+            match self
+                .card
+                .atomic_commit(Flags::NONBLOCK | Flags::PAGE_FLIP_EVENT, r)
+            {
                 Err(e) if e.raw_os_error() != Some(libc::EBUSY) && self.can_grow => {
                     self.can_grow = false;
                     self.forget_halves().map_err(bad)?;
@@ -229,9 +372,16 @@ impl Screen {
     fn upload(&mut self, l: &mut Launcher, i: usize) -> Result<(), String> {
         let layer = &mut l.layers[i];
         let t = self.turn;
-        let (w, h) = if t.n % 2 == 0 { (layer.s.w, layer.s.h) } else { (layer.s.h, layer.s.w) };
+        let (w, h) = if t.n % 2 == 0 {
+            (layer.s.w, layer.s.h)
+        } else {
+            (layer.s.h, layer.s.w)
+        };
         let size = (w as u32, h as u32);
-        if self.pictures[i].as_ref().is_some_and(|p| p.buffer.size() != size) {
+        if self.pictures[i]
+            .as_ref()
+            .is_some_and(|p| p.buffer.size() != size)
+        {
             // Not freed while it may still be on the screen: the kernel keeps it until then.
             if let Some(p) = self.pictures[i].take() {
                 if p.solid != p.fb {
@@ -245,9 +395,19 @@ impl Screen {
             self.pictures[i] = Some(self.picture(w, h, false)?);
             layer.damage = vec![layer.s.bounds()];
         }
-        let Some(p) = self.pictures[i].as_mut() else { return Ok(()) };
+        let Some(p) = self.pictures[i].as_mut() else {
+            return Ok(());
+        };
         for r in std::mem::take(&mut layer.damage) {
-            copy(&self.card, p, &layer.s, r, self.straight && !layer.opaque, Some(t)).map_err(text)?;
+            copy(
+                &self.card,
+                p,
+                &layer.s,
+                r,
+                self.straight && !layer.opaque,
+                Some(t),
+            )
+            .map_err(text)?;
         }
         Ok(())
     }
@@ -264,9 +424,14 @@ impl Screen {
             match self.card.atomic_commit(flags, r) {
                 Err(e) if e.raw_os_error() == Some(libc::EBUSY) => return Err(e),
                 // Some displays can't shrink a layer. Then only this is the processor's work.
-                Err(_) if scene.iter().any(|p| (p.from.w, p.from.h) != (p.to.w, p.to.h)) => {}
+                Err(_)
+                    if scene
+                        .iter()
+                        .any(|p| (p.from.w, p.from.h) != (p.to.w, p.to.h)) => {}
                 Err(e) => {
-                    eprintln!("the display refused {scene:?}: {e}. The processor puts the layers together from now on.");
+                    eprintln!(
+                        "the display refused {scene:?}: {e}. The processor puts the layers together from now on."
+                    );
                     self.layered = false;
                 }
                 Ok(()) => return Ok(()),
@@ -274,7 +439,7 @@ impl Screen {
         }
         // Allocate the second scanout buffer only when we actually need software composition.
         if self.whole.len() == 1 {
-            let next = self.picture(self.w,self.h,true).map_err(bad)?;
+            let next = self.picture(self.w, self.h, true).map_err(bad)?;
             self.whole.push(next);
         }
         self.front ^= 1;
@@ -282,19 +447,42 @@ impl Screen {
         let (w, h) = self.turn.size();
         let all = Rect::new(0, 0, w, h);
         let t = Some(self.turn);
-        if let [p] = scene.as_slice() && p.id == Id::App && p.from == all && p.to == all {
-            copy(&self.card,&mut self.whole[self.front], &l.layers[Id::App as usize].s, all, false, t)?;
+        if let [p] = scene.as_slice()
+            && p.id == Id::App
+            && p.from == all
+            && p.to == all
+        {
+            copy(
+                &self.card,
+                &mut self.whole[self.front],
+                &l.layers[Id::App as usize].s,
+                all,
+                false,
+                t,
+            )?;
         } else {
             if (self.composite.w, self.composite.h) != (w, h) {
                 self.composite = Surface::new(w, h);
             }
-            l.compose_scene(&mut self.composite,&scene);
-            copy(&self.card,&mut self.whole[self.front],&self.composite, all, false, t)?;
+            l.compose_scene(&mut self.composite, &scene);
+            copy(
+                &self.card,
+                &mut self.whole[self.front],
+                &self.composite,
+                all,
+                false,
+                t,
+            )?;
         }
         // Software composition always consumes the complete scene.
-        if !self.layered { for layer in &mut l.layers {layer.damage.clear();} }
+        if !self.layered {
+            for layer in &mut l.layers {
+                layer.damage.clear();
+            }
+        }
         let mut r = AtomicModeReq::new();
-        self.plane(&mut r, 0, Some((self.whole[self.front].fb, panel, panel))).map_err(bad)?;
+        self.plane(&mut r, 0, Some((self.whole[self.front].fb, panel, panel)))
+            .map_err(bad)?;
         for i in 1..self.planes.len() {
             self.plane(&mut r, i, None).map_err(bad)?;
         }
@@ -304,10 +492,16 @@ impl Screen {
     fn request(&self, l: &Launcher, scene: &[Put]) -> Result<AtomicModeReq, String> {
         let mut r = AtomicModeReq::new();
         for i in 0..self.planes.len() {
-            let show = scene.get(i).and_then(|p| self.pictures[p.id as usize].as_ref().map(|i| {
-                let s = &l.layers[p.id as usize].s;
-                (if l.solid(p.id) { i.solid } else { i.fb }, self.turn.inside(p.from, s.w, s.h), self.turn.place(p.to))
-            }));
+            let show = scene.get(i).and_then(|p| {
+                self.pictures[p.id as usize].as_ref().map(|i| {
+                    let s = &l.layers[p.id as usize].s;
+                    (
+                        if l.solid(p.id) { i.solid } else { i.fb },
+                        self.turn.inside(p.from, s.w, s.h),
+                        self.turn.place(p.to),
+                    )
+                })
+            });
             self.plane(&mut r, i, show)?;
         }
         Ok(r)
@@ -315,17 +509,37 @@ impl Screen {
 }
 
 /// With a turn, the picture is turned on the way. One that is as large as the screen then goes to its place there.
-fn copy(card: &Card, p: &mut Picture, s: &Surface, r: Rect, straight: bool, t: Option<Turn>) -> io::Result<()> {
+fn copy(
+    card: &Card,
+    p: &mut Picture,
+    s: &Surface,
+    r: Rect,
+    straight: bool,
+    t: Option<Turn>,
+) -> io::Result<()> {
     let pitch = p.buffer.pitch() as usize;
     let size = p.buffer.size();
     let mut map = card.map_dumb_buffer(&mut p.buffer)?;
     if let Some(t) = t.filter(|t| t.n > 0) {
         // Only the picture of the whole screen can be larger than what goes onto it.
-        let own = if t.n % 2 == 0 { (s.w as u32, s.h as u32) } else { (s.h as u32, s.w as u32) };
-        let (dx, dy) = if own == size { (0, 0) } else { (t.on.x, t.on.y) };
+        let own = if t.n % 2 == 0 {
+            (s.w as u32, s.h as u32)
+        } else {
+            (s.h as u32, s.w as u32)
+        };
+        let (dx, dy) = if own == size {
+            (0, 0)
+        } else {
+            (t.on.x, t.on.y)
+        };
         turn::turned(s, r, t, |x, y, px| {
             let at = (y + dy) as usize * pitch + (x + dx) as usize * 4;
-            for (o, c) in map[at..at + px.len() * 4].as_chunks_mut::<4>().0.iter_mut().zip(px) {
+            for (o, c) in map[at..at + px.len() * 4]
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(px)
+            {
                 *o = (if straight { unmultiplied(*c) } else { *c }).to_le_bytes();
             }
         });
@@ -345,7 +559,7 @@ fn copy(card: &Card, p: &mut Picture, s: &Surface, r: Rect, straight: bool, t: O
             for y in r.y as usize..(r.y + r.h) as usize {
                 let x = r.x as usize * 4;
                 let (from, to) = (y * stride + x, y * pitch + x);
-                map[to..to+len].copy_from_slice(&src[from..from+len]);
+                map[to..to + len].copy_from_slice(&src[from..from + len]);
             }
         }
         return Ok(());
@@ -353,7 +567,12 @@ fn copy(card: &Card, p: &mut Picture, s: &Surface, r: Rect, straight: bool, t: O
     let mut line = vec![0u8; r.w as usize * 4];
     for y in r.y..r.y + r.h {
         let i = (y * s.w + r.x) as usize;
-        for (o, &c) in line.as_chunks_mut::<4>().0.iter_mut().zip(&s.px[i..i + r.w as usize]) {
+        for (o, &c) in line
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(&s.px[i..i + r.w as usize])
+        {
             *o = (if straight { unmultiplied(c) } else { c }).to_le_bytes();
         }
         let at = y as usize * pitch + r.x as usize * 4;
@@ -373,7 +592,12 @@ fn unmultiplied(c: u32) -> u32 {
 
 fn battery() -> Option<(u8, bool)> {
     for e in std::fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
-        let read = |f: &str| std::fs::read_to_string(e.path().join(f)).unwrap_or_default().trim().to_owned();
+        let read = |f: &str| {
+            std::fs::read_to_string(e.path().join(f))
+                .unwrap_or_default()
+                .trim()
+                .to_owned()
+        };
         if read("type") == "Battery" && read("scope") != "Device" {
             return Some((read("capacity").parse().ok()?, read("status") == "Charging"));
         }
@@ -384,7 +608,14 @@ fn battery() -> Option<(u8, bool)> {
 /// Whether a wireless card is connected.
 fn wifi() -> bool {
     let read = |p: std::path::PathBuf| std::fs::read_to_string(p).unwrap_or_default();
-    std::fs::read_dir("/sys/class/net").into_iter().flatten().flatten().any(|e| read(e.path().join("uevent")).contains("DEVTYPE=wlan") && read(e.path().join("operstate")).trim() == "up")
+    std::fs::read_dir("/sys/class/net")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| {
+            read(e.path().join("uevent")).contains("DEVTYPE=wlan")
+                && read(e.path().join("operstate")).trim() == "up"
+        })
 }
 
 /// A hand that shows everything once, to measure the frames.
@@ -402,7 +633,12 @@ impl Demo {
             let n = (secs * 80.0) as i32;
             for i in 1..=n {
                 let k = i as f32 / n as f32;
-                steps.push((t + secs * k as f64, Touch::Move, (a.0 + (b.0 - a.0) * k) * w, (a.1 + (b.1 - a.1) * k) * h));
+                steps.push((
+                    t + secs * k as f64,
+                    Touch::Move,
+                    (a.0 + (b.0 - a.0) * k) * w,
+                    (a.1 + (b.1 - a.1) * k) * h,
+                ));
             }
             steps.push((t + secs, Touch::Up, b.0 * w, b.1 * h));
             t += secs + rest;
@@ -429,7 +665,7 @@ extern "C" fn shot(_: libc::c_int) {
 
 pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     let mut screen = Screen::open()?;
-    let scale=o.display_scale(screen.w,screen.h);
+    let scale = o.display_scale(screen.w, screen.h);
     let mut l = Launcher::new(screen.w, screen.h, scale, cfg, apps)?;
     if o.greeter {
         l.greet(crate::users::people::everyone());
@@ -460,11 +696,24 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     if !o.open_settings || !l.open_settings() {
         device.change(Change::Refresh);
     }
-    if !o.greeter && !o.open_settings && !l.cfg.on("setupDone") && matches!(std::env::var("PSHELLMATERIAL_SKIP_SETUP").as_deref(), Err(_) | Ok("" | "0")) {
+    if !o.greeter
+        && !o.open_settings
+        && !l.cfg.on("setupDone")
+        && matches!(
+            std::env::var("PSHELLMATERIAL_SKIP_SETUP").as_deref(),
+            Err(_) | Ok("" | "0")
+        )
+    {
         l.show("setup", "");
     }
     // Nobody is logged in yet at the login screen, so nothing opens there.
-    let mut apps = if o.greeter { None } else { Server::new(l.w, l.h, scale, l.app_area()).inspect_err(|e| eprintln!("apps can't open: {e}")).ok() };
+    let mut apps = if o.greeter {
+        None
+    } else {
+        Server::new(l.w, l.h, scale, l.app_area())
+            .inspect_err(|e| eprintln!("apps can't open: {e}"))
+            .ok()
+    };
     let file = o.state.join("settings.json");
     let written = || std::fs::metadata(&file).and_then(|m| m.modified()).ok();
     let mut saved = written();
@@ -493,7 +742,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             }
         }
         if t >= minute {
-            let (time, day, date) = clock(l.cfg.on("clock24"),l.cfg.on("clockSeconds"));
+            let (time, day, date) = clock(l.cfg.on("clock24"), l.cfg.on("clockSeconds"));
             l.set_time(&time, &day, &date);
             if t >= slow {
                 if std::env::var_os("PSHELL_STILL").is_none() {
@@ -514,9 +763,13 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                     }
                 }
             }
-            minute=t+1.;
+            minute = t + 1.;
         }
-        if o.seconds.is_some_and(|s| t - 1.0 > s) || demo.as_ref().is_some_and(|d| d.next >= d.steps.len() && !moving) {
+        if o.seconds.is_some_and(|s| t - 1.0 > s)
+            || demo
+                .as_ref()
+                .is_some_and(|d| d.next >= d.steps.len() && !moving)
+        {
             break;
         }
         if let Some(on) = &follows {
@@ -526,7 +779,11 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             if n < 4 && l.cfg.on("autoRotate") && spin.is_none() && !waiting && l.calm() {
                 holding.store(u8::MAX, Relaxed);
                 // Nobody holds a phone upside down, and its camera would be in the way.
-                let n = if n == 2 && l.cfg.str("cutout") != "none" && screen.h > screen.w { screen.turn.n } else { n };
+                let n = if n == 2 && l.cfg.str("cutout") != "none" && screen.h > screen.w {
+                    screen.turn.n
+                } else {
+                    n
+                };
                 if n != screen.turn.n {
                     let (from, to) = (screen.turn, screen.turned(n, &l.cfg));
                     let mut old = Surface::new(l.w, l.h);
@@ -594,8 +851,14 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 (Action::Open(p), _) => crate::services::system::open_file(&p),
                 (Action::Run(a), _) => crate::services::system::start(&a),
                 (Action::Close(id), Some(s)) => s.s.close_app(&id),
-                (Action::Sound(e, loud), _) => drop(device.sounds.send(crate::services::sounds::Ask::Play(e, loud))),
-                (Action::Quiet(e), _) => drop(device.sounds.send(crate::services::sounds::Ask::Stop(e))),
+                (Action::Sound(e, loud), _) => drop(
+                    device
+                        .sounds
+                        .send(crate::services::sounds::Ask::Play(e, loud)),
+                ),
+                (Action::Quiet(e), _) => {
+                    drop(device.sounds.send(crate::services::sounds::Ask::Stop(e)))
+                }
                 (Action::Play(what), _) => {
                     if let Some(p) = device.players.clone() {
                         std::thread::spawn(move || p.act(what));
@@ -677,7 +940,10 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             moving = l.tick(t, if was { moved } else { 1.0 / 60.0 });
             last = t;
             if let Some(s) = &mut spin {
-                s.step(if was { moved } else { 1.0 / 60.0 }, crate::draw::motion::scale());
+                s.step(
+                    if was { moved } else { 1.0 / 60.0 },
+                    crate::draw::motion::scale(),
+                );
                 match screen.spin(s) {
                     Ok(()) => waiting = true,
                     Err(e) if e.raw_os_error() == Some(libc::EBUSY) => {}
@@ -687,7 +953,12 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 spins.push(begin.elapsed().as_secs_f64() * 1000.0);
                 if s.done() {
                     if talk {
-                        eprintln!("{} frames of turning, {:.1} ms each, {:.1} at most", spins.len(), spins.iter().sum::<f64>() / spins.len() as f64, spins.iter().fold(0.0, |a: f64, b| a.max(*b)));
+                        eprintln!(
+                            "{} frames of turning, {:.1} ms each, {:.1} at most",
+                            spins.len(),
+                            spins.iter().sum::<f64>() / spins.len() as f64,
+                            spins.iter().fold(0.0, |a: f64, b| a.max(*b))
+                        );
                     }
                     spins.clear();
                     (spin, dirty) = (None, true);
@@ -714,9 +985,29 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 }
             }
         }
-        let mut fds: Vec<libc::pollfd> = std::iter::once(screen.card.0.as_raw_fd()).chain(hands.iter().map(|d| d.file.as_raw_fd())).chain([device.wake.as_raw_fd()]).chain(apps.iter_mut().flat_map(|a| a.fds())).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
-        let next = demo.as_ref().and_then(|d| d.steps.get(d.next)).map_or(f64::MAX, |s| s.0);
-        let rest = if waiting { 100.0 } else if moving { 4.0 } else if apps.as_ref().is_some_and(|a| a.s.waiting()) { 16.0 } else { ((minute.min(next) - now()) * 1000.0).clamp(1.0, 1000.0*l.clock_wait()) };
+        let mut fds: Vec<libc::pollfd> = std::iter::once(screen.card.0.as_raw_fd())
+            .chain(hands.iter().map(|d| d.file.as_raw_fd()))
+            .chain([device.wake.as_raw_fd()])
+            .chain(apps.iter_mut().flat_map(|a| a.fds()))
+            .map(|fd| libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            })
+            .collect();
+        let next = demo
+            .as_ref()
+            .and_then(|d| d.steps.get(d.next))
+            .map_or(f64::MAX, |s| s.0);
+        let rest = if waiting {
+            100.0
+        } else if moving {
+            4.0
+        } else if apps.as_ref().is_some_and(|a| a.s.waiting()) {
+            16.0
+        } else {
+            ((minute.min(next) - now()) * 1000.0).clamp(1.0, 1000.0 * l.clock_wait())
+        };
         // SAFETY: the list outlives the call and its length is right.
         unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, rest as i32) };
         if fds[0].revents & libc::POLLIN != 0 {
@@ -742,7 +1033,10 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             let mut b = [0; 64];
             while (&device.wake).read(&mut b).is_ok_and(|n| n == b.len()) {}
         }
-        if let Some(a) = apps.as_mut().filter(|_| rest[1..].iter().any(|p| p.revents != 0)) {
+        if let Some(a) = apps
+            .as_mut()
+            .filter(|_| rest[1..].iter().any(|p| p.revents != 0))
+        {
             a.read();
         }
         for (d, p) in hands.iter_mut().zip(&fds[1..]) {
@@ -756,13 +1050,33 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
         work.sort_by(f64::total_cmp);
         let (n, all) = (steps.len(), steps.iter().sum::<u32>());
         let late = steps.iter().filter(|s| **s > 1).count();
-        let mut c = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        let mut c = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
         // SAFETY: the kernel fills in the one struct given.
         unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut c) };
         let cpu = c.tv_sec as f64 + c.tv_nsec as f64 / 1e9;
-        println!("{n} frames in {all} refreshes of the screen: {:.1} of 60 fps, {late} late, worst {} refreshes", 60.0 * n as f64 / all as f64, steps.iter().max().unwrap_or(&0));
-        println!("work per frame: {:.2} ms usually, {:.2} ms at worst; {cpu:.1} s of processor time in {:.1} s", work[work.len() / 2], work[work.len() - 1], now() - 1.0);
-        println!("{}", std::fs::read_to_string("/proc/self/status").unwrap_or_default().lines().filter(|l| l.starts_with("VmRSS") || l.starts_with("RssAnon")).collect::<Vec<_>>().join(" "));
+        println!(
+            "{n} frames in {all} refreshes of the screen: {:.1} of 60 fps, {late} late, worst {} refreshes",
+            60.0 * n as f64 / all as f64,
+            steps.iter().max().unwrap_or(&0)
+        );
+        println!(
+            "work per frame: {:.2} ms usually, {:.2} ms at worst; {cpu:.1} s of processor time in {:.1} s",
+            work[work.len() / 2],
+            work[work.len() - 1],
+            now() - 1.0
+        );
+        println!(
+            "{}",
+            std::fs::read_to_string("/proc/self/status")
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| l.starts_with("VmRSS") || l.starts_with("RssAnon"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
     }
     Ok(())
 }

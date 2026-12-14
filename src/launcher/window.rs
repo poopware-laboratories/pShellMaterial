@@ -54,8 +54,17 @@ impl Launcher {
 
     /// Where apps are, which is less while the keyboard is up.
     pub fn app_area(&self) -> Rect {
-        let keys = if self.keys.to == Typing::App { self.keys_height() } else { 0 };
-        Rect::new(0, self.d.status, self.w, self.h - self.d.status - keys.max(self.nav()))
+        let keys = if self.keys.to == Typing::App {
+            self.keys_height()
+        } else {
+            0
+        };
+        Rect::new(
+            0,
+            self.d.status,
+            self.w,
+            self.h - self.d.status - keys.max(self.nav()),
+        )
     }
 
     /// The app that is drawn in front, when it is there at all.
@@ -64,11 +73,19 @@ impl Launcher {
     }
     /// How far a finger has pulled it up.
     pub(super) fn lifted(&self) -> f32 {
-        self.window.as_ref().map_or(0.0, |w| if w.zone == Zone::Bottom && w.z.x < 1.0 { self.down.1 - self.last.1 } else { 0.0 })
+        self.window.as_ref().map_or(0.0, |w| {
+            if w.zone == Zone::Bottom && w.z.x < 1.0 {
+                self.down.1 - self.last.1
+            } else {
+                0.0
+            }
+        })
     }
     /// It fills the screen and nothing moves it.
     pub(super) fn settled(&self) -> bool {
-        self.window.as_ref().is_some_and(|w| w.z.x == 1.0 && !w.z.moving() && !w.x.moving() && !w.y.moving())
+        self.window
+            .as_ref()
+            .is_some_and(|w| w.z.x == 1.0 && !w.z.moving() && !w.x.moving() && !w.y.moving())
     }
     /// The app is a picture that moves, so nothing new is drawn on it.
     pub fn moves(&self) -> bool {
@@ -87,7 +104,11 @@ impl Launcher {
     /// `what`: something for one of our own apps to show.
     pub(super) fn open_with(&mut self, id: &str, from: Rect, what: &str) {
         let native = self.w >= self.px(280.) && self.h >= self.px(310.);
-        self.open_window(id, from, native && matches!(id, "settings" | "calculator" | "clock"));
+        self.open_window(
+            id,
+            from,
+            native && matches!(id, "settings" | "calculator" | "clock"),
+        );
         if native && self.window.is_some() && !self.native_front() {
             self.own_window(id, what);
         }
@@ -95,7 +116,9 @@ impl Launcher {
 
     /// Turns a window that was just opened into one of our own apps, if there is one for it.
     fn own_window(&mut self, id: &str, what: &str) {
-        let Some(own) = self.host_open(id, what) else { return };
+        let Some(own) = self.host_open(id, what) else {
+            return;
+        };
         // It needs no program.
         self.actions.retain(|a| !matches!(a, Action::Launch(_)));
         self.actions.push(Action::Home);
@@ -107,41 +130,96 @@ impl Launcher {
 
     pub(super) fn open_window(&mut self, id: &str, from: Rect, native: bool) {
         // These have no icon anywhere.
-        let part = |name: &str, glyph: &str| Some(App { id: id.into(), name: name.into(), glyph: glyph.into(), ..Default::default() });
-        let made = || match id { "call" => part("Call", "call"), "prefs" => part("Settings", "settings"), "setup" => part("Welcome", "smartphone"), _ => None };
-        let Some(mut a) = self.app(id).cloned().or_else(made) else { return };
+        let part = |name: &str, glyph: &str| {
+            Some(App {
+                id: id.into(),
+                name: name.into(),
+                glyph: glyph.into(),
+                ..Default::default()
+            })
+        };
+        let made = || match id {
+            "call" => part("Call", "call"),
+            "prefs" => part("Settings", "settings"),
+            "setup" => part("Welcome", "smartphone"),
+            _ => None,
+        };
+        let Some(mut a) = self.app(id).cloned().or_else(made) else {
+            return;
+        };
         self.hide_keys(true);
         if self.settled() {
             self.remember();
         }
         // From the list of recent apps it grows out of its picture there.
-        let card = self.recents.on.then(|| self.recents.list.iter().find(|r| r.0.trim_start_matches('@') == id || r.0 == id).map(|r| r.1.clone())).flatten();
+        let card = self
+            .recents
+            .on
+            .then(|| {
+                self.recents
+                    .list
+                    .iter()
+                    .find(|r| r.0.trim_start_matches('@') == id || r.0 == id)
+                    .map(|r| r.1.clone())
+            })
+            .flatten();
         let from0 = from;
         self.close_recents();
         self.host_left();
         self.shade.open.jump(0.0);
         let (cx, cy) = from.middle();
         let i = self.d.icon;
-        let from = Rect::new(cx as i32 - i / 2, (cy as i32 - i / 2).max(0), i, i).clip(&Rect::new(0, 0, self.w, self.h));
+        let from = Rect::new(cx as i32 - i / 2, (cy as i32 - i / 2).max(0), i, i)
+            .clip(&Rect::new(0, 0, self.w, self.h));
         // From one app to the next there is no home screen in between.
-        let (z, at) = if self.settled() { (1.0, (self.w as f32 / 2.0, self.h as f32 / 2.0)) } else if card.is_some() { (self.card_z(from0), from0.middle()) } else { (0.0, from.middle()) };
+        let (z, at) = if self.settled() {
+            (1.0, (self.w as f32 / 2.0, self.h as f32 / 2.0))
+        } else if card.is_some() {
+            (self.card_z(from0), from0.middle())
+        } else {
+            (0.0, from.middle())
+        };
         self.uncut();
         self.card.quarter = None;
-        let (mut x, mut y, mut open) = (Spring::new(at.0, 17.0, 0.5), Spring::new(at.1, 17.0, 0.5), Spring::new(z, 14.0, 0.002));
+        let (mut x, mut y, mut open) = (
+            Spring::new(at.0, 17.0, 0.5),
+            Spring::new(at.1, 17.0, 0.5),
+            Spring::new(z, 14.0, 0.002),
+        );
         x.go(self.w as f32 / 2.0, 0.0);
         y.go(self.h as f32 / 2.0, 0.0);
         open.go(1.0, 0.0);
         let face = (card.is_none() && from0.w > 1).then(|| self.face(id));
-        self.window = Some(Window { id: id.into(), ready: false, x, y, z: open, leaving: false, zone: Zone::Nothing, since: 0.0, face });
+        self.window = Some(Window {
+            id: id.into(),
+            ready: false,
+            x,
+            y,
+            z: open,
+            leaving: false,
+            zone: Zone::Nothing,
+            since: 0.0,
+            face,
+        });
         if native {
             let win = self.window.as_mut().unwrap();
-            win.id = if id=="clock"{timepiece::ID}else if id == "calculator" { calculator::ID } else { settings::PANEL }.into();
+            win.id = if id == "clock" {
+                timepiece::ID
+            } else if id == "calculator" {
+                calculator::ID
+            } else {
+                settings::PANEL
+            }
+            .into();
             win.ready = true;
             let at = std::mem::take(&mut self.panel.saved);
             self.panel = settings::Panel::default();
             self.panel.roll.x = at;
             self.actions.push(Action::Home);
-            if id=="clock"{self.draw_clock();return}
+            if id == "clock" {
+                self.draw_clock();
+                return;
+            }
             if id == "calculator" {
                 self.draw_calculator();
                 return;
@@ -166,7 +244,12 @@ impl Launcher {
             out.push(("LANG", lang.to_owned()));
         }
         if id == "poopterm" {
-            out.push(("POOPTERM_CONFIG", crate::apps::terminal::config(self.cfg.dir()).to_string_lossy().into_owned()));
+            out.push((
+                "POOPTERM_CONFIG",
+                crate::apps::terminal::config(self.cfg.dir())
+                    .to_string_lossy()
+                    .into_owned(),
+            ));
         }
         out
     }
@@ -175,7 +258,11 @@ impl Launcher {
     fn splash(&mut self, id: &str, card: Option<Surface>) {
         let (w, h) = (self.w, self.h);
         let back = 0xff00_0000 | self.theme.surface;
-        if (self.layers[Id::App as usize].s.w, self.layers[Id::App as usize].s.h) != (w, h) {
+        if (
+            self.layers[Id::App as usize].s.w,
+            self.layers[Id::App as usize].s.h,
+        ) != (w, h)
+        {
             self.layers[Id::App as usize].s = Surface::new(w, h);
         }
         if let Some(c) = card {
@@ -195,17 +282,33 @@ impl Launcher {
 
     /// The status bar above the app and the strip below it.
     pub(super) fn draw_frame(&mut self) {
-        if (self.layers[Id::App as usize].s.w, self.layers[Id::App as usize].s.h) != (self.w, self.h) || self.moves() {
+        if (
+            self.layers[Id::App as usize].s.w,
+            self.layers[Id::App as usize].s.h,
+        ) != (self.w, self.h)
+            || self.moves()
+        {
             return;
         }
         let (w, h, nav, st) = (self.w, self.h, self.nav(), self.d.status);
-        let (back, ink) = (0xff00_0000 | self.theme.surface, 0xff00_0000 | self.theme.text);
+        let (back, ink) = (
+            0xff00_0000 | self.theme.surface,
+            0xff00_0000 | self.theme.text,
+        );
         let g = icons::glyph("keyboard", self.px(18.0), self.theme.text_dim);
         let native = self.native_front();
         let s = &mut self.layers[Id::App as usize].s;
         s.clear(Rect::new(0, 0, w, st), back);
         s.clear(Rect::new(0, h - nav, w, nav), back);
-        if !native { s.draw(&g, g.bounds(), w - (40.0 * self.k) as i32, h - nav + (nav - g.h) / 2, 0.8); }
+        if !native {
+            s.draw(
+                &g,
+                g.bounds(),
+                w - (40.0 * self.k) as i32,
+                h - nav + (nav - g.h) / 2,
+                0.8,
+            );
+        }
         self.draw_pill(Id::App, h - nav, ink);
         self.status_on(Id::App, 0, ink, false);
         self.drew(Id::App, Rect::new(0, 0, w, st));
@@ -213,10 +316,14 @@ impl Launcher {
     }
 
     pub(super) fn draw_pill(&mut self, on: Id, top: i32, ink: u32) {
-        if !self.cfg.on("pill") { return; }
+        if !self.cfg.on("pill") {
+            return;
+        }
         let (w, h) = (self.px(108.0), self.px(4.0));
         let r = Rect::new((self.w - w) / 2, top + (self.nav() - h) / 2, w, h);
-        self.layers[on as usize].s.round(r, h as f32 / 2.0, color(ink, 0.8));
+        self.layers[on as usize]
+            .s
+            .round(r, h as f32 / 2.0, color(ink, 0.8));
     }
 
     /// Behind apps that don't fill their place.
@@ -255,10 +362,24 @@ impl Launcher {
             return Some(Rect::new(r.x + (r.w - i) / 2, r.y + self.px(8.0), i, i));
         }
         let page = self.page_now();
-        let holds = |p: &str| p == id || self.cfg.folder(p).is_some_and(|f| f.1.iter().any(|a| a == id));
-        let (_, p) = self.placed.iter().find(|(p, at)| at.page == page && holds(p))?;
+        let holds = |p: &str| {
+            p == id
+                || self
+                    .cfg
+                    .folder(p)
+                    .is_some_and(|f| f.1.iter().any(|a| a == id))
+        };
+        let (_, p) = self
+            .placed
+            .iter()
+            .find(|(p, at)| at.page == page && holds(p))?;
         let c = self.cell(*p);
-        Some(Rect::new(c.x + (c.w - i) / 2, self.d.pages.y + self.icon_top(c), i, i))
+        Some(Rect::new(
+            c.x + (c.w - i) / 2,
+            self.d.pages.y + self.icon_top(c),
+            i,
+            i,
+        ))
     }
 
     /// The size that shows as a picture this wide.
@@ -272,7 +393,11 @@ impl Launcher {
         let w = i + (self.w as f32 - i) * z;
         // The shape of the screen, until it gets close to the icon.
         let like = w * self.h as f32 / self.w as f32;
-        let h = if z >= SMALL { like } else { i + (like - i) * z / SMALL };
+        let h = if z >= SMALL {
+            like
+        } else {
+            i + (like - i) * z / SMALL
+        };
         [x - w / 2.0, y - h / 2.0, w, h]
     }
     /// The part of the app that is seen at this shape: near its icon it is as wide as high.
@@ -307,7 +432,9 @@ impl Launcher {
     }
     /// The whole picture again.
     pub(super) fn uncut(&mut self) {
-        let Some(kept) = self.card.cut.take() else { return };
+        let Some(kept) = self.card.cut.take() else {
+            return;
+        };
         let r = kept.w / 2;
         let a = &mut self.layers[Id::App as usize];
         let (w, h) = (a.s.w, a.s.h);
@@ -329,13 +456,21 @@ impl Launcher {
             self.stamp_list();
             self.stamp_host();
         }
-        let Some(win) = self.window.as_mut() else { return };
+        let Some(win) = self.window.as_mut() else {
+            return;
+        };
         match what {
             Touch::Down => {
                 (self.down, self.last) = ((x, y), (x, y));
                 self.speed.start(t, x, y);
                 win.since = t;
-                win.zone = if y >= h - nav - 4.0 * self.k || win.z.x < 1.0 { Zone::Bottom } else if x < edge || x >= w - edge { Zone::Edge } else { Zone::Nothing };
+                win.zone = if y >= h - nav - 4.0 * self.k || win.z.x < 1.0 {
+                    Zone::Bottom
+                } else if x < edge || x >= w - edge {
+                    Zone::Edge
+                } else {
+                    Zone::Nothing
+                };
             }
             Touch::Move => {
                 self.speed.add(t, x, y);
@@ -344,7 +479,11 @@ impl Launcher {
                 if win.zone == Zone::Bottom && (up.max(dx.abs()) > slop || win.z.x < 1.0) {
                     let up = (up - slop).max(0.0);
                     // Smaller the further it goes, and always under the finger.
-                    win.z.jump((1.0 - 0.8 * up / h).max(0.34).min(1.0 - 0.1 * (dx.abs() / (0.12 * w)).min(1.0)));
+                    win.z.jump(
+                        (1.0 - 0.8 * up / h)
+                            .max(0.34)
+                            .min(1.0 - 0.1 * (dx.abs() / (0.12 * w)).min(1.0)),
+                    );
                     win.x.jump(w / 2.0 + dx * 0.85);
                     win.y.jump(h / 2.0 - up * 0.3);
                     self.hide_keys(true);
@@ -352,7 +491,11 @@ impl Launcher {
                 }
             }
             Touch::Up | Touch::Cancel => {
-                let (vx, vy) = if what == Touch::Cancel { (0.0, 0.0) } else { self.speed.get(t) };
+                let (vx, vy) = if what == Touch::Cancel {
+                    (0.0, 0.0)
+                } else {
+                    self.speed.get(t)
+                };
                 let (dx, up) = (x - self.down.0, self.down.1 - y);
                 let fast = 450.0 * self.k;
                 match std::mem::replace(&mut win.zone, Zone::Nothing) {
@@ -373,12 +516,32 @@ impl Launcher {
                             self.stay(sx, sy);
                         }
                     }
-                    Zone::Bottom if !win.id.starts_with('@') && what == Touch::Up && x > w - 64.0 * self.k => {
-                        if self.keys.to == Typing::App { self.hide_keys(false) } else { self.show_keys(Typing::App) }
+                    Zone::Bottom
+                        if !win.id.starts_with('@')
+                            && what == Touch::Up
+                            && x > w - 64.0 * self.k =>
+                    {
+                        if self.keys.to == Typing::App {
+                            self.hide_keys(false)
+                        } else {
+                            self.show_keys(Typing::App)
+                        }
                     }
-                    Zone::Bottom if what == Touch::Up && (x - w / 2.0).abs() < 80.0 * self.k => self.teach(),
+                    Zone::Bottom if what == Touch::Up && (x - w / 2.0).abs() < 80.0 * self.k => {
+                        self.teach()
+                    }
                     Zone::Edge if dx.abs() > 40.0 * self.k => {
-                        if win.id == settings::PANEL { self.settings_back(); } else if win.id == calculator::ID || win.id == timepiece::ID { self.leave_window() } else if win.id.starts_with('@') { self.host_back() } else if self.keys.to == Typing::App { self.hide_keys(false) } else { self.actions.push(Action::Back) }
+                        if win.id == settings::PANEL {
+                            self.settings_back();
+                        } else if win.id == calculator::ID || win.id == timepiece::ID {
+                            self.leave_window()
+                        } else if win.id.starts_with('@') {
+                            self.host_back()
+                        } else if self.keys.to == Typing::App {
+                            self.hide_keys(false)
+                        } else {
+                            self.actions.push(Action::Back)
+                        }
                     }
                     _ => {}
                 }
@@ -388,14 +551,25 @@ impl Launcher {
 
     /// A finger rests on the pill.
     pub(super) fn pill_held(&self) -> bool {
-        self.window.as_ref().is_some_and(|w| w.zone == Zone::Bottom && w.z.x == 1.0 && self.clock - w.since > HOLD) && (self.down.0 - self.w as f32 / 2.0).abs() < 80.0 * self.k
+        self.window
+            .as_ref()
+            .is_some_and(|w| w.zone == Zone::Bottom && w.z.x == 1.0 && self.clock - w.since > HOLD)
+            && (self.down.0 - self.w as f32 / 2.0).abs() < 80.0 * self.k
     }
 
     /// The app that was open before this one, or the one before that.
     fn other_app(&mut self, right: bool) -> bool {
         let now = self.front().unwrap_or_default().to_owned();
-        let other: Vec<_> = self.recents.list.iter().map(|r| r.0.clone()).filter(|r| *r != now).collect();
-        let Some(id) = (if right { other.last() } else { other.first() }).cloned() else { return false };
+        let other: Vec<_> = self
+            .recents
+            .list
+            .iter()
+            .map(|r| r.0.clone())
+            .filter(|r| *r != now)
+            .collect();
+        let Some(id) = (if right { other.last() } else { other.first() }).cloned() else {
+            return false;
+        };
         self.uncut();
         self.remember();
         let (w, h) = (self.w * 9 / 10, self.h * 9 / 10);
@@ -426,10 +600,10 @@ impl Launcher {
         }
     }
 
-    pub(super) fn at_edge(&self, x:f32) -> bool {
-        let side=self.cfg.str("backEdge");
-        (x<self.edge_width() && matches!(side,"both"|"left")) ||
-            (x>=self.w as f32-self.edge_width() && matches!(side,"both"|"right"))
+    pub(super) fn at_edge(&self, x: f32) -> bool {
+        let side = self.cfg.str("backEdge");
+        (x < self.edge_width() && matches!(side, "both" | "left"))
+            || (x >= self.w as f32 - self.edge_width() && matches!(side, "both" | "right"))
     }
 
     pub(super) fn edge_width(&self) -> f32 {
@@ -460,15 +634,23 @@ impl Launcher {
     }
     /// Into its icon, going on as fast as the finger was.
     fn leave_with(&mut self, vx: f32, vy: f32) {
-        let Some(id) = self.window.as_ref().map(|w| w.id.clone()) else { return };
+        let Some(id) = self.window.as_ref().map(|w| w.id.clone()) else {
+            return;
+        };
         self.hide_keys(true);
         self.sheet.jump(0.0);
         self.close_over();
         self.cut();
-        let place = self.icon_place(if id == settings::PANEL { "settings" } else { &id });
+        let place = self.icon_place(if id == settings::PANEL {
+            "settings"
+        } else {
+            &id
+        });
         let face = place.map(|_| self.face(id.trim_start_matches('@')));
         let (w, h) = (self.w as f32, self.h as f32);
-        let Some(a) = self.window.as_mut() else { return };
+        let Some(a) = self.window.as_mut() else {
+            return;
+        };
         // Without an icon it gets smaller in the middle and fades.
         let to = place.map_or((w / 2.0, h * 0.45), |r| r.middle());
         a.leaving = true;
@@ -482,7 +664,9 @@ impl Launcher {
     }
 
     pub(super) fn window_tick(&mut self, dt: f32) -> bool {
-        let Some(w) = self.window.as_mut() else { return false };
+        let Some(w) = self.window.as_mut() else {
+            return false;
+        };
         let was = w.z.x < 1.0 || w.z.moving();
         for s in [&mut w.x, &mut w.y, &mut w.z] {
             s.step(dt);
@@ -500,7 +684,11 @@ impl Launcher {
             self.layers[Id::Mini as usize].set(Surface::new(1, 1));
             self.card.used = Default::default();
             self.draw_frame();
-            if !self.cfg.on("knowsRecents") && !self.taught && self.cfg.on("setupDone") && self.front() != Some("@setup") {
+            if !self.cfg.on("knowsRecents")
+                && !self.taught
+                && self.cfg.on("setupDone")
+                && self.front() != Some("@setup")
+            {
                 self.taught = true;
                 self.teach();
             }
@@ -529,15 +717,29 @@ impl Launcher {
         }
         let [px, py, pw, ph] = self.card_part(rw, rh);
         // Only what is on the screen, and of the app only that part.
-        let to = Rect::new(rx.round() as i32, ry.round() as i32, rw.round() as i32, rh.round() as i32);
+        let to = Rect::new(
+            rx.round() as i32,
+            ry.round() as i32,
+            rw.round() as i32,
+            rh.round() as i32,
+        );
         let c = to.clip(&Rect::new(0, 0, self.w, self.h));
         if c.empty() {
             return None;
         }
         let (kx, ky) = (pw / to.w as f32, ph / to.h as f32);
-        let from = Rect::new((px + (c.x - to.x) as f32 * kx) as i32, (py + (c.y - to.y) as f32 * ky) as i32, (c.w as f32 * kx).round() as i32, (c.h as f32 * ky).round() as i32);
+        let from = Rect::new(
+            (px + (c.x - to.x) as f32 * kx) as i32,
+            (py + (c.y - to.y) as f32 * ky) as i32,
+            (c.w as f32 * kx).round() as i32,
+            (c.h as f32 * ky).round() as i32,
+        );
         let from = from.clip(&self.layers[Id::App as usize].s.bounds());
-        (!from.empty()).then_some(Put { id: Id::App, from, to: c })
+        (!from.empty()).then_some(Put {
+            id: Id::App,
+            from,
+            to: c,
+        })
     }
 
     /// The card near its icon, turning into it.
@@ -553,9 +755,20 @@ impl Launcher {
         let face = self.window.as_ref().and_then(|w| w.face.as_ref());
         let t = 1.0 - z / SMALL;
         // With an icon it becomes that. Without one it fades.
-        let fade = if face.is_some() { (t * 1.5 - 0.35).clamp(0.0, 1.0) } else { 0.0 };
-        let alpha = if face.is_some() { (1.6 - 1.6 * fade).clamp(0.0, 1.0) } else { (1.6 - 1.6 * t).clamp(0.0, 1.0) };
-        let (w, h) = ((rw.round() as i32).clamp(1, most.0), (rh.round() as i32).clamp(1, most.1));
+        let fade = if face.is_some() {
+            (t * 1.5 - 0.35).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let alpha = if face.is_some() {
+            (1.6 - 1.6 * fade).clamp(0.0, 1.0)
+        } else {
+            (1.6 - 1.6 * t).clamp(0.0, 1.0)
+        };
+        let (w, h) = (
+            (rw.round() as i32).clamp(1, most.0),
+            (rh.round() as i32).clamp(1, most.1),
+        );
         let radius = (self.d.icon as f32 / 2.0).min(rw / 2.0) * (0.45 + 0.55 * t);
         // The other half is on the screen right now.
         self.card.side ^= 1;
@@ -565,18 +778,37 @@ impl Launcher {
         let (fa, aa) = ((fade * 256.0) as u32, (alpha * 256.0) as u32);
         let s = &mut self.layers[Id::Mini as usize].s;
         s.clear(old, 0);
-        let (kx, ky) = ((part[2] / w as f32 / 4.0 * 65536.0) as i64, (part[3] / h as f32 / 4.0 * 65536.0) as i64);
-        let (x0, y0) = ((part[0] / 4.0 * 65536.0) as i64 + kx / 2, (part[1] / 4.0 * 65536.0) as i64 + ky / 2);
+        let (kx, ky) = (
+            (part[2] / w as f32 / 4.0 * 65536.0) as i64,
+            (part[3] / h as f32 / 4.0 * 65536.0) as i64,
+        );
+        let (x0, y0) = (
+            (part[0] / 4.0 * 65536.0) as i64 + kx / 2,
+            (part[1] / 4.0 * 65536.0) as i64 + ky / 2,
+        );
         for j in 0..h {
-            let line = &q.px[(((y0 + j as i64 * ky) >> 16).clamp(0, q.h as i64 - 1) * q.w as i64) as usize..][..q.w as usize];
+            let line = &q.px
+                [(((y0 + j as i64 * ky) >> 16).clamp(0, q.h as i64 - 1) * q.w as i64) as usize..]
+                [..q.w as usize];
             // The icon keeps its shape, in the middle.
             let round = w.min(h);
-            let icon = face.filter(|_| (0..round).contains(&(j - (h - round) / 2))).map(|f| (&f.px[((j - (h - round) / 2) * f.h / round * f.w) as usize..][..f.w as usize], ((f.w as i64) << 16) / round as i64));
+            let icon = face
+                .filter(|_| (0..round).contains(&(j - (h - round) / 2)))
+                .map(|f| {
+                    (
+                        &f.px[((j - (h - round) / 2) * f.h / round * f.w) as usize..]
+                            [..f.w as usize],
+                        ((f.w as i64) << 16) / round as i64,
+                    )
+                });
             let side = (w - round) as i64 / 2;
             let row = &mut s.px[((j * 2 * most.0) + at) as usize..][..w as usize];
             for (i, o) in row.iter_mut().enumerate() {
                 let i = i as i64;
-                let mut p = scale(line[((x0 + i * kx) >> 16).clamp(0, q.w as i64 - 1) as usize], aa);
+                let mut p = scale(
+                    line[((x0 + i * kx) >> 16).clamp(0, q.w as i64 - 1) as usize],
+                    aa,
+                );
                 if let Some((f, k)) = icon
                     && fa > 0
                     && (side..side + round as i64).contains(&i)
@@ -593,6 +825,10 @@ impl Launcher {
         self.layers[Id::Mini as usize].touch(old);
         let to = Rect::new(rx.round() as i32, ry.round() as i32, w, h);
         let c = to.clip(&Rect::new(0, 0, self.w, self.h));
-        (!c.empty()).then_some(Put { id: Id::Mini, from: Rect::new(at + c.x - to.x, c.y - to.y, c.w, c.h), to: c })
+        (!c.empty()).then_some(Put {
+            id: Id::Mini,
+            from: Rect::new(at + c.x - to.x, c.y - to.y, c.w, c.h),
+            to: c,
+        })
     }
 }

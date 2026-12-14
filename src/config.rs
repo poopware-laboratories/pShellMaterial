@@ -39,16 +39,25 @@ impl Config {
     pub fn load(file: &Path) -> Config {
         let mut all = defaults();
         let mut cut = false;
-        if let Some(Value::Object(saved)) = std::fs::read(file).ok().and_then(|d| serde_json::from_slice(&d).ok()) {
+        if let Some(Value::Object(saved)) = std::fs::read(file)
+            .ok()
+            .and_then(|d| serde_json::from_slice(&d).ok())
+        {
             cut = saved.contains_key("cutout");
             for (k, v) in saved {
                 // A value of the wrong kind is as good as none.
-                if all.get(&k).is_none_or(|d| std::mem::discriminant(d) == std::mem::discriminant(&v)) {
+                if all
+                    .get(&k)
+                    .is_none_or(|d| std::mem::discriminant(d) == std::mem::discriminant(&v))
+                {
                     all.insert(k, v);
                 }
             }
         }
-        let mut c = Config { file: file.to_owned(), all };
+        let mut c = Config {
+            file: file.to_owned(),
+            all,
+        };
         crate::launcher::cutout::settle(&mut c, cut);
         c
     }
@@ -80,8 +89,27 @@ impl Config {
     /// Whether a setting changes anything that is drawn.
     pub fn shows(key: &str) -> bool {
         const UNSEEN: [&str; 21] = [
-            "screenTimeout", "sleepAfter", "powerSleeps", "tapToWake", "lockOnStart", "headsUp", "dnd", "sounds", "soundTheme", "muted", "notifiers", "themeApps", "language", "setupDone", "knowsRecents", "autoRotate", "turned", "animScale", "termSize",
-            "termColors", "settingsPage",
+            "screenTimeout",
+            "sleepAfter",
+            "powerSleeps",
+            "tapToWake",
+            "lockOnStart",
+            "headsUp",
+            "dnd",
+            "sounds",
+            "soundTheme",
+            "muted",
+            "notifiers",
+            "themeApps",
+            "language",
+            "setupDone",
+            "knowsRecents",
+            "autoRotate",
+            "turned",
+            "animScale",
+            "termSize",
+            "termColors",
+            "settingsPage",
         ];
         !UNSEEN.contains(&key)
     }
@@ -98,7 +126,10 @@ impl Config {
 
     /// Only changes to painted content invalidate cached home layers.
     pub fn redraw_needed(&self, next: &Self) -> bool {
-        defaults().keys().filter(|k| Config::shows(k)).any(|key| self.all.get(key) != next.all.get(key))
+        defaults()
+            .keys()
+            .filter(|k| Config::shows(k))
+            .any(|key| self.all.get(key) != next.all.get(key))
             || self.all.get("fontScale") != next.all.get("fontScale")
             || self.all.get("tiles") != next.all.get("tiles")
     }
@@ -107,7 +138,10 @@ impl Config {
         self.all[k].as_bool().unwrap_or(false)
     }
     pub fn int(&self, k: &str, lo: i64, hi: i64) -> i32 {
-        self.all[k].as_f64().unwrap_or(lo as f64).clamp(lo as f64, hi as f64) as i32
+        self.all[k]
+            .as_f64()
+            .unwrap_or(lo as f64)
+            .clamp(lo as f64, hi as f64) as i32
     }
     pub fn num(&self, k: &str) -> f32 {
         self.all[k].as_f64().unwrap_or(0.0) as f32
@@ -124,15 +158,30 @@ impl Config {
     pub fn place(&self, id: &str) -> Option<Place> {
         let p = self.all["homeAt"].get(id)?;
         let n = |k| p.get(k).and_then(Value::as_u64).map(|v| v as usize);
-        Some(Place { page: n("page")?, column: n("column")?, row: n("row")? })
+        Some(Place {
+            page: n("page")?,
+            column: n("column")?,
+            row: n("row")?,
+        })
     }
     pub fn set_places(&mut self, places: &[(String, Place)]) {
-        let m = places.iter().map(|(id, p)| (id.clone(), json!({"page": p.page, "column": p.column, "row": p.row}))).collect();
+        let m = places
+            .iter()
+            .map(|(id, p)| {
+                (
+                    id.clone(),
+                    json!({"page": p.page, "column": p.column, "row": p.row}),
+                )
+            })
+            .collect();
         self.all.insert("homeAt".into(), Value::Object(m));
     }
     pub fn folder(&self, id: &str) -> Option<(String, Vec<String>)> {
         let f = self.all["folders"].get(id)?;
-        Some((f.get("name").and_then(Value::as_str).unwrap_or("").into(), f.get("apps").map(strings).unwrap_or_default()))
+        Some((
+            f.get("name").and_then(Value::as_str).unwrap_or("").into(),
+            f.get("apps").map(strings).unwrap_or_default(),
+        ))
     }
     fn set_folder(&mut self, id: &str, name: &str, apps: &[String]) {
         if let Some(m) = self.all["folders"].as_object_mut() {
@@ -164,7 +213,11 @@ impl Config {
     /// Drops one icon on another: both go into a folder, where the one below was.
     pub fn into_folder(&mut self, app: &str, target: &str) {
         let mut home = self.list("home");
-        if app == target || app.starts_with("folder-") || !home.iter().any(|a| a == app) || !home.iter().any(|a| a == target) {
+        if app == target
+            || app.starts_with("folder-")
+            || !home.iter().any(|a| a == app)
+            || !home.iter().any(|a| a == target)
+        {
             return;
         }
         home.retain(|a| a != app);
@@ -173,24 +226,37 @@ impl Config {
             apps.push(app.into());
             self.set_folder(target, &name, &apps);
         } else {
-            let used = self.all["folders"].as_object().into_iter().flat_map(|m| m.keys()).filter_map(|k| k.strip_prefix("folder-")?.parse::<u32>().ok()).max();
+            let used = self.all["folders"]
+                .as_object()
+                .into_iter()
+                .flat_map(|m| m.keys())
+                .filter_map(|k| k.strip_prefix("folder-")?.parse::<u32>().ok())
+                .max();
             let id = format!("folder-{}", used.unwrap_or(0) + 1);
             self.set_folder(&id, "", &[target.into(), app.into()]);
             self.move_place(target, &id);
-            home.iter_mut().filter(|a| *a == target).for_each(|a| *a = id.clone());
+            home.iter_mut()
+                .filter(|a| *a == target)
+                .for_each(|a| *a = id.clone());
         }
         self.all.insert("home".into(), json!(home));
     }
 
     /// Takes an app out of a folder and puts it on the home screen. A folder with one app left becomes that app.
     pub fn out_of_folder(&mut self, folder: &str, app: &str) {
-        let Some((name, mut apps)) = self.folder(folder) else { return };
+        let Some((name, mut apps)) = self.folder(folder) else {
+            return;
+        };
         apps.retain(|a| a != app);
         let mut home = self.list("home");
         if let [last] = &apps[..] {
-            home.iter_mut().filter(|a| *a == folder).for_each(|a| *a = last.clone());
+            home.iter_mut()
+                .filter(|a| *a == folder)
+                .for_each(|a| *a = last.clone());
             self.move_place(folder, last);
-            self.all["folders"].as_object_mut().map(|m| m.remove(folder));
+            self.all["folders"]
+                .as_object_mut()
+                .map(|m| m.remove(folder));
         } else {
             self.set_folder(folder, &name, &apps);
         }
@@ -200,7 +266,11 @@ impl Config {
 }
 
 fn strings(v: &Value) -> Vec<String> {
-    v.as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect()
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s.as_str().map(String::from))
+        .collect()
 }
 
 #[cfg(test)]
@@ -210,17 +280,44 @@ mod tests {
     #[test]
     fn folders_come_and_go() {
         let mut c = Config::load(Path::new("/nonexistent"));
-        c.set_places(&[("clock".into(), Place { page: 1, column: 2, row: 0 })]);
+        c.set_places(&[(
+            "clock".into(),
+            Place {
+                page: 1,
+                column: 2,
+                row: 0,
+            },
+        )]);
         c.into_folder("notes", "clock");
-        assert_eq!(c.list("home"), ["calculator", "folder-1", "files", "settings"]);
-        assert_eq!(c.place("folder-1"), Some(Place { page: 1, column: 2, row: 0 }));
+        assert_eq!(
+            c.list("home"),
+            ["calculator", "folder-1", "files", "settings"]
+        );
+        assert_eq!(
+            c.place("folder-1"),
+            Some(Place {
+                page: 1,
+                column: 2,
+                row: 0
+            })
+        );
         c.into_folder("files", "folder-1");
         c.into_folder("folder-1", "calculator"); // a folder doesn't go into a folder
         assert_eq!(c.folder("folder-1").unwrap().1, ["clock", "notes", "files"]);
         c.out_of_folder("folder-1", "notes");
         c.out_of_folder("folder-1", "files");
-        assert_eq!(c.list("home"), ["calculator", "clock", "settings", "notes", "files"]);
-        assert_eq!(c.place("clock"), Some(Place { page: 1, column: 2, row: 0 }));
+        assert_eq!(
+            c.list("home"),
+            ["calculator", "clock", "settings", "notes", "files"]
+        );
+        assert_eq!(
+            c.place("clock"),
+            Some(Place {
+                page: 1,
+                column: 2,
+                row: 0
+            })
+        );
         assert!(c.folder("folder-1").is_none());
     }
 
@@ -234,7 +331,14 @@ mod tests {
         c.add_home("gallery");
         c.save(&["home"]).unwrap();
         let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
-        assert_eq!((v["kbdHeight"].as_f64(), v["rows"].as_str(), v["home"][5].as_str()), (Some(1.2), Some("many"), Some("gallery")));
+        assert_eq!(
+            (
+                v["kbdHeight"].as_f64(),
+                v["rows"].as_str(),
+                v["home"][5].as_str()
+            ),
+            (Some(1.2), Some("many"), Some("gallery"))
+        );
         std::fs::write(&f, "broken").unwrap();
         assert!(c.save(&["home"]).is_err());
         assert_eq!(std::fs::read(&f).unwrap(), b"broken");

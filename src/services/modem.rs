@@ -36,17 +36,29 @@ fn state(n: i32) -> State {
 }
 /// "2026-12-14T15:20:31-03" has no minutes in its time zone.
 fn stamp(t: &str) -> Option<i64> {
-    let full = if t.len() == 22 { format!("{t}:00") } else { t.into() };
-    chrono::DateTime::parse_from_rfc3339(&full).ok().map(|t| t.timestamp())
+    let full = if t.len() == 22 {
+        format!("{t}:00")
+    } else {
+        t.into()
+    };
+    chrono::DateTime::parse_from_rfc3339(&full)
+        .ok()
+        .map(|t| t.timestamp())
 }
 
 impl Link {
     fn at<'a>(&self, path: &'a str, part: &'a str) -> zbus::Result<Proxy<'a>> {
-        zbus::blocking::proxy::Builder::new(&self.bus).destination(MM)?.path(path)?.interface(format!("{MM}{part}"))?.cache_properties(zbus::proxy::CacheProperties::No).build()
+        zbus::blocking::proxy::Builder::new(&self.bus)
+            .destination(MM)?
+            .path(path)?
+            .interface(format!("{MM}{part}"))?
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
     }
     /// All properties at once.
     fn all(&self, path: &str, part: &str) -> zbus::Result<HashMap<String, OwnedValue>> {
-        Proxy::new(&self.bus, MM, path, "org.freedesktop.DBus.Properties")?.call("GetAll", &format!("{MM}{part}"))
+        Proxy::new(&self.bus, MM, path, "org.freedesktop.DBus.Properties")?
+            .call("GetAll", &format!("{MM}{part}"))
     }
     fn modem(&self) -> Option<String> {
         self.now.lock().ok()?.modem.clone()
@@ -56,7 +68,10 @@ impl Link {
         type Things = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
         let om = Proxy::new(&self.bus, MM, ROOT, "org.freedesktop.DBus.ObjectManager")?;
         let things: Things = om.call("GetManagedObjects", &())?;
-        if let Some((p, _)) = things.iter().find(|t| t.1.contains_key(&format!("{MM}.Modem"))) {
+        if let Some((p, _)) = things
+            .iter()
+            .find(|t| t.1.contains_key(&format!("{MM}.Modem")))
+        {
             self.attach(p.as_str())?;
         }
         Ok(())
@@ -93,12 +108,21 @@ impl Link {
         if s.get("State").and_then(|v| u32::try_from(v).ok()) != Some(3) {
             return Ok(());
         }
-        let mut text = |k: &str| s.remove(k).and_then(|v| String::try_from(v).ok()).unwrap_or_default();
+        let mut text = |k: &str| {
+            s.remove(k)
+                .and_then(|v| String::try_from(v).ok())
+                .unwrap_or_default()
+        };
         let at = stamp(&text("Timestamp")).unwrap_or_else(now);
-        (self.tell)(Heard::Sms { number: text("Number"), text: text("Text"), at });
+        (self.tell)(Heard::Sms {
+            number: text("Number"),
+            text: text("Text"),
+            at,
+        });
         // It is ours now; a SIM card only holds a few dozen.
         if let Some(m) = self.modem() {
-            self.at(&m, ".Modem.Messaging")?.call::<_, _, ()>("Delete", &OwnedObjectPath::try_from(path)?)?;
+            self.at(&m, ".Modem.Messaging")?
+                .call::<_, _, ()>("Delete", &OwnedObjectPath::try_from(path)?)?;
         }
         Ok(())
     }
@@ -113,16 +137,30 @@ impl Link {
         }
         n.call = Some(path.into());
         drop(n);
-        (self.tell)(Heard::Call { number: c.remove("Number").and_then(|v| String::try_from(v).ok()).unwrap_or_default(), incoming, state: s });
+        (self.tell)(Heard::Call {
+            number: c
+                .remove("Number")
+                .and_then(|v| String::try_from(v).ok())
+                .unwrap_or_default(),
+            incoming,
+            state: s,
+        });
         Ok(())
     }
 
     fn signal(&self, m: &zbus::Message) -> zbus::Result<()> {
         let h = m.header();
-        let (path, face, name) = (h.path().map_or("", |p| p.as_str()), h.interface().map_or("", |i| i.as_str()), h.member().map_or("", |m| m.as_str()));
+        let (path, face, name) = (
+            h.path().map_or("", |p| p.as_str()),
+            h.interface().map_or("", |i| i.as_str()),
+            h.member().map_or("", |m| m.as_str()),
+        );
         match (face.strip_prefix(MM).unwrap_or(face), name) {
             ("org.freedesktop.DBus.ObjectManager", "InterfacesAdded") => {
-                let (p, faces): (OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>) = m.body().deserialize()?;
+                let (p, faces): (
+                    OwnedObjectPath,
+                    HashMap<String, HashMap<String, OwnedValue>>,
+                ) = m.body().deserialize()?;
                 if faces.contains_key(&format!("{MM}.Modem")) {
                     self.attach(p.as_str())?;
                 }
@@ -140,9 +178,12 @@ impl Link {
                     self.sms(p.as_str())?;
                 }
             }
-            ("org.freedesktop.DBus.Properties", "PropertiesChanged") if path.contains("/SMS/") || path.contains("/Sms/") => {
+            ("org.freedesktop.DBus.Properties", "PropertiesChanged")
+                if path.contains("/SMS/") || path.contains("/Sms/") =>
+            {
                 let body = m.body();
-                let (face, changed, _): (String, HashMap<String, Value>, Vec<String>) = body.deserialize()?;
+                let (face, changed, _): (String, HashMap<String, Value>, Vec<String>) =
+                    body.deserialize()?;
                 if face.ends_with(".Sms") && matches!(changed.get("State"), Some(Value::U32(3))) {
                     self.sms(path)?;
                 }
@@ -153,7 +194,11 @@ impl Link {
             }
             (".Call", "StateChanged") => {
                 let (_, new, _): (i32, i32, u32) = m.body().deserialize()?;
-                if self.now.lock().is_ok_and(|n| n.call.as_deref() != Some(path)) {
+                if self
+                    .now
+                    .lock()
+                    .is_ok_and(|n| n.call.as_deref() != Some(path))
+                {
                     return Ok(());
                 }
                 let s = state(new);
@@ -165,7 +210,9 @@ impl Link {
                         n.call = None;
                     }
                     if let Some(m) = self.modem() {
-                        let _ = self.at(&m, ".Modem.Voice")?.call::<_, _, ()>("DeleteCall", &OwnedObjectPath::try_from(path)?);
+                        let _ = self
+                            .at(&m, ".Modem.Voice")?
+                            .call::<_, _, ()>("DeleteCall", &OwnedObjectPath::try_from(path)?);
                     }
                 }
                 (self.tell)(Heard::State(s));
@@ -178,7 +225,15 @@ impl Link {
     /// Earpiece and microphone, where callaudiod is installed.
     fn sound(&self, call: bool) {
         std::thread::spawn(move || {
-            let _ = Connection::session().and_then(|b| b.call_method(Some("org.mobian_project.CallAudio"), "/org/mobian_project/CallAudio", Some("org.mobian_project.CallAudio"), "SelectMode", &(call as u32)));
+            let _ = Connection::session().and_then(|b| {
+                b.call_method(
+                    Some("org.mobian_project.CallAudio"),
+                    "/org/mobian_project/CallAudio",
+                    Some("org.mobian_project.CallAudio"),
+                    "SelectMode",
+                    &(call as u32),
+                )
+            });
         });
     }
 
@@ -188,12 +243,18 @@ impl Link {
         match o {
             Order::Dial(n) => {
                 let m = self.modem().ok_or_else(none)?;
-                let p: OwnedObjectPath = self.at(&m, ".Modem.Voice")?.call("CreateCall", &HashMap::from([("number", Value::from(n))]))?;
-                self.at(p.as_str(), ".Call")?.call::<_, _, ()>("Start", &())?;
+                let p: OwnedObjectPath = self
+                    .at(&m, ".Modem.Voice")?
+                    .call("CreateCall", &HashMap::from([("number", Value::from(n))]))?;
+                self.at(p.as_str(), ".Call")?
+                    .call::<_, _, ()>("Start", &())?;
             }
             Order::Send(_, number, text) => {
                 let m = self.modem().ok_or_else(none)?;
-                let p: OwnedObjectPath = self.at(&m, ".Modem.Messaging")?.call("Create", &HashMap::from([("number", Value::from(number)), ("text", Value::from(text))]))?;
+                let p: OwnedObjectPath = self.at(&m, ".Modem.Messaging")?.call(
+                    "Create",
+                    &HashMap::from([("number", Value::from(number)), ("text", Value::from(text))]),
+                )?;
                 self.at(p.as_str(), ".Sms")?.call::<_, _, ()>("Send", &())?;
             }
             Order::Accept | Order::HangUp | Order::Tone(_) => {
@@ -222,11 +283,25 @@ pub fn start(tell: impl Fn(Heard) + Send + Sync + 'static) -> Sender<Order> {
 }
 
 fn talk(tell: Arc<dyn Fn(Heard) + Send + Sync>, todo: Receiver<Order>) -> zbus::Result<()> {
-    let bus = zbus::blocking::connection::Builder::system()?.method_timeout(Duration::from_secs(90)).build()?;
-    let l = Link { bus: bus.clone(), now: Default::default(), tell };
-    let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(MM)?.build();
+    let bus = zbus::blocking::connection::Builder::system()?
+        .method_timeout(Duration::from_secs(90))
+        .build()?;
+    let l = Link {
+        bus: bus.clone(),
+        now: Default::default(),
+        tell,
+    };
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(MM)?
+        .build();
     let signals = MessageIterator::for_match_rule(rule, &bus, Some(256))?;
-    let names = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender("org.freedesktop.DBus")?.member("NameOwnerChanged")?.arg(0, MM)?.build();
+    let names = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender("org.freedesktop.DBus")?
+        .member("NameOwnerChanged")?
+        .arg(0, MM)?
+        .build();
     let names = MessageIterator::for_match_rule(names, &bus, Some(16))?;
     let mine = l.clone();
     std::thread::spawn(move || {
@@ -239,7 +314,9 @@ fn talk(tell: Arc<dyn Fn(Heard) + Send + Sync>, todo: Receiver<Order>) -> zbus::
     let mine = l.clone();
     std::thread::spawn(move || {
         for m in names.flatten() {
-            let Ok((_, _, new)) = m.body().deserialize::<(String, String, String)>() else { continue };
+            let Ok((_, _, new)) = m.body().deserialize::<(String, String, String)>() else {
+                continue;
+            };
             mine.lost();
             if !new.is_empty()
                 && let Err(e) = mine.find()
@@ -284,7 +361,12 @@ mod tests {
     #[test]
     #[ignore]
     fn with_a_modem() {
-        let mut fakes = Command::new("python3").arg(std::env::var("FAKES").unwrap()).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut fakes = Command::new("python3")
+            .arg(std::env::var("FAKES").unwrap())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
         let mut say = fakes.stdin.take().unwrap();
         let mut out = std::io::BufReader::new(fakes.stdout.take().unwrap()).lines();
         assert!(out.any(|l| l.unwrap().contains("ready")));
@@ -297,13 +379,26 @@ mod tests {
             h
         };
         assert_eq!(next(), Heard::Modem(true));
-        assert!(matches!(next(), Heard::Sms { text, .. } if text == "Arrived while the phone was off"));
+        assert!(
+            matches!(next(), Heard::Sms { text, .. } if text == "Arrived while the phone was off")
+        );
         writeln!(say, "sms +351910000001 hello there").unwrap();
-        assert!(matches!(next(), Heard::Sms { number, text, .. } if number == "+351910000001" && text == "hello there"));
-        orders.send(Order::Send(7, "123".into(), "x".into())).unwrap();
+        assert!(
+            matches!(next(), Heard::Sms { number, text, .. } if number == "+351910000001" && text == "hello there")
+        );
+        orders
+            .send(Order::Send(7, "123".into(), "x".into()))
+            .unwrap();
         assert_eq!(next(), Heard::Sent(7, true));
         writeln!(say, "ring +351910000002").unwrap();
-        assert_eq!(next(), Heard::Call { number: "+351910000002".into(), incoming: true, state: State::Incoming });
+        assert_eq!(
+            next(),
+            Heard::Call {
+                number: "+351910000002".into(),
+                incoming: true,
+                state: State::Incoming
+            }
+        );
         orders.send(Order::Accept).unwrap();
         assert_eq!(next(), Heard::State(State::Active));
         orders.send(Order::Tone('5')).unwrap();
@@ -320,7 +415,10 @@ mod tests {
 
     #[test]
     fn times() {
-        assert_eq!(stamp("2026-12-14T15:20:31-03"), stamp("2026-12-14T18:20:31+00:00"));
+        assert_eq!(
+            stamp("2026-12-14T15:20:31-03"),
+            stamp("2026-12-14T18:20:31+00:00")
+        );
         assert_eq!(stamp(""), None);
     }
 }

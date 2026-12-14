@@ -2,7 +2,10 @@
 //! An in-process calculator. No script engine or child process.
 use super::*;
 pub(super) const ID: &str = "@calculator";
-const KEYS: [&str; 20] = ["C", "( )", "%", "÷", "7", "8", "9", "×", "4", "5", "6", "−", "1", "2", "3", "+", "0", ".", "⌫", "="];
+const KEYS: [&str; 20] = [
+    "C", "( )", "%", "÷", "7", "8", "9", "×", "4", "5", "6", "−", "1", "2", "3", "+", "0", ".",
+    "⌫", "=",
+];
 
 #[derive(Default)]
 pub(super) struct Calculator {
@@ -36,7 +39,11 @@ impl Parser<'_> {
             }
             result
         } else {
-            let n = self.0.bytes().take_while(|b| b.is_ascii_digit() || *b == b'.').count();
+            let n = self
+                .0
+                .bytes()
+                .take_while(|b| b.is_ascii_digit() || *b == b'.')
+                .count();
             if n == 0 {
                 return None;
             }
@@ -121,10 +128,15 @@ impl Calculator {
                 }
                 if k == "( )" {
                     let close = self.expr.matches('(').count() > self.expr.matches(')').count()
-                        && self.expr.ends_with(|c: char| c.is_ascii_digit() || c == ')' || c == '%');
+                        && self
+                            .expr
+                            .ends_with(|c: char| c.is_ascii_digit() || c == ')' || c == '%');
                     self.expr.push(if close { ')' } else { '(' });
                 } else {
-                    if k.starts_with(op) && self.expr.ends_with(op) && !(k == "−" && self.expr.ends_with(['×', '÷'])) {
+                    if k.starts_with(op)
+                        && self.expr.ends_with(op)
+                        && !(k == "−" && self.expr.ends_with(['×', '÷']))
+                    {
                         self.expr.pop();
                     }
                     self.expr.push_str(k);
@@ -149,12 +161,24 @@ impl Launcher {
         let pad = self.px(14.);
         let gap = self.px(7.);
         let wide = w > self.px(600.) && w > h;
-        let cw = if wide { w / 2 - pad } else { (w - 2 * pad).min(self.px(540.)) };
-        let ch = if wide { h - 2 * pad } else { (h - self.px(126.)).min(self.px(448.)) };
+        let cw = if wide {
+            w / 2 - pad
+        } else {
+            (w - 2 * pad).min(self.px(540.))
+        };
+        let ch = if wide {
+            h - 2 * pad
+        } else {
+            (h - self.px(126.)).min(self.px(448.))
+        };
         let left = if wide { w - cw - pad } else { (w - cw) / 2 };
         let top = area.y + h - pad - ch;
-        self.calc.display =
-            Rect::new(pad, area.y, if wide { left - 2 * pad } else { w - 2 * pad }, if wide { h } else { top - area.y });
+        self.calc.display = Rect::new(
+            pad,
+            area.y,
+            if wide { left - 2 * pad } else { w - 2 * pad },
+            if wide { h } else { top - area.y },
+        );
         self.calc.held = None;
         self.calc.keys.clear();
         for i in 0..20 {
@@ -181,7 +205,11 @@ impl Launcher {
         };
         let s = &mut self.layers[Id::App as usize].s;
         s.clear(r, 0xff000000 | t.surface);
-        s.round(r, r.h.min(r.w) as f32 * if down { 0.24 } else { 0.5 }, 0xff000000 | if down { mix(bg, fg, 0.15) } else { bg });
+        s.round(
+            r,
+            r.h.min(r.w) as f32 * if down { 0.24 } else { 0.5 },
+            0xff000000 | if down { mix(bg, fg, 0.15) } else { bg },
+        );
         let (x, y) = r.middle();
         let size = (28. * self.k).min(r.h as f32 * 0.55).min(r.w as f32 * 0.42);
         if i == 18 {
@@ -189,7 +217,13 @@ impl Launcher {
             s.draw(&g, g.bounds(), x as i32 - g.w / 2, y as i32 - g.h / 2, 1.);
         } else {
             let line = self.text.line(KEYS[i], size, Weight::Medium, r.w as f32);
-            self.text.draw(s, &line, x - line.width / 2., y + size * 0.35, 0xff000000 | fg);
+            self.text.draw(
+                s,
+                &line,
+                x - line.width / 2.,
+                y + size * 0.35,
+                0xff000000 | fg,
+            );
         }
         self.drew(Id::App, r);
     }
@@ -208,7 +242,10 @@ impl Launcher {
         let value = if expr.is_empty() { "0" } else { expr };
         let k = self.k.min(r.h as f32 / 145.);
         let y = r.y as f32 + r.h as f32 * 0.55;
-        for (text, size, base, fg) in [(value, 58., y, self.theme.text), (hint.as_str(), 22., y + 38. * k, self.theme.text_dim)] {
+        for (text, size, base, fg) in [
+            (value, 58., y, self.theme.text),
+            (hint.as_str(), 22., y + 38. * k, self.theme.text_dim),
+        ] {
             let mut size = size * k;
             let mut line = self.text.line(text, size, Weight::Regular, 1e6);
             if line.width > r.w as f32 {
@@ -217,13 +254,24 @@ impl Launcher {
                 if self.text.line(tail, size, Weight::Regular, 1e6).width <= r.w as f32 {
                     line = self.text.line(tail, size, Weight::Regular, r.w as f32);
                 } else {
-                    while self.text.line(tail, size, Weight::Regular, 1e6).width > r.w as f32 - 22. * k && !tail.is_empty() {
+                    while self.text.line(tail, size, Weight::Regular, 1e6).width
+                        > r.w as f32 - 22. * k
+                        && !tail.is_empty()
+                    {
                         tail = &tail[tail.chars().next().unwrap().len_utf8()..];
                     }
-                    line = self.text.line(&format!("…{tail}"), size, Weight::Regular, r.w as f32);
+                    line = self
+                        .text
+                        .line(&format!("…{tail}"), size, Weight::Regular, r.w as f32);
                 }
             }
-            self.text.draw(s, &line, (r.x + r.w) as f32 - line.width, base, 0xff000000 | fg);
+            self.text.draw(
+                s,
+                &line,
+                (r.x + r.w) as f32 - line.width,
+                base,
+                0xff000000 | fg,
+            );
         }
         self.drew(Id::App, r);
     }
@@ -250,7 +298,13 @@ impl Launcher {
 }
 #[test]
 fn arithmetic() {
-    for (expr, want) in [("2+3×4", "14"), ("2(3+4)", "14"), ("−8÷2", "−4"), ("25%×80", "20"), ("0.1+0.2", "0.3")] {
+    for (expr, want) in [
+        ("2+3×4", "14"),
+        ("2(3+4)", "14"),
+        ("−8÷2", "−4"),
+        ("25%×80", "20"),
+        ("0.1+0.2", "0.3"),
+    ] {
         assert_eq!(result(expr).as_deref(), Some(want))
     }
     for bad in ["1÷0", "1..2", "2+", "()", "3)", "2×(3"] {
@@ -260,6 +314,10 @@ fn arithmetic() {
 
 #[cfg(test)]
 impl Calculator {
-    pub(super) fn test_key(&self, i:usize)->(f32,f32){self.keys[i].middle()}
-    pub(super) fn test_value(&self)->&str{&self.expr}
+    pub(super) fn test_key(&self, i: usize) -> (f32, f32) {
+        self.keys[i].middle()
+    }
+    pub(super) fn test_value(&self) -> &str {
+        &self.expr
+    }
 }

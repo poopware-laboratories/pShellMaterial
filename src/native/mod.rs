@@ -6,9 +6,9 @@
 //! one costs no new process. Anything slow has to go through [`Cx::work`], which does it on a thread.
 
 use crate::config::Config;
+use crate::draw::surface::Surface;
 use crate::launcher::Change;
 use crate::services::line::Line;
-use crate::draw::surface::Surface;
 use std::any::Any;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -79,31 +79,97 @@ pub struct Cell {
 #[derive(Clone, PartialEq)]
 pub enum Item {
     Head(String),
-    Text { text: String, size: f32, dim: bool, middle: bool },
+    Text {
+        text: String,
+        size: f32,
+        dim: bool,
+        middle: bool,
+    },
     Row(Row),
-    Slide { glyph: &'static str, title: String, shown: String, value: f32, msg: Msg },
-    Chips { title: String, list: Vec<(String, bool, Msg)> },
+    Slide {
+        glyph: &'static str,
+        title: String,
+        shown: String,
+        value: f32,
+        msg: Msg,
+    },
+    Chips {
+        title: String,
+        list: Vec<(String, bool, Msg)>,
+    },
     /// `lines` is how tall it is at least; more than one makes Enter start a new line.
-    Field { id: u16, hint: String, text: String, secret: bool, lines: u16 },
+    Field {
+        id: u16,
+        hint: String,
+        text: String,
+        secret: bool,
+        lines: u16,
+    },
     /// `high` in dp; 0 makes them square.
-    Cells { cols: i32, high: f32, gap: f32, list: Vec<Cell> },
+    Cells {
+        cols: i32,
+        high: f32,
+        gap: f32,
+        list: Vec<Cell>,
+    },
     Buttons(Vec<(String, Look, Msg)>),
     Meter(f32),
-    Bubble { text: String, mine: bool, foot: String },
+    Bubble {
+        text: String,
+        mine: bool,
+        foot: String,
+    },
     Gap(f32),
 }
 impl Item {
     pub fn text(t: impl Into<String>) -> Item {
-        Item::Text { text: t.into(), size: 15.0, dim: true, middle: false }
+        Item::Text {
+            text: t.into(),
+            size: 15.0,
+            dim: true,
+            middle: false,
+        }
     }
-    pub fn row(glyph: &'static str, title: impl Into<String>, sub: impl Into<String>, msg: Msg) -> Item {
-        Item::Row(Row { glyph, title: title.into(), sub: sub.into(), msg: Some(msg), end: End::More, ..Default::default() })
+    pub fn row(
+        glyph: &'static str,
+        title: impl Into<String>,
+        sub: impl Into<String>,
+        msg: Msg,
+    ) -> Item {
+        Item::Row(Row {
+            glyph,
+            title: title.into(),
+            sub: sub.into(),
+            msg: Some(msg),
+            end: End::More,
+            ..Default::default()
+        })
     }
-    pub fn switch(glyph: &'static str, title: impl Into<String>, sub: impl Into<String>, on: bool, msg: Msg) -> Item {
-        Item::Row(Row { glyph, title: title.into(), sub: sub.into(), msg: Some(msg), end: End::Switch(on), tall: true, ..Default::default() })
+    pub fn switch(
+        glyph: &'static str,
+        title: impl Into<String>,
+        sub: impl Into<String>,
+        on: bool,
+        msg: Msg,
+    ) -> Item {
+        Item::Row(Row {
+            glyph,
+            title: title.into(),
+            sub: sub.into(),
+            msg: Some(msg),
+            end: End::Switch(on),
+            tall: true,
+            ..Default::default()
+        })
     }
     pub fn info(glyph: &'static str, title: impl Into<String>, sub: impl Into<String>) -> Item {
-        Item::Row(Row { glyph, title: title.into(), sub: sub.into(), tall: true, ..Default::default() })
+        Item::Row(Row {
+            glyph,
+            title: title.into(),
+            sub: sub.into(),
+            tall: true,
+            ..Default::default()
+        })
     }
 }
 
@@ -145,7 +211,10 @@ pub enum Out {
     Focus(Option<u16>),
     Top,
     Reload,
-    Note { title: String, body: String },
+    Note {
+        title: String,
+        body: String,
+    },
     Run(Vec<String>),
 }
 
@@ -185,7 +254,8 @@ impl Cx<'_> {
         self.started += 1;
         let job = move || {
             // A broken file must not end the shell: `()` tells the host that nothing came of it.
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_or_else(|_| Box::new(()) as Done, |r| Box::new(r));
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+                .map_or_else(|_| Box::new(()) as Done, |r| Box::new(r));
             let _ = send.send((id, r));
         };
         if let Err(e) = std::thread::Builder::new().name(WORK.into()).spawn(job) {
@@ -196,8 +266,14 @@ impl Cx<'_> {
         std::fs::read_to_string(self.cfg.dir().join("apps").join(format!("{name}.json"))).ok()
     }
     pub fn store(&mut self, name: &str, text: &str) {
-        if let Err(e) = write(&self.cfg.dir().join("apps").join(format!("{name}.json")), text.as_bytes()) {
-            self.out.push(Out::Note { title: "Couldn't save".into(), body: e.to_string() });
+        if let Err(e) = write(
+            &self.cfg.dir().join("apps").join(format!("{name}.json")),
+            text.as_bytes(),
+        ) {
+            self.out.push(Out::Note {
+                title: "Couldn't save".into(),
+                body: e.to_string(),
+            });
         }
     }
 }
@@ -217,7 +293,11 @@ fn write_as(p: &std::path::Path, data: &[u8], mode: u32) -> std::io::Result<()> 
     }
     let tmp = p.with_extension("new");
     let _ = std::fs::remove_file(&tmp);
-    let mut f = std::fs::File::options().write(true).create_new(true).mode(mode).open(&tmp)?;
+    let mut f = std::fs::File::options()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(&tmp)?;
     std::io::Write::write_all(&mut f, data)?;
     f.sync_all()?; // a tablet may lose power at any time
     std::fs::rename(tmp, p)
@@ -274,7 +354,10 @@ pub const PREFS: [&str; 18] = prefs::PAGES;
 /// The app with this id, if it is one of ours.
 pub fn make(id: &str) -> Option<(&'static str, Box<dyn App>)> {
     Some(match id {
-        "calendar" => ("@calendar", Box::<calendar::Calendar>::default() as Box<dyn App>),
+        "calendar" => (
+            "@calendar",
+            Box::<calendar::Calendar>::default() as Box<dyn App>,
+        ),
         "call" => ("@call", Box::<phone::Calling>::default()),
         "files" => ("@files", Box::<files::Files>::default()),
         "gallery" => ("@gallery", Box::<gallery::Gallery>::default()),

@@ -34,16 +34,27 @@ fn talk(mut s: UnixStream, user: &str, secret: &str, cmd: &[&str]) -> Result<(),
             break;
         }
         let wanted = matches!(r["auth_message_type"].as_str(), Some("secret" | "visible"));
-        r = ask(&mut s, json!({"type": "post_auth_message_response", "response": wanted.then_some(secret)}))?;
+        r = ask(
+            &mut s,
+            json!({"type": "post_auth_message_response", "response": wanted.then_some(secret)}),
+        )?;
     }
     if is(&r, "success") {
-        r = ask(&mut s, json!({"type": "start_session", "cmd": cmd, "env": []}))?;
+        r = ask(
+            &mut s,
+            json!({"type": "start_session", "cmd": cmd, "env": []}),
+        )?;
     }
     if is(&r, "success") {
         return Ok(());
     }
     let _ = ask(&mut s, json!({"type": "cancel_session"}));
-    Err(if r["error_type"] == "auth_error" { "That is not right" } else { r["description"].as_str().unwrap_or("Couldn't log in") }.into())
+    Err(if r["error_type"] == "auth_error" {
+        "That is not right"
+    } else {
+        r["description"].as_str().unwrap_or("Couldn't log in")
+    }
+    .into())
 }
 
 #[cfg(test)]

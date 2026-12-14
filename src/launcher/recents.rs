@@ -34,7 +34,9 @@ impl Launcher {
     }
     /// Keeps a picture of the app in front, before something else takes its place.
     pub(super) fn remember(&mut self) {
-        let Some(w) = self.window.as_ref().filter(|w| w.ready) else { return };
+        let Some(w) = self.window.as_ref().filter(|w| w.ready) else {
+            return;
+        };
         let id = match w.id.as_str() {
             "@call" | "@setup" => return,
             "@prefs" => settings::PANEL.to_owned(),
@@ -73,7 +75,10 @@ impl Launcher {
     fn recents_wanted(&mut self) -> bool {
         let low = self.down.1 >= (self.h - self.nav()) as f32 - 4.0 * self.k;
         // On the home screen the bar is hard to hit below the search bar, so the dock counts as well.
-        let dock = self.window.is_none() && self.grip == Grip::Sheet && self.down.1 >= (self.d.dock.y - self.px(12.0)) as f32 && self.sheet.x < self.h as f32 * 0.7;
+        let dock = self.window.is_none()
+            && self.grip == Grip::Sheet
+            && self.down.1 >= (self.d.dock.y - self.px(12.0)) as f32
+            && self.sheet.x < self.h as f32 * 0.7;
         let from_below = (low || dock) && self.owners.iter().any(|o| o.1 == Owner::Shell);
         let up = match (&self.window, self.mode) {
             (Some(_), Mode::Window) => self.lifted(),
@@ -127,24 +132,47 @@ impl Launcher {
         self.owners.clear();
         self.recents.on = true;
         self.draw_recents();
-        self.recents.roll = Roll { x: self.recents.roll.max, max: self.recents.roll.max, ..Default::default() };
-        self.recents.fly = fly.filter(|_| !self.recents.list.is_empty()).map(|[x, y, z]| {
-            let mut c = self.card(self.recents.list.len() - 1);
-            (c.x, c.y) = (c.x - self.recents.roll.x as i32, c.y + self.d.status);
-            let (cx, cy) = c.middle();
-            let mut s = [Spring::new(x, 16.0, 0.5), Spring::new(y, 16.0, 0.5), Spring::new(z, 16.0, 0.002)];
-            for (s, to) in s.iter_mut().zip([cx, cy, self.card_z(c)]) {
-                s.go(to, 0.0);
-            }
-            s
-        });
+        self.recents.roll = Roll {
+            x: self.recents.roll.max,
+            max: self.recents.roll.max,
+            ..Default::default()
+        };
+        self.recents.fly = fly
+            .filter(|_| !self.recents.list.is_empty())
+            .map(|[x, y, z]| {
+                let mut c = self.card(self.recents.list.len() - 1);
+                (c.x, c.y) = (c.x - self.recents.roll.x as i32, c.y + self.d.status);
+                let (cx, cy) = c.middle();
+                let mut s = [
+                    Spring::new(x, 16.0, 0.5),
+                    Spring::new(y, 16.0, 0.5),
+                    Spring::new(z, 16.0, 0.002),
+                ];
+                for (s, to) in s.iter_mut().zip([cx, cy, self.card_z(c)]) {
+                    s.go(to, 0.0);
+                }
+                s
+            });
         if self.recents.fly.is_some() {
             self.stamp_row();
         }
     }
     fn row(&self) -> Put {
         let to = self.strip();
-        Put { id: Id::List, from: Rect::new(self.recents.roll.x.round().clamp(0.0, self.recents.roll.max) as i32, 0, to.w, to.h), to }
+        Put {
+            id: Id::List,
+            from: Rect::new(
+                self.recents
+                    .roll
+                    .x
+                    .round()
+                    .clamp(0.0, self.recents.roll.max) as i32,
+                0,
+                to.w,
+                to.h,
+            ),
+            to,
+        }
     }
     /// The others in the row. The place of the one that comes stays empty.
     fn stamp_row(&mut self) {
@@ -152,7 +180,9 @@ impl Launcher {
         let own = self.card(self.recents.list.len() - 1);
         let (low, high) = self.layers.split_at_mut(Id::Cover as usize);
         let from = Rect::new(p.from.x, 0, (own.x - p.from.x).max(0), p.from.h);
-        high[0].s.draw(&low[Id::List as usize].s, from, p.to.x, p.to.y, 1.0);
+        high[0]
+            .s
+            .draw(&low[Id::List as usize].s, from, p.to.x, p.to.y, 1.0);
         self.recents.stamped = 2;
         self.drew(Id::Cover, p.to);
     }
@@ -174,12 +204,22 @@ impl Launcher {
     }
 
     fn strip(&self) -> Rect {
-        Rect::new(0, self.d.status, self.w, self.h - self.d.status - self.px(96.0))
+        Rect::new(
+            0,
+            self.d.status,
+            self.w,
+            self.h - self.d.status - self.px(96.0),
+        )
     }
     /// Where a card is on its layer.
     fn card(&self, i: usize) -> Rect {
         let (cw, ch) = self.card_size();
-        Rect::new((self.w - cw) / 2 + i as i32 * self.card_step(), (self.strip().h - ch) / 2 + self.px(16.0), cw, ch)
+        Rect::new(
+            (self.w - cw) / 2 + i as i32 * self.card_step(),
+            (self.strip().h - ch) / 2 + self.px(16.0),
+            cw,
+            ch,
+        )
     }
     fn draw_recents(&mut self) {
         let (w, h, k) = (self.w, self.h, self.k);
@@ -191,15 +231,49 @@ impl Launcher {
         }
         let mut s = self.recents.back.clone().unwrap_or_default();
         let n = self.recents.list.len();
-        let l = self.text.line(if n == 0 { "No recent apps" } else { "Clear all" }, 15.0 * k, Weight::Medium, w as f32);
+        let l = self.text.line(
+            if n == 0 {
+                "No recent apps"
+            } else {
+                "Clear all"
+            },
+            15.0 * k,
+            Weight::Medium,
+            w as f32,
+        );
         let lw = l.width as i32;
-        self.recents.clear = if n == 0 { Rect::default() } else { Rect::new((w - lw) / 2 - self.px(24.0), h - self.px(78.0), lw + self.px(48.0), self.px(44.0)) };
+        self.recents.clear = if n == 0 {
+            Rect::default()
+        } else {
+            Rect::new(
+                (w - lw) / 2 - self.px(24.0),
+                h - self.px(78.0),
+                lw + self.px(48.0),
+                self.px(44.0),
+            )
+        };
         if n == 0 {
-            self.text.draw(&mut s, &l, ((w - lw) / 2) as f32, h as f32 / 2.0, 0xff00_0000 | self.theme.text_dim);
+            self.text.draw(
+                &mut s,
+                &l,
+                ((w - lw) / 2) as f32,
+                h as f32 / 2.0,
+                0xff00_0000 | self.theme.text_dim,
+            );
         } else {
             let r = self.recents.clear;
-            s.round(r, r.h as f32 / 2.0, 0xff00_0000 | self.theme.secondary_container);
-            self.text.draw(&mut s, &l, ((w - lw) / 2) as f32, (r.y + self.px(27.0)) as f32, 0xff00_0000 | self.theme.on_secondary_container);
+            s.round(
+                r,
+                r.h as f32 / 2.0,
+                0xff00_0000 | self.theme.secondary_container,
+            );
+            self.text.draw(
+                &mut s,
+                &l,
+                ((w - lw) / 2) as f32,
+                (r.y + self.px(27.0)) as f32,
+                0xff00_0000 | self.theme.on_secondary_container,
+            );
         }
         let c = &mut self.layers[Id::Cover as usize];
         c.opaque = true;
@@ -228,7 +302,9 @@ impl Launcher {
         }
     }
     fn draw_card(&mut self, i: usize, up: f32) {
-        let Some((id, pic)) = self.recents.list.get(i) else { return };
+        let Some((id, pic)) = self.recents.list.get(i) else {
+            return;
+        };
         let id = id.trim_start_matches('@').to_owned();
         let c = self.card(i);
         let r = Rect::new(c.x, c.y - up as i32, c.w, c.h);
@@ -240,17 +316,32 @@ impl Launcher {
         let size = self.px(28.0);
         let f = self.face(&id).resized(size, size);
         let name = self.label(&id);
-        let l = self.text.line(&name, 14.5 * self.k, Weight::Medium, (c.w - size - self.px(12.0)) as f32);
+        let l = self.text.line(
+            &name,
+            14.5 * self.k,
+            Weight::Medium,
+            (c.w - size - self.px(12.0)) as f32,
+        );
         let x = c.x + (c.w - size - self.px(8.0) - l.width as i32) / 2;
         let s = &mut self.layers[Id::List as usize].s;
         s.draw(&f, f.bounds(), x, r.y - size - (10.0 * self.k) as i32, 1.0);
-        self.text.draw(s, &l, (x + size) as f32 + 8.0 * self.k, r.y as f32 - 19.0 * self.k, 0xff00_0000 | self.theme.text);
+        self.text.draw(
+            s,
+            &l,
+            (x + size) as f32 + 8.0 * self.k,
+            r.y as f32 - 19.0 * self.k,
+            0xff00_0000 | self.theme.text,
+        );
         self.drew(Id::List, column);
     }
 
     pub(super) fn recents_scene(&mut self) -> Vec<Put> {
         let all = Rect::new(0, 0, self.w, self.h);
-        let mut out = vec![Put { id: Id::Cover, from: all, to: all }];
+        let mut out = vec![Put {
+            id: Id::Cover,
+            from: all,
+            to: all,
+        }];
         if let Some([x, y, z]) = self.recents.fly {
             out.extend(self.card_put(x.x, y.x, z.x));
             return out;
@@ -260,7 +351,8 @@ impl Launcher {
             let mut p = self.row();
             // They may not cover each other.
             let cut = level.map_or(0, |l| (l.to.y + l.to.h - p.to.y).max(0));
-            (p.from.y, p.from.h, p.to.y, p.to.h) = (cut, p.from.h - cut, p.to.y + cut, p.to.h - cut);
+            (p.from.y, p.from.h, p.to.y, p.to.h) =
+                (cut, p.from.h - cut, p.to.y + cut, p.to.h - cut);
             out.push(p);
         }
         out.extend(level);
@@ -279,7 +371,9 @@ impl Launcher {
                 self.speed.start(self.clock, x, y);
             }
             Touch::Move => {
-                let Some((x0, y0)) = self.recents.from else { return };
+                let Some((x0, y0)) = self.recents.from else {
+                    return;
+                };
                 self.speed.add(self.clock, x, y);
                 let (dx, dy) = (x - x0, y0 - y);
                 if !self.recents.sideways && self.recents.drag.is_none() {
@@ -305,15 +399,22 @@ impl Launcher {
                 self.recents.last = x;
             }
             Touch::Up | Touch::Cancel => {
-                let Some((x0, y0)) = self.recents.from.take() else { return };
+                let Some((x0, y0)) = self.recents.from.take() else {
+                    return;
+                };
                 let (vx, vy) = self.speed.get(self.clock);
                 if let Some((i, up)) = self.recents.drag.take() {
-                    if what == Touch::Up && (up > self.h as f32 * 0.2 || vy < -500.0 * k) { self.end(i) } else { self.draw_card(i, 0.0) }
+                    if what == Touch::Up && (up > self.h as f32 * 0.2 || vy < -500.0 * k) {
+                        self.end(i)
+                    } else {
+                        self.draw_card(i, 0.0)
+                    }
                 } else if self.recents.sideways {
                     // Comes to rest with a card in the middle.
                     let step = self.card_step() as f32;
                     let at = self.recents.roll.x - vx * 0.18;
-                    self.recents.roll.to = Some(((at / step).round() * step).clamp(0.0, self.recents.roll.max));
+                    self.recents.roll.to =
+                        Some(((at / step).round() * step).clamp(0.0, self.recents.roll.max));
                 } else if what == Touch::Up {
                     if y0 - y > 30.0 * k {
                         return self.close_recents(); // up from below: home
@@ -329,7 +430,9 @@ impl Launcher {
                         c.y += self.d.status;
                         c.has(x0 + self.recents.roll.x, y0)
                     });
-                    let Some(i) = hit else { return self.close_recents() };
+                    let Some(i) = hit else {
+                        return self.close_recents();
+                    };
                     let id = self.recents.list[i].0.trim_start_matches('@').to_owned();
                     let mut c = self.card(i);
                     (c.x, c.y) = (c.x - self.recents.roll.x as i32, c.y + self.d.status);
@@ -342,7 +445,11 @@ impl Launcher {
     /// Ends an app.
     fn end(&mut self, i: usize) {
         let (id, _) = self.recents.list.remove(i);
-        if id.starts_with('@') { self.host_end(&id) } else { self.actions.push(Action::Close(id)) }
+        if id.starts_with('@') {
+            self.host_end(&id)
+        } else {
+            self.actions.push(Action::Close(id))
+        }
         self.draw_recents();
     }
     pub(super) fn recents_tick(&mut self, dt: f32) -> bool {
@@ -383,15 +490,29 @@ impl Launcher {
         let px = |v: f32| (v * k).round() as i32;
         let (w, h) = ((self.w - px(24.0)).min(px(400.0)), px(104.0));
         let mut s = Surface::new(w, h);
-        s.round(s.bounds(), 26.0 * k, 0xff00_0000 | self.theme.container_high);
-        for (i, (glyph, title, about)) in [("home", "Home", "Flick up from the bottom"), ("apps", "Recent apps", "Swipe up from the bottom and stop")].into_iter().enumerate() {
+        s.round(
+            s.bounds(),
+            26.0 * k,
+            0xff00_0000 | self.theme.container_high,
+        );
+        for (i, (glyph, title, about)) in [
+            ("home", "Home", "Flick up from the bottom"),
+            ("apps", "Recent apps", "Swipe up from the bottom and stop"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let y = px(12.0) + i as i32 * px(42.0);
             let g = icons::glyph(glyph, px(22.0), self.theme.primary);
             s.draw(&g, g.bounds(), px(20.0), y + px(8.0), 1.0);
             let max = w as f32 - 76.0 * k;
-            for (text, size, dy, ink, weight) in [(title, 14.5, 16.0, self.theme.text, Weight::Medium), (about, 13.0, 33.0, self.theme.text_dim, Weight::Regular)] {
+            for (text, size, dy, ink, weight) in [
+                (title, 14.5, 16.0, self.theme.text, Weight::Medium),
+                (about, 13.0, 33.0, self.theme.text_dim, Weight::Regular),
+            ] {
                 let l = self.text.line(text, size * k, weight, max);
-                self.text.draw(&mut s, &l, 58.0 * k, y as f32 + dy * k, 0xff00_0000 | ink);
+                self.text
+                    .draw(&mut s, &l, 58.0 * k, y as f32 + dy * k, 0xff00_0000 | ink);
             }
         }
         self.layers[Id::Level as usize].set(s);

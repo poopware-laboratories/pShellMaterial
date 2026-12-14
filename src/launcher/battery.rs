@@ -34,9 +34,17 @@ impl Launcher {
         };
         let size = if percent { 13. } else { 11.5 } * self.k;
         let line = self.text.line(&word, size, Weight::Medium, dp(52.) as f32);
-        let bolt = if charging { dp(if number && !percent { 11. } else { 14. }) } else { 0 };
+        let bolt = if charging {
+            dp(if number && !percent { 11. } else { 14. })
+        } else {
+            0
+        };
         let content = line.width.ceil() as i32 + bolt;
-        let w = if percent { content } else { dp(if number && charging { 37. } else { 28. }) };
+        let w = if percent {
+            content
+        } else {
+            dp(if number && charging { 37. } else { 28. })
+        };
         let mut img = Surface::new(if percent { w } else { w + dp(4.) }, h);
         let edge = ((w as f32 * n as f32 / 100.).round() as i32).max(dp(3.));
         if !percent {
@@ -47,20 +55,33 @@ impl Launcher {
             img.round(
                 Rect::new(w + dp(1.), (h - dp(6.)) / 2, dp(2.), dp(6.)),
                 self.k,
-                if n >= 99 { solid(fill) } else { color(fill, 0.45) },
+                if n >= 99 {
+                    solid(fill)
+                } else {
+                    color(fill, 0.45)
+                },
             );
         }
         for (x, width, c) in if percent {
             [(0, w, ink), (0, 0, ink)]
         } else {
-            [(0, edge, if light(fill) { 0x101510 } else { 0xffffff }), (edge, w - edge, ink)]
+            [
+                (0, edge, if light(fill) { 0x101510 } else { 0xffffff }),
+                (edge, w - edge, ink),
+            ]
         } {
             if width <= 0 {
                 continue;
             }
             let mut face = Surface::new(w, h);
             let left = (w - content) / 2;
-            self.text.draw(&mut face, &line, left as f32, h as f32 / 2. + size * 0.36, solid(c));
+            self.text.draw(
+                &mut face,
+                &line,
+                left as f32,
+                h as f32 / 2. + size * 0.36,
+                solid(c),
+            );
             if charging {
                 let g = icons::glyph("bolt", bolt, c);
                 face.draw(&g, g.bounds(), left + content - bolt, (h - bolt) / 2, 1.);

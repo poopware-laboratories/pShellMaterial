@@ -4,22 +4,63 @@
 //! Apps draw into shared memory. What changed is copied into the launcher's `App` layer, and nothing else is.
 
 use crate::apps::App;
-use crate::launcher::{Key, Touch, key_for};
 use crate::draw::surface::{Rect, Surface};
+use crate::launcher::{Key, Touch, key_for};
 use std::collections::HashMap;
 use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use wayland_protocols::wp::text_input::zv3::server::{zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3}, zwp_text_input_v3::{self, ZwpTextInputV3}};
-use wayland_protocols::xdg::decoration::zv1::server::{zxdg_decoration_manager_v1::{self, ZxdgDecorationManagerV1}, zxdg_toplevel_decoration_v1::{self, ZxdgToplevelDecorationV1}};
-use wayland_protocols::xdg::shell::server::{xdg_popup::{self, XdgPopup}, xdg_positioner::{self, Anchor, Gravity, XdgPositioner}, xdg_surface::{self, XdgSurface}, xdg_toplevel::{self, XdgToplevel}, xdg_wm_base::{self, XdgWmBase}};
+use wayland_protocols::wp::text_input::zv3::server::{
+    zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
+    zwp_text_input_v3::{self, ZwpTextInputV3},
+};
+use wayland_protocols::xdg::decoration::zv1::server::{
+    zxdg_decoration_manager_v1::{self, ZxdgDecorationManagerV1},
+    zxdg_toplevel_decoration_v1::{self, ZxdgToplevelDecorationV1},
+};
+use wayland_protocols::xdg::shell::server::{
+    xdg_popup::{self, XdgPopup},
+    xdg_positioner::{self, Anchor, Gravity, XdgPositioner},
+    xdg_surface::{self, XdgSurface},
+    xdg_toplevel::{self, XdgToplevel},
+    xdg_wm_base::{self, XdgWmBase},
+};
 use wayland_server::backend::{ClientData, ClientId, ObjectId};
-use wayland_server::protocol::{wl_buffer::WlBuffer, wl_callback::WlCallback, wl_compositor::{self, WlCompositor}, wl_data_device::{self, WlDataDevice}, wl_data_device_manager::{self, WlDataDeviceManager}, wl_data_offer::{self, WlDataOffer}, wl_data_source::{self, WlDataSource}, wl_keyboard::{self, WlKeyboard}, wl_output::{self, WlOutput}, wl_pointer::WlPointer, wl_region::WlRegion, wl_seat::{self, WlSeat}, wl_shm::{self, WlShm}, wl_shm_pool::{self, WlShmPool}, wl_subcompositor::{self, WlSubcompositor}, wl_subsurface::{self, WlSubsurface}, wl_surface::{self, WlSurface}, wl_touch::{self, WlTouch}};
-use wayland_server::{Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, ListeningSocket, New, Resource, WEnum};
+use wayland_server::protocol::{
+    wl_buffer::WlBuffer,
+    wl_callback::WlCallback,
+    wl_compositor::{self, WlCompositor},
+    wl_data_device::{self, WlDataDevice},
+    wl_data_device_manager::{self, WlDataDeviceManager},
+    wl_data_offer::{self, WlDataOffer},
+    wl_data_source::{self, WlDataSource},
+    wl_keyboard::{self, WlKeyboard},
+    wl_output::{self, WlOutput},
+    wl_pointer::WlPointer,
+    wl_region::WlRegion,
+    wl_seat::{self, WlSeat},
+    wl_shm::{self, WlShm},
+    wl_shm_pool::{self, WlShmPool},
+    wl_subcompositor::{self, WlSubcompositor},
+    wl_subsurface::{self, WlSubsurface},
+    wl_surface::{self, WlSurface},
+    wl_touch::{self, WlTouch},
+};
+use wayland_server::{
+    Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, ListeningSocket, New,
+    Resource, WEnum,
+};
 
 /// The second version of the text field protocol. Qt's apps say nothing useful in the third one when a field
 /// goes away, and here they ask for the keyboard and send it away themselves.
-#[allow(dead_code, non_camel_case_types, unused, non_upper_case_globals, missing_docs, clippy::all)]
+#[allow(
+    dead_code,
+    non_camel_case_types,
+    unused,
+    non_upper_case_globals,
+    missing_docs,
+    clippy::all
+)]
 mod text2 {
     use wayland_server;
     use wayland_server::protocol::*;
@@ -30,7 +71,10 @@ mod text2 {
     use self::__interfaces::*;
     wayland_scanner::generate_server_code!("protocols/text-input-unstable-v2.xml");
 }
-use text2::{zwp_text_input_manager_v2::{self, ZwpTextInputManagerV2}, zwp_text_input_v2::{self, ZwpTextInputV2}};
+use text2::{
+    zwp_text_input_manager_v2::{self, ZwpTextInputManagerV2},
+    zwp_text_input_v2::{self, ZwpTextInputV2},
+};
 
 // --- memory shared with apps --------------------------------------------
 
@@ -42,16 +86,30 @@ struct Pool {
 
 impl Pool {
     fn new(fd: OwnedFd, size: usize) -> Option<Pool> {
-        let p = Pool { fd, map: Mutex::new((0, 0)) };
+        let p = Pool {
+            fd,
+            map: Mutex::new((0, 0)),
+        };
         p.remap(size).then_some(p)
     }
     fn remap(&self, size: usize) -> bool {
         // SAFETY: a new read-only mapping of a file we own a handle of; the kernel chooses the address.
-        let at = unsafe { libc::mmap(std::ptr::null_mut(), size, libc::PROT_READ, libc::MAP_SHARED, self.fd.as_raw_fd(), 0) };
+        let at = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                size,
+                libc::PROT_READ,
+                libc::MAP_SHARED,
+                self.fd.as_raw_fd(),
+                0,
+            )
+        };
         if size == 0 || at == libc::MAP_FAILED {
             return false;
         }
-        let Ok(mut m) = self.map.lock() else { return false };
+        let Ok(mut m) = self.map.lock() else {
+            return false;
+        };
         let old = std::mem::replace(&mut *m, (at as usize, size));
         unmap(old);
         true
@@ -99,14 +157,18 @@ pub struct Picture {
 impl Picture {
     /// Copies `area` of the screen out of this picture, whose top left corner is at `x`, `y` there.
     fn blit(&self, on: &mut Surface, area: Rect, x: i32, y: i32) {
-        let r = area.clip(&Rect::new(x, y, self.w, self.h)).clip(&on.bounds());
+        let r = area
+            .clip(&Rect::new(x, y, self.w, self.h))
+            .clip(&on.bounds());
         if r.empty() {
             return;
         }
         self.pool.with(|data| {
             for row in r.y..r.y + r.h {
                 let from = self.offset + (row - y) as usize * self.stride + (r.x - x) as usize * 4;
-                let Some(src) = data.get(from..from + r.w as usize * 4) else { return };
+                let Some(src) = data.get(from..from + r.w as usize * 4) else {
+                    return;
+                };
                 let at = (row * on.w + r.x) as usize;
                 let out = &mut on.px[at..at + r.w as usize];
                 for (o, s) in out.iter_mut().zip(src.as_chunks::<4>().0) {
@@ -144,9 +206,24 @@ struct Pending {
 #[derive(Clone, PartialEq)]
 enum Role {
     None,
-    Window { xdg: XdgSurface, top: XdgToplevel, parent: Option<ObjectId>, title: String, configured: bool },
-    Popup { xdg: XdgSurface, popup: XdgPopup, parent: Option<ObjectId>, at: Rect, configured: bool },
-    Part { parent: ObjectId, at: (i32, i32) },
+    Window {
+        xdg: XdgSurface,
+        top: XdgToplevel,
+        parent: Option<ObjectId>,
+        title: String,
+        configured: bool,
+    },
+    Popup {
+        xdg: XdgSurface,
+        popup: XdgPopup,
+        parent: Option<ObjectId>,
+        at: Rect,
+        configured: bool,
+    },
+    Part {
+        parent: ObjectId,
+        at: (i32, i32),
+    },
 }
 
 struct Surf {
@@ -165,12 +242,17 @@ struct Surf {
 impl Surf {
     /// In the units apps use.
     fn size(&self) -> (i32, i32) {
-        let Some(p) = self.buffer.as_ref().and_then(|b| b.data::<Picture>()) else { return (0, 0) };
+        let Some(p) = self.buffer.as_ref().and_then(|b| b.data::<Picture>()) else {
+            return (0, 0);
+        };
         (p.w / self.scale, p.h / self.scale)
     }
     fn window(&self) -> Rect {
         let (w, h) = self.size();
-        self.geometry.map(|g| g.clip(&Rect::new(0, 0, w, h))).filter(|g| !g.empty()).unwrap_or(Rect::new(0, 0, w, h))
+        self.geometry
+            .map(|g| g.clip(&Rect::new(0, 0, w, h)))
+            .filter(|g| !g.empty())
+            .unwrap_or(Rect::new(0, 0, w, h))
     }
     fn is_window(&self) -> bool {
         matches!(self.role, Role::Window { .. })
@@ -186,7 +268,7 @@ struct Task {
     app: String,
     pid: i32,
     child: Option<Child>,
-    ours: bool, // we started it
+    ours: bool,  // we started it
     shown: bool, // has drawn something
 }
 
@@ -298,7 +380,10 @@ fn keymap() -> Option<(OwnedFd, u32)> {
 
 /// The key that makes this character on a US keyboard, and whether with shift.
 fn now() -> u32 {
-    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
     // SAFETY: the kernel fills in the one struct given.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t) };
     (t.tv_sec as u64 * 1000 + t.tv_nsec as u64 / 1_000_000) as u32
@@ -306,7 +391,12 @@ fn now() -> u32 {
 
 fn parent_of(pid: i32) -> Option<i32> {
     let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    s.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()
+    s.rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
 }
 
 // --- the server ---------------------------------------------------------
@@ -321,8 +411,12 @@ pub struct Server {
 impl Server {
     pub fn new(w: i32, h: i32, scale: f32, area: Rect) -> Result<Server, String> {
         let display = Display::<State>::new().map_err(|e| format!("Wayland: {e}"))?;
-        let socket = ListeningSocket::bind_auto("pshell", 0..32).map_err(|e| format!("Wayland: {e}"))?;
-        let name = socket.socket_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let socket =
+            ListeningSocket::bind_auto("pshell", 0..32).map_err(|e| format!("Wayland: {e}"))?;
+        let name = socket
+            .socket_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let dh = display.handle();
         dh.create_global::<State, WlCompositor, ()>(5, ());
         dh.create_global::<State, WlSubcompositor, ()>(1, ());
@@ -335,19 +429,51 @@ impl Server {
         dh.create_global::<State, ZwpTextInputManagerV3, ()>(1, ());
         dh.create_global::<State, ZwpTextInputManagerV2, ()>(1, ());
         let s = State {
-            dh, k: scale.round().max(1.0) as i32, size: (w, h), outputs: vec![], area, surfs: HashMap::new(), order: vec![], tasks: vec![], next: 1, front: None, focus: None, damage: vec![], news: vec![], serial: 1,
-            keyboards: vec![], touches: vec![], texts: vec![], devices: vec![], clipboard: None, fingers: HashMap::new(), keymap: keymap(), mods: (0, 0),
+            dh,
+            k: scale.round().max(1.0) as i32,
+            size: (w, h),
+            outputs: vec![],
+            area,
+            surfs: HashMap::new(),
+            order: vec![],
+            tasks: vec![],
+            next: 1,
+            front: None,
+            focus: None,
+            damage: vec![],
+            news: vec![],
+            serial: 1,
+            keyboards: vec![],
+            touches: vec![],
+            texts: vec![],
+            devices: vec![],
+            clipboard: None,
+            fingers: HashMap::new(),
+            keymap: keymap(),
+            mods: (0, 0),
         };
-        Ok(Server { display, socket, name, s })
+        Ok(Server {
+            display,
+            socket,
+            name,
+            s,
+        })
     }
 
     pub fn fds(&mut self) -> [RawFd; 2] {
-        [self.socket.as_raw_fd(), self.display.backend().poll_fd().as_raw_fd()]
+        [
+            self.socket.as_raw_fd(),
+            self.display.backend().poll_fd().as_raw_fd(),
+        ]
     }
 
     pub fn read(&mut self) {
         while let Ok(Some(stream)) = self.socket.accept() {
-            if let Err(e) = self.display.handle().insert_client(stream, Arc::new(Visitor)) {
+            if let Err(e) = self
+                .display
+                .handle()
+                .insert_client(stream, Arc::new(Visitor))
+            {
                 eprintln!("an app could not connect: {e}");
             }
         }
@@ -374,7 +500,17 @@ impl Server {
         self.s.make_room();
         let mut c = Command::new(&a.argv[0]);
         c.args(&a.argv[1..]).stdin(Stdio::null());
-        for (k, v) in [("WAYLAND_DISPLAY", self.name.as_str()), ("QT_QPA_PLATFORM", "wayland"), ("GDK_BACKEND", "wayland"), ("MOZ_ENABLE_WAYLAND", "1"), ("ELECTRON_OZONE_PLATFORM_HINT", "wayland"), ("XDG_SESSION_TYPE", "wayland"), ("XDG_CURRENT_DESKTOP", "pShellMaterial"), ("QT_WAYLAND_TEXT_INPUT_PROTOCOL", "zwp_text_input_v2"), ("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")] {
+        for (k, v) in [
+            ("WAYLAND_DISPLAY", self.name.as_str()),
+            ("QT_QPA_PLATFORM", "wayland"),
+            ("GDK_BACKEND", "wayland"),
+            ("MOZ_ENABLE_WAYLAND", "1"),
+            ("ELECTRON_OZONE_PLATFORM_HINT", "wayland"),
+            ("XDG_SESSION_TYPE", "wayland"),
+            ("XDG_CURRENT_DESKTOP", "pShellMaterial"),
+            ("QT_WAYLAND_TEXT_INPUT_PROTOCOL", "zwp_text_input_v2"),
+            ("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1"),
+        ] {
             c.env(k, v);
         }
         c.env(MARK, &a.id);
@@ -392,7 +528,14 @@ impl Server {
         let child = c.spawn()?;
         let id = self.s.next;
         self.s.next += 1;
-        self.s.tasks.push(Task { id, app: a.id.clone(), pid: child.id() as i32, child: Some(child), ours: true, shown: false });
+        self.s.tasks.push(Task {
+            id,
+            app: a.id.clone(),
+            pid: child.id() as i32,
+            child: Some(child),
+            ours: true,
+            shown: false,
+        });
         self.s.set_front(Some(id));
         Ok(())
     }
@@ -436,11 +579,27 @@ impl State {
 
     /// Before another app starts: when memory is short, the one that was away longest is asked to close.
     fn make_room(&mut self) {
-        let free = std::fs::read_to_string("/proc/meminfo").ok().and_then(|m| m.lines().find_map(|l| l.strip_prefix("MemAvailable:")?.split_whitespace().next()?.parse::<u64>().ok())).unwrap_or(u64::MAX);
+        let free = std::fs::read_to_string("/proc/meminfo")
+            .ok()
+            .and_then(|m| {
+                m.lines().find_map(|l| {
+                    l.strip_prefix("MemAvailable:")?
+                        .split_whitespace()
+                        .next()?
+                        .parse::<u64>()
+                        .ok()
+                })
+            })
+            .unwrap_or(u64::MAX);
         if free > 220_000 {
             return;
         }
-        if let Some(id) = self.tasks.iter().find(|t| Some(t.id) != self.front).map(|t| t.id) {
+        if let Some(id) = self
+            .tasks
+            .iter()
+            .find(|t| Some(t.id) != self.front)
+            .map(|t| t.id)
+        {
             self.close(id);
         }
     }
@@ -458,7 +617,10 @@ impl State {
     }
 
     pub fn front_app(&self) -> Option<&str> {
-        self.tasks.iter().find(|t| Some(t.id) == self.front).map(|t| t.app.as_str())
+        self.tasks
+            .iter()
+            .find(|t| Some(t.id) == self.front)
+            .map(|t| t.app.as_str())
     }
 
     pub fn go_home(&mut self) {
@@ -484,7 +646,12 @@ impl State {
         }
         self.area = a;
         self.damage = vec![a];
-        let ids: Vec<ObjectId> = self.surfs.iter().filter(|s| s.1.is_window() && Some(s.1.task) == self.front).map(|s| s.0.clone()).collect();
+        let ids: Vec<ObjectId> = self
+            .surfs
+            .iter()
+            .filter(|s| s.1.is_window() && Some(s.1.task) == self.front)
+            .map(|s| s.0.clone())
+            .collect();
         for id in ids {
             self.configure(&id);
         }
@@ -502,8 +669,22 @@ impl State {
         let (w, h) = self.size;
         // About 150 dots an inch per step of scale, which is what one dp is.
         let mm = |v: i32| v * 254 / (1600 * self.k);
-        o.geometry(0, 0, mm(w), mm(h), wl_output::Subpixel::Unknown, "pShellMaterial".into(), "screen".into(), wl_output::Transform::Normal);
-        o.mode(wl_output::Mode::Current | wl_output::Mode::Preferred, w, h, 60_000);
+        o.geometry(
+            0,
+            0,
+            mm(w),
+            mm(h),
+            wl_output::Subpixel::Unknown,
+            "pShellMaterial".into(),
+            "screen".into(),
+            wl_output::Transform::Normal,
+        );
+        o.mode(
+            wl_output::Mode::Current | wl_output::Mode::Preferred,
+            w,
+            h,
+            60_000,
+        );
         if o.version() >= 2 {
             o.scale(self.k);
         }
@@ -522,16 +703,33 @@ impl State {
 
     /// The window that gets keys: the topmost one of the app in front.
     fn refocus(&mut self) {
-        let top = self.order.iter().rev().find(|id| self.surfs.get(id).is_some_and(|s| s.is_window() && Some(s.task) == self.front && s.buffer.is_some())).cloned();
+        let top = self
+            .order
+            .iter()
+            .rev()
+            .find(|id| {
+                self.surfs.get(id).is_some_and(|s| {
+                    s.is_window() && Some(s.task) == self.front && s.buffer.is_some()
+                })
+            })
+            .cloned();
         if top == self.focus {
             return;
         }
         let serial = self.serial();
         if let Some(s) = self.focus.take().and_then(|o| self.surfs.get(&o)) {
-            for k in self.keyboards.iter().filter(|k| k.id().same_client_as(&s.res.id())) {
+            for k in self
+                .keyboards
+                .iter()
+                .filter(|k| k.id().same_client_as(&s.res.id()))
+            {
                 k.leave(serial, &s.res);
             }
-            for t in self.texts.iter_mut().filter(|t| t.res.id().same_client_as(&s.res.id())) {
+            for t in self
+                .texts
+                .iter_mut()
+                .filter(|t| t.res.id().same_client_as(&s.res.id()))
+            {
                 t.enabled = false;
                 t.res.leave(serial, &s.res);
             }
@@ -539,11 +737,19 @@ impl State {
         self.focus = top;
         self.news.push(News::Keys(false));
         if let Some(s) = self.focus.as_ref().and_then(|o| self.surfs.get(o)) {
-            for k in self.keyboards.iter().filter(|k| k.id().same_client_as(&s.res.id())) {
+            for k in self
+                .keyboards
+                .iter()
+                .filter(|k| k.id().same_client_as(&s.res.id()))
+            {
                 k.enter(serial, &s.res, vec![]);
                 k.modifiers(serial, 0, 0, 0, 0);
             }
-            for t in self.texts.iter().filter(|t| t.res.id().same_client_as(&s.res.id())) {
+            for t in self
+                .texts
+                .iter()
+                .filter(|t| t.res.id().same_client_as(&s.res.id()))
+            {
                 t.res.enter(serial, &s.res);
             }
         }
@@ -551,16 +757,31 @@ impl State {
     }
 
     fn offer_clipboard(&self) {
-        let Some(f) = self.focus.as_ref().and_then(|o| self.surfs.get(o)) else { return };
-        for d in self.devices.iter().filter(|d| d.id().same_client_as(&f.res.id())) {
+        let Some(f) = self.focus.as_ref().and_then(|o| self.surfs.get(o)) else {
+            return;
+        };
+        for d in self
+            .devices
+            .iter()
+            .filter(|d| d.id().same_client_as(&f.res.id()))
+        {
             let Some(src) = self.clipboard.as_ref().filter(|s| s.is_alive()) else {
                 d.selection(None);
                 continue;
             };
             let Some(c) = d.client() else { continue };
-            if let Ok(o) = c.create_resource::<WlDataOffer, WlDataSource, State>(&self.dh, d.version(), src.clone()) {
+            if let Ok(o) = c.create_resource::<WlDataOffer, WlDataSource, State>(
+                &self.dh,
+                d.version(),
+                src.clone(),
+            ) {
                 d.data_offer(&o);
-                for m in src.data::<Mutex<Vec<String>>>().and_then(|m| m.lock().ok()).iter().flat_map(|m| m.iter()) {
+                for m in src
+                    .data::<Mutex<Vec<String>>>()
+                    .and_then(|m| m.lock().ok())
+                    .iter()
+                    .flat_map(|m| m.iter())
+                {
                     o.offer(m.clone());
                 }
                 d.selection(Some(&o));
@@ -572,14 +793,25 @@ impl State {
 
     /// The screen position of a surface's own corner, in pixels.
     fn place(&self, id: &ObjectId, deep: u8) -> (i32, i32) {
-        let Some(s) = self.surfs.get(id).filter(|_| deep < 16) else { return (self.area.x, self.area.y) };
+        let Some(s) = self.surfs.get(id).filter(|_| deep < 16) else {
+            return (self.area.x, self.area.y);
+        };
         let (k, g, a) = (self.k, s.window(), self.area);
         match &s.role {
-            Role::Window { parent: Some(_), .. } => {
+            Role::Window {
+                parent: Some(_), ..
+            } => {
                 // A dialog, in the middle.
-                (a.x + ((a.w - g.w * k) / 2).max(0) - g.x * k, a.y + ((a.h - g.h * k) / 2).max(0) - g.y * k)
+                (
+                    a.x + ((a.w - g.w * k) / 2).max(0) - g.x * k,
+                    a.y + ((a.h - g.h * k) / 2).max(0) - g.y * k,
+                )
             }
-            Role::Popup { parent: Some(p), at, .. } => {
+            Role::Popup {
+                parent: Some(p),
+                at,
+                ..
+            } => {
                 let (x, y) = self.place(p, deep + 1);
                 let pg = self.surfs.get(p).map(|p| p.window()).unwrap_or_default();
                 (x + (pg.x + at.x - g.x) * k, y + (pg.y + at.y - g.y) * k)
@@ -604,7 +836,11 @@ impl State {
             }
         }
         for id in &self.order {
-            if self.surfs.get(id).is_some_and(|s| Some(s.task) == self.front) {
+            if self
+                .surfs
+                .get(id)
+                .is_some_and(|s| Some(s.task) == self.front)
+            {
                 with_parts(self, id, &mut out, 0);
             }
         }
@@ -617,7 +853,11 @@ impl State {
     }
 
     pub fn dirty(&self) -> bool {
-        !self.damage.is_empty() && self.tasks.iter().any(|t| Some(t.id) == self.front && t.shown)
+        !self.damage.is_empty()
+            && self
+                .tasks
+                .iter()
+                .any(|t| Some(t.id) == self.front && t.shown)
     }
 
     /// Draws what changed, and says where that was.
@@ -631,20 +871,45 @@ impl State {
             }
         }
         if damage.len() > 12 {
-            let (x, y) = (damage.iter().map(|d| d.x).min().unwrap_or(0), damage.iter().map(|d| d.y).min().unwrap_or(0));
-            let (r, b) = (damage.iter().map(|d| d.x + d.w).max().unwrap_or(0), damage.iter().map(|d| d.y + d.h).max().unwrap_or(0));
+            let (x, y) = (
+                damage.iter().map(|d| d.x).min().unwrap_or(0),
+                damage.iter().map(|d| d.y).min().unwrap_or(0),
+            );
+            let (r, b) = (
+                damage.iter().map(|d| d.x + d.w).max().unwrap_or(0),
+                damage.iter().map(|d| d.y + d.h).max().unwrap_or(0),
+            );
             damage = vec![Rect::new(x, y, r - x, b - y)];
         }
-        let stack: Vec<(ObjectId, (i32, i32))> = self.stack().into_iter().map(|id| { let p = self.place(&id, 0); (id, p) }).collect();
+        let stack: Vec<(ObjectId, (i32, i32))> = self
+            .stack()
+            .into_iter()
+            .map(|id| {
+                let p = self.place(&id, 0);
+                (id, p)
+            })
+            .collect();
         for &d in &damage {
             // Nothing below a picture that covers all of it without letting anything through needs drawing.
-            let full = stack.iter().rposition(|(id, (x, y))| self.surfs.get(id).is_some_and(|s| s.scale == self.k && s.buffer.as_ref().and_then(|b| b.data::<Picture>()).is_some_and(|p| !p.alpha && Rect::new(*x, *y, p.w, p.h).clip(&d) == d)));
+            let full = stack.iter().rposition(|(id, (x, y))| {
+                self.surfs.get(id).is_some_and(|s| {
+                    s.scale == self.k
+                        && s.buffer
+                            .as_ref()
+                            .and_then(|b| b.data::<Picture>())
+                            .is_some_and(|p| !p.alpha && Rect::new(*x, *y, p.w, p.h).clip(&d) == d)
+                })
+            });
             if full.is_none() {
                 on.clear(d, back);
             }
             for (id, (x, y)) in &stack[full.unwrap_or(0)..] {
-                let Some(s) = self.surfs.get(id) else { continue };
-                let Some(p) = s.buffer.as_ref().and_then(|b| b.data::<Picture>()) else { continue };
+                let Some(s) = self.surfs.get(id) else {
+                    continue;
+                };
+                let Some(p) = s.buffer.as_ref().and_then(|b| b.data::<Picture>()) else {
+                    continue;
+                };
                 if s.scale == self.k {
                     p.blit(on, d, *x, *y);
                 } else {
@@ -662,11 +927,17 @@ impl State {
 
     /// Whether an app waits to be told that it may draw again.
     pub fn waiting(&self) -> bool {
-        self.surfs.values().any(|s| Some(s.task) == self.front && !s.frames.is_empty())
+        self.surfs
+            .values()
+            .any(|s| Some(s.task) == self.front && !s.frames.is_empty())
     }
     pub fn frames_done(&mut self) {
         let t = now();
-        for s in self.surfs.values_mut().filter(|s| Some(s.task) == self.front) {
+        for s in self
+            .surfs
+            .values_mut()
+            .filter(|s| Some(s.task) == self.front)
+        {
             for f in s.frames.drain(..) {
                 f.done(t);
             }
@@ -682,7 +953,11 @@ impl State {
             let (px, py) = self.place(&id, 0);
             let (lx, ly) = ((x - px as f32) / k, (y - py as f32) / k);
             let (w, h) = s.size();
-            let r = if s.geometry.is_some() { s.window() } else { Rect::new(0, 0, w, h) };
+            let r = if s.geometry.is_some() {
+                s.window()
+            } else {
+                Rect::new(0, 0, w, h)
+            };
             r.has(lx, ly).then_some((id, (px as f32, py as f32)))
         })
     }
@@ -693,11 +968,24 @@ impl State {
         if what == Touch::Down {
             let hit = self.under(x, y);
             // Beside an open menu: it closes, and nothing else happens.
-            let menu = self.order.iter().rev().find(|o| self.surfs.get(o).is_some_and(|s| matches!(s.role, Role::Popup { .. }) && Some(s.task) == self.front)).cloned();
+            let menu = self
+                .order
+                .iter()
+                .rev()
+                .find(|o| {
+                    self.surfs.get(o).is_some_and(|s| {
+                        matches!(s.role, Role::Popup { .. }) && Some(s.task) == self.front
+                    })
+                })
+                .cloned();
             if let Some(m) = menu
                 && hit.as_ref().is_none_or(|h| !self.belongs(&h.0, &m))
             {
-                if let Some(Surf { role: Role::Popup { popup, .. }, .. }) = self.surfs.get(&m) {
+                if let Some(Surf {
+                    role: Role::Popup { popup, .. },
+                    ..
+                }) = self.surfs.get(&m)
+                {
                     popup.popup_done();
                 }
                 return;
@@ -705,10 +993,16 @@ impl State {
             let Some(h) = hit else { return };
             self.fingers.insert(id, h);
         }
-        let Some((on, at)) = self.fingers.get(&id).cloned() else { return };
+        let Some((on, at)) = self.fingers.get(&id).cloned() else {
+            return;
+        };
         let Some(s) = self.surfs.get(&on) else { return };
         let (lx, ly) = ((x - at.0) as f64 / k, (y - at.1) as f64 / k);
-        for t in self.touches.iter().filter(|t| t.id().same_client_as(&s.res.id())) {
+        for t in self
+            .touches
+            .iter()
+            .filter(|t| t.id().same_client_as(&s.res.id()))
+        {
             match what {
                 Touch::Down => t.down(serial, time, &s.res, id, lx, ly),
                 Touch::Move => t.motion(time, id, lx, ly),
@@ -736,7 +1030,12 @@ impl State {
     fn belongs(&self, id: &ObjectId, menu: &ObjectId) -> bool {
         let mut at = id.clone();
         for _ in 0..16 {
-            if at == *menu || matches!(self.surfs.get(&at).map(|s| &s.role), Some(Role::Popup { .. })) {
+            if at == *menu
+                || matches!(
+                    self.surfs.get(&at).map(|s| &s.role),
+                    Some(Role::Popup { .. })
+                )
+            {
                 return true;
             }
             match self.surfs.get(&at).map(|s| &s.role) {
@@ -748,13 +1047,24 @@ impl State {
     }
 
     fn press(&mut self, code: u32, shift: bool) {
-        let Some(f) = self.focus.as_ref().and_then(|o| self.surfs.get(o)).map(|s| s.res.id()) else { return };
+        let Some(f) = self
+            .focus
+            .as_ref()
+            .and_then(|o| self.surfs.get(o))
+            .map(|s| s.res.id())
+        else {
+            return;
+        };
         let t = now();
         let mods = shift as u32;
         for (what, down) in [(0, true), (1, true), (1, false), (0, false)] {
             let serial = self.serial();
             for k in self.keyboards.iter().filter(|k| k.id().same_client_as(&f)) {
-                let state = if down { wl_keyboard::KeyState::Pressed } else { wl_keyboard::KeyState::Released };
+                let state = if down {
+                    wl_keyboard::KeyState::Pressed
+                } else {
+                    wl_keyboard::KeyState::Released
+                };
                 if what == 1 {
                     k.key(serial, t, code, state);
                 } else if shift {
@@ -778,15 +1088,35 @@ impl State {
         if v == 1 && code == 58 {
             self.mods.1 ^= 2;
         }
-        if v == 1 { self.mods.0 |= bit } else if v == 0 { self.mods.0 &= !bit }
+        if v == 1 {
+            self.mods.0 |= bit
+        } else if v == 0 {
+            self.mods.0 &= !bit
+        }
         if v > 1 {
             return; // apps repeat keys themselves
         }
-        let Some(f) = self.focus.as_ref().and_then(|o| self.surfs.get(o)).map(|s| s.res.id()) else { return };
+        let Some(f) = self
+            .focus
+            .as_ref()
+            .and_then(|o| self.surfs.get(o))
+            .map(|s| s.res.id())
+        else {
+            return;
+        };
         let (t, mods) = (now(), self.mods);
         let serial = self.serial();
         for k in self.keyboards.iter().filter(|k| k.id().same_client_as(&f)) {
-            k.key(serial, t, code as u32, if v == 1 { wl_keyboard::KeyState::Pressed } else { wl_keyboard::KeyState::Released });
+            k.key(
+                serial,
+                t,
+                code as u32,
+                if v == 1 {
+                    wl_keyboard::KeyState::Pressed
+                } else {
+                    wl_keyboard::KeyState::Released
+                },
+            );
             if bit != 0 || code == 58 {
                 k.modifiers(serial, mods.0, 0, mods.1, 0);
             }
@@ -802,8 +1132,16 @@ impl State {
             Key::Back => self.press(14, false),
             Key::Enter => self.press(28, false),
             Key::Char(c) => {
-                let f = self.focus.as_ref().and_then(|o| self.surfs.get(o)).map(|s| s.res.id());
-                if let Some(t) = self.texts.iter().find(|t| t.enabled && f.as_ref().is_some_and(|f| t.res.id().same_client_as(f))) {
+                let f = self
+                    .focus
+                    .as_ref()
+                    .and_then(|o| self.surfs.get(o))
+                    .map(|s| s.res.id());
+                if let Some(t) = self
+                    .texts
+                    .iter()
+                    .find(|t| t.enabled && f.as_ref().is_some_and(|f| t.res.id().same_client_as(f)))
+                {
                     match &t.res {
                         Field::V2(x) => x.commit_string(c.to_string()),
                         Field::V3(x) => {
@@ -826,36 +1164,76 @@ impl State {
         let pid = c.get_credentials(&self.dh).map(|c| c.pid).unwrap_or(0);
         let mut at = Some(pid);
         for _ in 0..8 {
-            let Some(p) = at.filter(|p| *p > 1) else { break };
+            let Some(p) = at.filter(|p| *p > 1) else {
+                break;
+            };
             if let Some(t) = self.tasks.iter().find(|t| t.pid == p) {
                 return t.id;
             }
             at = parent_of(p);
         }
         // Or it lost its parents: what we start carries a mark, and passes it on.
-        let app = std::fs::read(format!("/proc/{pid}/environ")).ok().and_then(|e| {
-            let mark = e.split(|b| *b == 0).find_map(|v| v.strip_prefix(MARK.as_bytes())?.strip_prefix(b"="))?;
-            String::from_utf8(mark.to_vec()).ok()
-        });
+        let app = std::fs::read(format!("/proc/{pid}/environ"))
+            .ok()
+            .and_then(|e| {
+                let mark = e
+                    .split(|b| *b == 0)
+                    .find_map(|v| v.strip_prefix(MARK.as_bytes())?.strip_prefix(b"="))?;
+                String::from_utf8(mark.to_vec()).ok()
+            });
         if let Some(t) = self.tasks.iter().find(|t| Some(&t.app) == app.as_ref()) {
             return t.id;
         }
         // Started by something else. It gets a place of its own, but doesn't push itself to the front.
         let id = self.next;
         self.next += 1;
-        self.tasks.insert(0, Task { id, app: app.unwrap_or_else(|| format!("pid-{pid}")), pid, child: None, ours: false, shown: false });
+        self.tasks.insert(
+            0,
+            Task {
+                id,
+                app: app.unwrap_or_else(|| format!("pid-{pid}")),
+                pid,
+                child: None,
+                ours: false,
+                shown: false,
+            },
+        );
         id
     }
 
     fn configure(&mut self, id: &ObjectId) {
         let serial = self.serial();
         let (k, a) = (self.k, self.area);
-        let Some(Surf { role: Role::Window { xdg, top, parent, configured, .. }, .. }) = self.surfs.get_mut(id) else { return };
-        let states = |l: &[xdg_toplevel::State]| l.iter().flat_map(|s| (*s as u32).to_ne_bytes()).collect::<Vec<u8>>();
+        let Some(Surf {
+            role:
+                Role::Window {
+                    xdg,
+                    top,
+                    parent,
+                    configured,
+                    ..
+                },
+            ..
+        }) = self.surfs.get_mut(id)
+        else {
+            return;
+        };
+        let states = |l: &[xdg_toplevel::State]| {
+            l.iter()
+                .flat_map(|s| (*s as u32).to_ne_bytes())
+                .collect::<Vec<u8>>()
+        };
         if parent.is_some() {
             top.configure(0, 0, states(&[xdg_toplevel::State::Activated]));
         } else {
-            top.configure(a.w / k, a.h / k, states(&[xdg_toplevel::State::Maximized, xdg_toplevel::State::Activated]));
+            top.configure(
+                a.w / k,
+                a.h / k,
+                states(&[
+                    xdg_toplevel::State::Maximized,
+                    xdg_toplevel::State::Activated,
+                ]),
+            );
         }
         xdg.configure(serial);
         *configured = true;
@@ -869,7 +1247,9 @@ impl State {
 
     fn commit(&mut self, id: &ObjectId) {
         let before = self.all_of(id);
-        let Some(s) = self.surfs.get_mut(id) else { return };
+        let Some(s) = self.surfs.get_mut(id) else {
+            return;
+        };
         let p = std::mem::take(&mut s.pending);
         s.frames.extend(p.frames);
         if let Some(k) = p.scale {
@@ -891,7 +1271,14 @@ impl State {
             _ => false,
         };
         if fresh {
-            if let Role::Popup { xdg, popup, at, configured, .. } = &mut s.role {
+            if let Role::Popup {
+                xdg,
+                popup,
+                at,
+                configured,
+                ..
+            } = &mut s.role
+            {
                 let (xdg, popup, at) = (xdg.clone(), popup.clone(), *at);
                 *configured = true;
                 popup.configure(at.x, at.y, at.w, at.h);
@@ -913,8 +1300,12 @@ impl State {
                 for d in p.damage {
                     // From the picture's own pixels to the screen's.
                     let (x, y) = (d.x.max(0) * k / scale, d.y.max(0) * k / scale);
-                    let (w, h) = ((d.w.min(1 << 14) * k + scale - 1) / scale, (d.h.min(1 << 14) * k + scale - 1) / scale);
-                    self.damage.push(Rect::new(after.x + x, after.y + y, w, h).clip(&after));
+                    let (w, h) = (
+                        (d.w.min(1 << 14) * k + scale - 1) / scale,
+                        (d.h.min(1 << 14) * k + scale - 1) / scale,
+                    );
+                    self.damage
+                        .push(Rect::new(after.x + x, after.y + y, w, h).clip(&after));
                 }
             }
         }
@@ -937,7 +1328,9 @@ impl State {
 
     fn forget(&mut self, id: &ObjectId) {
         let r = self.all_of(id);
-        let Some(s) = self.surfs.remove(id) else { return };
+        let Some(s) = self.surfs.remove(id) else {
+            return;
+        };
         self.order.retain(|o| o != id);
         if let Some(b) = &s.buffer {
             b.release();
@@ -954,11 +1347,17 @@ impl State {
 
     /// A window closed: was it the app's last?
     fn after_window(&mut self, task: u32) {
-        if self.focus.as_ref().is_some_and(|f| self.surfs.get(f).is_none_or(|s| !s.is_window())) {
+        if self
+            .focus
+            .as_ref()
+            .is_some_and(|f| self.surfs.get(f).is_none_or(|s| !s.is_window()))
+        {
             self.focus = None;
         }
         self.refocus();
-        if self.tasks.iter().any(|t| t.id == task && t.shown) && !self.surfs.values().any(|s| s.task == task && s.is_window()) {
+        if self.tasks.iter().any(|t| t.id == task && t.shown)
+            && !self.surfs.values().any(|s| s.task == task && s.is_window())
+        {
             self.task_gone(task);
         }
     }
@@ -970,12 +1369,40 @@ impl State {
         let right = |e: u32| matches!(e, 4 | 7 | 8);
         let up = |e: u32| matches!(e, 1 | 5 | 7);
         let down = |e: u32| matches!(e, 2 | 6 | 8);
-        let x = if left(p.edge) { a.x } else if right(p.edge) { a.x + a.w } else { a.x + a.w / 2 };
-        let y = if up(p.edge) { a.y } else if down(p.edge) { a.y + a.h } else { a.y + a.h / 2 };
-        let x = if left(g) { x - p.size.0 } else if right(g) { x } else { x - p.size.0 / 2 } + p.offset.0;
-        let y = if up(g) { y - p.size.1 } else if down(g) { y } else { y - p.size.1 / 2 } + p.offset.1;
+        let x = if left(p.edge) {
+            a.x
+        } else if right(p.edge) {
+            a.x + a.w
+        } else {
+            a.x + a.w / 2
+        };
+        let y = if up(p.edge) {
+            a.y
+        } else if down(p.edge) {
+            a.y + a.h
+        } else {
+            a.y + a.h / 2
+        };
+        let x = if left(g) {
+            x - p.size.0
+        } else if right(g) {
+            x
+        } else {
+            x - p.size.0 / 2
+        } + p.offset.0;
+        let y = if up(g) {
+            y - p.size.1
+        } else if down(g) {
+            y
+        } else {
+            y - p.size.1 / 2
+        } + p.offset.1;
         let (px, py) = self.place(parent, 0);
-        let pg = self.surfs.get(parent).map(|p| p.window()).unwrap_or_default();
+        let pg = self
+            .surfs
+            .get(parent)
+            .map(|p| p.window())
+            .unwrap_or_default();
         let k = self.k;
         let (ox, oy) = ((px - self.area.x) / k + pg.x, (py - self.area.y) / k + pg.y);
         let (w, h) = (self.area.w / k, self.area.h / k);
@@ -994,7 +1421,15 @@ macro_rules! bind {
         }
     })* };
 }
-bind!(WlCompositor, WlSubcompositor, WlDataDeviceManager, XdgWmBase, ZxdgDecorationManagerV1, ZwpTextInputManagerV3, ZwpTextInputManagerV2);
+bind!(
+    WlCompositor,
+    WlSubcompositor,
+    WlDataDeviceManager,
+    XdgWmBase,
+    ZxdgDecorationManagerV1,
+    ZwpTextInputManagerV3,
+    ZwpTextInputManagerV2
+);
 
 /// For objects whose requests need no answer.
 macro_rules! ignore {
@@ -1005,7 +1440,14 @@ macro_rules! ignore {
 ignore!(WlRegion, (); WlCallback, (); WlBuffer, Picture; WlOutput, (); WlPointer, ());
 
 impl GlobalDispatch<WlShm, ()> for State {
-    fn bind(_: &mut State, _: &DisplayHandle, _: &Client, new: New<WlShm>, _: &(), init: &mut DataInit<'_, State>) {
+    fn bind(
+        _: &mut State,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<WlShm>,
+        _: &(),
+        init: &mut DataInit<'_, State>,
+    ) {
         let s = init.init(new, ());
         s.format(wl_shm::Format::Argb8888);
         s.format(wl_shm::Format::Xrgb8888);
@@ -1013,7 +1455,14 @@ impl GlobalDispatch<WlShm, ()> for State {
 }
 
 impl GlobalDispatch<WlOutput, ()> for State {
-    fn bind(st: &mut State, _: &DisplayHandle, _: &Client, new: New<WlOutput>, _: &(), init: &mut DataInit<'_, State>) {
+    fn bind(
+        st: &mut State,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<WlOutput>,
+        _: &(),
+        init: &mut DataInit<'_, State>,
+    ) {
         let o = init.init(new, ());
         st.describe(&o);
         st.outputs.push(o);
@@ -1021,7 +1470,14 @@ impl GlobalDispatch<WlOutput, ()> for State {
 }
 
 impl GlobalDispatch<WlSeat, ()> for State {
-    fn bind(_: &mut State, _: &DisplayHandle, _: &Client, new: New<WlSeat>, _: &(), init: &mut DataInit<'_, State>) {
+    fn bind(
+        _: &mut State,
+        _: &DisplayHandle,
+        _: &Client,
+        new: New<WlSeat>,
+        _: &(),
+        init: &mut DataInit<'_, State>,
+    ) {
         let s = init.init(new, ());
         s.capabilities(wl_seat::Capability::Touch | wl_seat::Capability::Keyboard);
         if s.version() >= 2 {
@@ -1031,12 +1487,33 @@ impl GlobalDispatch<WlSeat, ()> for State {
 }
 
 impl Dispatch<WlCompositor, ()> for State {
-    fn request(st: &mut State, c: &Client, _: &WlCompositor, r: wl_compositor::Request, _: &(), _: &DisplayHandle, init: &mut DataInit<'_, State>) {
+    fn request(
+        st: &mut State,
+        c: &Client,
+        _: &WlCompositor,
+        r: wl_compositor::Request,
+        _: &(),
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, State>,
+    ) {
         match r {
             wl_compositor::Request::CreateSurface { id } => {
                 let res = init.init(id, ());
                 let _ = c;
-                st.surfs.insert(res.id(), Surf { res, role: Role::None, pending: Pending::default(), buffer: None, frames: vec![], scale: 1, geometry: None, parts: vec![], task: 0 });
+                st.surfs.insert(
+                    res.id(),
+                    Surf {
+                        res,
+                        role: Role::None,
+                        pending: Pending::default(),
+                        buffer: None,
+                        frames: vec![],
+                        scale: 1,
+                        geometry: None,
+                        parts: vec![],
+                        task: 0,
+                    },
+                );
             }
             wl_compositor::Request::CreateRegion { id } => drop(init.init(id, ())),
             _ => {}
@@ -1045,19 +1522,44 @@ impl Dispatch<WlCompositor, ()> for State {
 }
 
 impl Dispatch<WlSurface, ()> for State {
-    fn request(st: &mut State, _: &Client, s: &WlSurface, r: wl_surface::Request, _: &(), _: &DisplayHandle, init: &mut DataInit<'_, State>) {
+    fn request(
+        st: &mut State,
+        _: &Client,
+        s: &WlSurface,
+        r: wl_surface::Request,
+        _: &(),
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, State>,
+    ) {
         let id = s.id();
         if let wl_surface::Request::Commit = r {
             return st.commit(&id);
         }
-        let Some(x) = st.surfs.get_mut(&id) else { return };
+        let Some(x) = st.surfs.get_mut(&id) else {
+            return;
+        };
         match r {
             wl_surface::Request::Attach { buffer, .. } => x.pending.buffer = Some(buffer),
-            wl_surface::Request::Damage { x: a, y: b, width, height } => {
+            wl_surface::Request::Damage {
+                x: a,
+                y: b,
+                width,
+                height,
+            } => {
                 let k = x.pending.scale.unwrap_or(x.scale).max(1);
-                x.pending.damage.push(Rect::new(a.saturating_mul(k), b.saturating_mul(k), width.saturating_mul(k), height.saturating_mul(k)));
+                x.pending.damage.push(Rect::new(
+                    a.saturating_mul(k),
+                    b.saturating_mul(k),
+                    width.saturating_mul(k),
+                    height.saturating_mul(k),
+                ));
             }
-            wl_surface::Request::DamageBuffer { x: a, y: b, width, height } => x.pending.damage.push(Rect::new(a, b, width, height)),
+            wl_surface::Request::DamageBuffer {
+                x: a,
+                y: b,
+                width,
+                height,
+            } => x.pending.damage.push(Rect::new(a, b, width, height)),
             wl_surface::Request::Frame { callback } => {
                 let c = init.init(callback, ());
                 x.pending.frames.push(c);
@@ -1072,13 +1574,32 @@ impl Dispatch<WlSurface, ()> for State {
 }
 
 impl Dispatch<WlSubcompositor, ()> for State {
-    fn request(st: &mut State, _: &Client, _: &WlSubcompositor, r: wl_subcompositor::Request, _: &(), _: &DisplayHandle, init: &mut DataInit<'_, State>) {
-        if let wl_subcompositor::Request::GetSubsurface { id, surface, parent } = r {
+    fn request(
+        st: &mut State,
+        _: &Client,
+        _: &WlSubcompositor,
+        r: wl_subcompositor::Request,
+        _: &(),
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, State>,
+    ) {
+        if let wl_subcompositor::Request::GetSubsurface {
+            id,
+            surface,
+            parent,
+        } = r
+        {
             let (s, p) = (surface.id(), parent.id());
             init.init(id, s.clone());
             let task = st.surfs.get(&p).map_or(0, |p| p.task);
             if let Some(x) = st.surfs.get_mut(&s) {
-                (x.role, x.task) = (Role::Part { parent: p.clone(), at: (0, 0) }, task);
+                (x.role, x.task) = (
+                    Role::Part {
+                        parent: p.clone(),
+                        at: (0, 0),
+                    },
+                    task,
+                );
             }
             if let Some(x) = st.surfs.get_mut(&p) {
                 x.parts.push(s);
@@ -1088,11 +1609,23 @@ impl Dispatch<WlSubcompositor, ()> for State {
 }
 
 impl Dispatch<WlSubsurface, ObjectId> for State {
-    fn request(st: &mut State, _: &Client, _: &WlSubsurface, r: wl_subsurface::Request, id: &ObjectId, _: &DisplayHandle, _: &mut DataInit<'_, State>) {
+    fn request(
+        st: &mut State,
+        _: &Client,
+        _: &WlSubsurface,
+        r: wl_subsurface::Request,
+        id: &ObjectId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, State>,
+    ) {
         match r {
             wl_subsurface::Request::SetPosition { x, y } => {
                 let before = st.all_of(id);
-                if let Some(Surf { role: Role::Part { at, .. }, .. }) = st.surfs.get_mut(id) {
+                if let Some(Surf {
+                    role: Role::Part { at, .. },
+                    ..
+                }) = st.surfs.get_mut(id)
+                {
                     *at = (x, y);
                 }
                 let after = st.all_of(id);
@@ -1100,9 +1633,13 @@ impl Dispatch<WlSubsurface, ObjectId> for State {
                     st.damage.extend([before, after]);
                 }
             }
-            wl_subsurface::Request::PlaceAbove { sibling } | wl_subsurface::Request::PlaceBelow { sibling } => {
+            wl_subsurface::Request::PlaceAbove { sibling }
+            | wl_subsurface::Request::PlaceBelow { sibling } => {
                 for x in st.surfs.values_mut() {
-                    if let (Some(a), Some(b)) = (x.parts.iter().position(|p| p == id), x.parts.iter().position(|p| *p == sibling.id())) {
+                    if let (Some(a), Some(b)) = (
+                        x.parts.iter().position(|p| p == id),
+                        x.parts.iter().position(|p| *p == sibling.id()),
+                    ) {
                         let me = x.parts.remove(a);
                         x.parts.insert(b.min(x.parts.len()), me);
                     }
@@ -1126,7 +1663,15 @@ impl Dispatch<WlSubsurface, ObjectId> for State {
 }
 
 impl Dispatch<WlShm, ()> for State {
-    fn request(_: &mut State, _: &Client, shm: &WlShm, r: wl_shm::Request, _: &(), _: &DisplayHandle, init: &mut DataInit<'_, State>) {
+    fn request(
+        _: &mut State,
+        _: &Client,
+        shm: &WlShm,
+        r: wl_shm::Request,
+        _: &(),
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, State>,
+    ) {
         if let wl_shm::Request::CreatePool { id, fd, size } = r {
             match Pool::new(fd, size.max(0) as usize) {
                 Some(p) => drop(init.init(id, Arc::new(p))),
@@ -1137,24 +1682,67 @@ impl Dispatch<WlShm, ()> for State {
 }
 
 impl Dispatch<WlShmPool, Arc<Pool>> for State {
-    fn request(_: &mut State, _: &Client, res: &WlShmPool, r: wl_shm_pool::Request, pool: &Arc<Pool>, _: &DisplayHandle, init: &mut DataInit<'_, State>) {
+    fn request(
+        _: &mut State,
+        _: &Client,
+        res: &WlShmPool,
+        r: wl_shm_pool::Request,
+        pool: &Arc<Pool>,
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, State>,
+    ) {
         match r {
-            wl_shm_pool::Request::CreateBuffer { id, offset, width, height, stride, format } => {
-                let right = offset >= 0 && width > 0 && height > 0 && width <= 1 << 14 && height <= 1 << 14 && stride >= width * 4;
+            wl_shm_pool::Request::CreateBuffer {
+                id,
+                offset,
+                width,
+                height,
+                stride,
+                format,
+            } => {
+                let right = offset >= 0
+                    && width > 0
+                    && height > 0
+                    && width <= 1 << 14
+                    && height <= 1 << 14
+                    && stride >= width * 4;
                 let alpha = format == WEnum::Value(wl_shm::Format::Argb8888);
                 if !right || (!alpha && format != WEnum::Value(wl_shm::Format::Xrgb8888)) {
-                    return res.post_error(wl_shm::Error::InvalidStride, "a picture like this can't be shown");
+                    return res.post_error(
+                        wl_shm::Error::InvalidStride,
+                        "a picture like this can't be shown",
+                    );
                 }
-                init.init(id, Picture { pool: pool.clone(), offset: offset as usize, w: width, h: height, stride: stride as usize, alpha });
+                init.init(
+                    id,
+                    Picture {
+                        pool: pool.clone(),
+                        offset: offset as usize,
+                        w: width,
+                        h: height,
+                        stride: stride as usize,
+                        alpha,
+                    },
+                );
             }
-            wl_shm_pool::Request::Resize { size } if !pool.remap(size.max(0) as usize) => res.post_error(wl_shm::Error::InvalidFd, "can't map this memory"),
+            wl_shm_pool::Request::Resize { size } if !pool.remap(size.max(0) as usize) => {
+                res.post_error(wl_shm::Error::InvalidFd, "can't map this memory")
+            }
             _ => {}
         }
     }
 }
 
 impl Dispatch<WlSeat, ()> for State {
-    fn request(st: &mut State, _: &Client, _: &WlSeat, r: wl_seat::Request, _: &(), _: &DisplayHandle, init: &mut DataInit<'_, State>) {
+    fn request(
+        st: &mut State,
+        _: &Client,
+        _: &WlSeat,
+        r: wl_seat::Request,
+        _: &(),
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, State>,
+    ) {
         match r {
             wl_seat::Request::GetKeyboard { id } => {
                 let k = init.init(id, ());
@@ -1164,7 +1752,12 @@ impl Dispatch<WlSeat, ()> for State {
                 if k.version() >= 4 {
                     k.repeat_info(25, 500);
                 }
-                if let Some(s) = st.focus.as_ref().and_then(|f| st.surfs.get(f)).filter(|s| s.res.id().same_client_as(&k.id())) {
+                if let Some(s) = st
+                    .focus
+                    .as_ref()
+                    .and_then(|f| st.surfs.get(f))
+                    .filter(|s| s.res.id().same_client_as(&k.id()))
+                {
                     k.enter(st.serial, &s.res, vec![]);
                     k.modifiers(st.serial, 0, 0, 0, 0);
                 }
@@ -1180,13 +1773,31 @@ impl Dispatch<WlSeat, ()> for State {
     }
 }
 impl Dispatch<WlKeyboard, ()> for State {
-    fn request(_: &mut State, _: &Client, _: &WlKeyboard, _: wl_keyboard::Request, _: &(), _: &DisplayHandle, _: &mut DataInit<'_, State>) {}
+    fn request(
+        _: &mut State,
+        _: &Client,
+        _: &WlKeyboard,
+        _: wl_keyboard::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, State>,
+    ) {
+    }
     fn destroyed(st: &mut State, _: ClientId, k: &WlKeyboard, _: &()) {
         st.keyboards.retain(|o| o != k);
     }
 }
 impl Dispatch<WlTouch, ()> for State {
-    fn request(_: &mut State, _: &Client, _: &WlTouch, _: wl_touch::Request, _: &(), _: &DisplayHandle, _: &mut DataInit<'_, State>) {}
+    fn request(
+        _: &mut State,
+        _: &Client,
+        _: &WlTouch,
+        _: wl_touch::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, State>,
+    ) {
+    }
     fn destroyed(st: &mut State, _: ClientId, t: &WlTouch, _: &()) {
         st.touches.retain(|o| o != t);
     }
@@ -1195,9 +1806,19 @@ impl Dispatch<WlTouch, ()> for State {
 // --- copy and paste ----
 
 impl Dispatch<WlDataDeviceManager, ()> for State {
-    fn request(st: &mut State, _: &Client, _: &WlDataDeviceManager, r: wl_data_device_manager::Request, _: &(), _: &DisplayHandle, init: &mut DataInit<'_, State>) {
+    fn request(
+        st: &mut State,
+        _: &Client,
+        _: &WlDataDeviceManager,
+        r: wl_data_device_manager::Request,
+        _: &(),
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, State>,
+    ) {
         match r {
-            wl_data_device_manager::Request::CreateDataSource { id } => drop(init.init(id, Mutex::new(vec![]))),
+            wl_data_device_manager::Request::CreateDataSource { id } => {
+                drop(init.init(id, Mutex::new(vec![])))
+            }
             wl_data_device_manager::Request::GetDataDevice { id, .. } => {
                 let d = init.init(id, ());
                 st.devices.push(d);
@@ -1207,7 +1828,15 @@ impl Dispatch<WlDataDeviceManager, ()> for State {
     }
 }
 impl Dispatch<WlDataSource, Mutex<Vec<String>>> for State {
-    fn request(_: &mut State, _: &Client, _: &WlDataSource, r: wl_data_source::Request, types: &Mutex<Vec<String>>, _: &DisplayHandle, _: &mut DataInit<'_, State>) {
+    fn request(
+        _: &mut State,
+        _: &Client,
+        _: &WlDataSource,
+        r: wl_data_source::Request,
+        types: &Mutex<Vec<String>>,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, State>,
+    ) {
         if let (wl_data_source::Request::Offer { mime_type }, Ok(mut t)) = (r, types.lock()) {
             t.push(mime_type);
         }
@@ -1219,13 +1848,23 @@ impl Dispatch<WlDataSource, Mutex<Vec<String>>> for State {
     }
 }
 impl Dispatch<WlDataDevice, ()> for State {
-    fn request(st: &mut State, _: &Client, d: &WlDataDevice, r: wl_data_device::Request, _: &(), _: &DisplayHandle, _: &mut DataInit<'_, State>) {
+    fn request(
+        st: &mut State,
+        _: &Client,
+        d: &WlDataDevice,
+        r: wl_data_device::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, State>,
+    ) {
         if let wl_data_device::Request::SetSelection { source, .. } = r {
             // Only the app in front may change what was copied.
             if st.focus.as_ref().is_none_or(|f| !f.same_client_as(&d.id())) {
                 return;
             }
-            if let Some(old) = std::mem::replace(&mut st.clipboard, source).filter(|o| Some(o) != st.clipboard.as_ref()) {
+            if let Some(old) = std::mem::replace(&mut st.clipboard, source)
+                .filter(|o| Some(o) != st.clipboard.as_ref())
+            {
                 old.cancelled();
             }
             st.offer_clipboard();
@@ -1236,7 +1875,15 @@ impl Dispatch<WlDataDevice, ()> for State {
     }
 }
 impl Dispatch<WlDataOffer, WlDataSource> for State {
-    fn request(_: &mut State, _: &Client, _: &WlDataOffer, r: wl_data_offer::Request, src: &WlDataSource, _: &DisplayHandle, _: &mut DataInit<'_, State>) {
+    fn request(
+        _: &mut State,
+        _: &Client,
+        _: &WlDataOffer,
+        r: wl_data_offer::Request,
+        src: &WlDataSource,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, State>,
+    ) {
         if let wl_data_offer::Request::Receive { mime_type, fd } = r {
             src.send(mime_type, fd.as_fd());
         }
@@ -1246,23 +1893,54 @@ impl Dispatch<WlDataOffer, WlDataSource> for State {
 // --- windows and menus ----
 
 impl Dispatch<XdgWmBase, ()> for State {
-    fn request(_: &mut State, _: &Client, _: &XdgWmBase, r: xdg_wm_base::Request, _: &(), _: &DisplayHandle, init: &mut DataInit<'_, State>) {
+    fn request(
+        _: &mut State,
+        _: &Client,
+        _: &XdgWmBase,
+        r: xdg_wm_base::Request,
+        _: &(),
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, State>,
+    ) {
         match r {
-            xdg_wm_base::Request::CreatePositioner { id } => drop(init.init(id, Mutex::new(Positioner::default()))),
-            xdg_wm_base::Request::GetXdgSurface { id, surface } => drop(init.init(id, surface.id())),
+            xdg_wm_base::Request::CreatePositioner { id } => {
+                drop(init.init(id, Mutex::new(Positioner::default())))
+            }
+            xdg_wm_base::Request::GetXdgSurface { id, surface } => {
+                drop(init.init(id, surface.id()))
+            }
             _ => {}
         }
     }
 }
 
 impl Dispatch<XdgPositioner, Mutex<Positioner>> for State {
-    fn request(_: &mut State, _: &Client, _: &XdgPositioner, r: xdg_positioner::Request, p: &Mutex<Positioner>, _: &DisplayHandle, _: &mut DataInit<'_, State>) {
+    fn request(
+        _: &mut State,
+        _: &Client,
+        _: &XdgPositioner,
+        r: xdg_positioner::Request,
+        p: &Mutex<Positioner>,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, State>,
+    ) {
         let Ok(mut p) = p.lock() else { return };
         match r {
-            xdg_positioner::Request::SetSize { width, height } => p.size = (width.clamp(1, 1 << 14), height.clamp(1, 1 << 14)),
-            xdg_positioner::Request::SetAnchorRect { x, y, width, height } => p.anchor = Rect::new(x, y, width, height),
-            xdg_positioner::Request::SetAnchor { anchor } => p.edge = anchor.into_result().unwrap_or(Anchor::None) as u32,
-            xdg_positioner::Request::SetGravity { gravity } => p.gravity = gravity.into_result().unwrap_or(Gravity::None) as u32,
+            xdg_positioner::Request::SetSize { width, height } => {
+                p.size = (width.clamp(1, 1 << 14), height.clamp(1, 1 << 14))
+            }
+            xdg_positioner::Request::SetAnchorRect {
+                x,
+                y,
+                width,
+                height,
+            } => p.anchor = Rect::new(x, y, width, height),
+            xdg_positioner::Request::SetAnchor { anchor } => {
+                p.edge = anchor.into_result().unwrap_or(Anchor::None) as u32
+            }
+            xdg_positioner::Request::SetGravity { gravity } => {
+                p.gravity = gravity.into_result().unwrap_or(Gravity::None) as u32
+            }
             xdg_positioner::Request::SetOffset { x, y } => p.offset = (x, y),
             _ => {}
         }
@@ -1270,30 +1948,68 @@ impl Dispatch<XdgPositioner, Mutex<Positioner>> for State {
 }
 
 impl Dispatch<XdgSurface, ObjectId> for State {
-    fn request(st: &mut State, c: &Client, xdg: &XdgSurface, r: xdg_surface::Request, id: &ObjectId, _: &DisplayHandle, init: &mut DataInit<'_, State>) {
+    fn request(
+        st: &mut State,
+        c: &Client,
+        xdg: &XdgSurface,
+        r: xdg_surface::Request,
+        id: &ObjectId,
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, State>,
+    ) {
         match r {
             xdg_surface::Request::GetToplevel { id: new } => {
                 let top = init.init(new, id.clone());
                 let task = st.task_of(c);
                 if let Some(s) = st.surfs.get_mut(id) {
-                    s.role = Role::Window { xdg: xdg.clone(), top, parent: None, title: String::new(), configured: false };
+                    s.role = Role::Window {
+                        xdg: xdg.clone(),
+                        top,
+                        parent: None,
+                        title: String::new(),
+                        configured: false,
+                    };
                     s.task = task;
                     st.order.push(id.clone());
                 }
             }
-            xdg_surface::Request::GetPopup { id: new, parent, positioner } => {
+            xdg_surface::Request::GetPopup {
+                id: new,
+                parent,
+                positioner,
+            } => {
                 let popup = init.init(new, id.clone());
                 let parent = parent.and_then(|p| p.data::<ObjectId>().cloned());
-                let p = positioner.data::<Mutex<Positioner>>().and_then(|p| p.lock().ok().map(|p| p.clone())).unwrap_or_default();
-                let at = parent.as_ref().map(|o| st.popup_at(o, &p)).unwrap_or_default();
-                let task = parent.as_ref().and_then(|p| st.surfs.get(p)).map_or(0, |p| p.task);
+                let p = positioner
+                    .data::<Mutex<Positioner>>()
+                    .and_then(|p| p.lock().ok().map(|p| p.clone()))
+                    .unwrap_or_default();
+                let at = parent
+                    .as_ref()
+                    .map(|o| st.popup_at(o, &p))
+                    .unwrap_or_default();
+                let task = parent
+                    .as_ref()
+                    .and_then(|p| st.surfs.get(p))
+                    .map_or(0, |p| p.task);
                 if let Some(s) = st.surfs.get_mut(id) {
-                    s.role = Role::Popup { xdg: xdg.clone(), popup, parent, at, configured: false };
+                    s.role = Role::Popup {
+                        xdg: xdg.clone(),
+                        popup,
+                        parent,
+                        at,
+                        configured: false,
+                    };
                     s.task = task;
                     st.order.push(id.clone());
                 }
             }
-            xdg_surface::Request::SetWindowGeometry { x, y, width, height } => {
+            xdg_surface::Request::SetWindowGeometry {
+                x,
+                y,
+                width,
+                height,
+            } => {
                 if let Some(s) = st.surfs.get_mut(id) {
                     s.pending.geometry = Some(Rect::new(x, y, width, height));
                 }
@@ -1308,7 +2024,9 @@ impl State {
     fn unrole(&mut self, id: &ObjectId) {
         let r = self.all_of(id);
         self.order.retain(|o| o != id);
-        let Some(s) = self.surfs.get_mut(id) else { return };
+        let Some(s) = self.surfs.get_mut(id) else {
+            return;
+        };
         s.role = Role::None;
         let task = s.task;
         if Some(task) == self.front {
@@ -1319,22 +2037,47 @@ impl State {
 }
 
 impl Dispatch<XdgToplevel, ObjectId> for State {
-    fn request(st: &mut State, _: &Client, _: &XdgToplevel, r: xdg_toplevel::Request, id: &ObjectId, _: &DisplayHandle, _: &mut DataInit<'_, State>) {
+    fn request(
+        st: &mut State,
+        _: &Client,
+        _: &XdgToplevel,
+        r: xdg_toplevel::Request,
+        id: &ObjectId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, State>,
+    ) {
         match r {
             xdg_toplevel::Request::SetParent { parent: p } => {
                 let p = p.and_then(|p| p.data::<ObjectId>().cloned());
-                if let Some(Surf { role: Role::Window { parent, .. }, .. }) = st.surfs.get_mut(id) {
+                if let Some(Surf {
+                    role: Role::Window { parent, .. },
+                    ..
+                }) = st.surfs.get_mut(id)
+                {
                     *parent = p.filter(|p| p != id);
                 }
             }
             xdg_toplevel::Request::SetTitle { title: t } => {
-                if let Some(Surf { role: Role::Window { title, .. }, .. }) = st.surfs.get_mut(id) {
+                if let Some(Surf {
+                    role: Role::Window { title, .. },
+                    ..
+                }) = st.surfs.get_mut(id)
+                {
                     *title = t;
                 }
             }
             // Apps fill the screen already; they only need an answer.
-            xdg_toplevel::Request::SetMaximized | xdg_toplevel::Request::UnsetMaximized | xdg_toplevel::Request::SetFullscreen { .. } | xdg_toplevel::Request::UnsetFullscreen => {
-                if matches!(st.surfs.get(id).map(|s| &s.role), Some(Role::Window { configured: true, .. })) {
+            xdg_toplevel::Request::SetMaximized
+            | xdg_toplevel::Request::UnsetMaximized
+            | xdg_toplevel::Request::SetFullscreen { .. }
+            | xdg_toplevel::Request::UnsetFullscreen => {
+                if matches!(
+                    st.surfs.get(id).map(|s| &s.role),
+                    Some(Role::Window {
+                        configured: true,
+                        ..
+                    })
+                ) {
                     st.configure(id);
                 }
             }
@@ -1347,12 +2090,35 @@ impl Dispatch<XdgToplevel, ObjectId> for State {
 }
 
 impl Dispatch<XdgPopup, ObjectId> for State {
-    fn request(st: &mut State, _: &Client, _: &XdgPopup, r: xdg_popup::Request, id: &ObjectId, _: &DisplayHandle, _: &mut DataInit<'_, State>) {
+    fn request(
+        st: &mut State,
+        _: &Client,
+        _: &XdgPopup,
+        r: xdg_popup::Request,
+        id: &ObjectId,
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, State>,
+    ) {
         if let xdg_popup::Request::Reposition { positioner, token } = r {
-            let p = positioner.data::<Mutex<Positioner>>().and_then(|p| p.lock().ok().map(|p| p.clone())).unwrap_or_default();
-            let Some(Surf { role: Role::Popup { parent: Some(o), .. }, .. }) = st.surfs.get(id) else { return };
+            let p = positioner
+                .data::<Mutex<Positioner>>()
+                .and_then(|p| p.lock().ok().map(|p| p.clone()))
+                .unwrap_or_default();
+            let Some(Surf {
+                role: Role::Popup {
+                    parent: Some(o), ..
+                },
+                ..
+            }) = st.surfs.get(id)
+            else {
+                return;
+            };
             let (new, before, serial) = (st.popup_at(o, &p), st.all_of(id), st.serial);
-            if let Some(Surf { role: Role::Popup { at, popup, xdg, .. }, .. }) = st.surfs.get_mut(id) {
+            if let Some(Surf {
+                role: Role::Popup { at, popup, xdg, .. },
+                ..
+            }) = st.surfs.get_mut(id)
+            {
                 *at = new;
                 popup.repositioned(token);
                 popup.configure(new.x, new.y, new.w, new.h);
@@ -1368,14 +2134,31 @@ impl Dispatch<XdgPopup, ObjectId> for State {
 }
 
 impl Dispatch<ZxdgDecorationManagerV1, ()> for State {
-    fn request(_: &mut State, _: &Client, _: &ZxdgDecorationManagerV1, r: zxdg_decoration_manager_v1::Request, _: &(), _: &DisplayHandle, init: &mut DataInit<'_, State>) {
+    fn request(
+        _: &mut State,
+        _: &Client,
+        _: &ZxdgDecorationManagerV1,
+        r: zxdg_decoration_manager_v1::Request,
+        _: &(),
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, State>,
+    ) {
         if let zxdg_decoration_manager_v1::Request::GetToplevelDecoration { id, .. } = r {
-            init.init(id, ()).configure(zxdg_toplevel_decoration_v1::Mode::ServerSide);
+            init.init(id, ())
+                .configure(zxdg_toplevel_decoration_v1::Mode::ServerSide);
         }
     }
 }
 impl Dispatch<ZxdgToplevelDecorationV1, ()> for State {
-    fn request(_: &mut State, _: &Client, d: &ZxdgToplevelDecorationV1, r: zxdg_toplevel_decoration_v1::Request, _: &(), _: &DisplayHandle, _: &mut DataInit<'_, State>) {
+    fn request(
+        _: &mut State,
+        _: &Client,
+        d: &ZxdgToplevelDecorationV1,
+        r: zxdg_toplevel_decoration_v1::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, State>,
+    ) {
         if !matches!(r, zxdg_toplevel_decoration_v1::Request::Destroy) {
             d.configure(zxdg_toplevel_decoration_v1::Mode::ServerSide);
         }
@@ -1385,20 +2168,51 @@ impl Dispatch<ZxdgToplevelDecorationV1, ()> for State {
 // --- text fields ----
 
 impl Dispatch<ZwpTextInputManagerV3, ()> for State {
-    fn request(st: &mut State, _: &Client, _: &ZwpTextInputManagerV3, r: zwp_text_input_manager_v3::Request, _: &(), _: &DisplayHandle, init: &mut DataInit<'_, State>) {
+    fn request(
+        st: &mut State,
+        _: &Client,
+        _: &ZwpTextInputManagerV3,
+        r: zwp_text_input_manager_v3::Request,
+        _: &(),
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, State>,
+    ) {
         if let zwp_text_input_manager_v3::Request::GetTextInput { id, .. } = r {
             let res = init.init(id, ());
-            if let Some(s) = st.focus.as_ref().and_then(|f| st.surfs.get(f)).filter(|s| s.res.id().same_client_as(&res.id())) {
+            if let Some(s) = st
+                .focus
+                .as_ref()
+                .and_then(|f| st.surfs.get(f))
+                .filter(|s| s.res.id().same_client_as(&res.id()))
+            {
                 res.enter(&s.res);
             }
-            st.texts.push(TextInput { res: Field::V3(res), enabled: false, wanted: None, commits: 0 });
+            st.texts.push(TextInput {
+                res: Field::V3(res),
+                enabled: false,
+                wanted: None,
+                commits: 0,
+            });
         }
     }
 }
 impl Dispatch<ZwpTextInputV3, ()> for State {
-    fn request(st: &mut State, _: &Client, res: &ZwpTextInputV3, r: zwp_text_input_v3::Request, _: &(), _: &DisplayHandle, _: &mut DataInit<'_, State>) {
-        let focused = st.focus.as_ref().is_some_and(|f| f.same_client_as(&res.id()));
-        let Some(t) = st.texts.iter_mut().find(|t| t.res.id() == res.id()) else { return };
+    fn request(
+        st: &mut State,
+        _: &Client,
+        res: &ZwpTextInputV3,
+        r: zwp_text_input_v3::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, State>,
+    ) {
+        let focused = st
+            .focus
+            .as_ref()
+            .is_some_and(|f| f.same_client_as(&res.id()));
+        let Some(t) = st.texts.iter_mut().find(|t| t.res.id() == res.id()) else {
+            return;
+        };
         match r {
             zwp_text_input_v3::Request::Enable => t.wanted = Some(true),
             zwp_text_input_v3::Request::Disable => t.wanted = Some(false),
@@ -1420,26 +2234,61 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
 }
 
 impl Dispatch<ZwpTextInputManagerV2, ()> for State {
-    fn request(st: &mut State, _: &Client, _: &ZwpTextInputManagerV2, r: zwp_text_input_manager_v2::Request, _: &(), _: &DisplayHandle, init: &mut DataInit<'_, State>) {
+    fn request(
+        st: &mut State,
+        _: &Client,
+        _: &ZwpTextInputManagerV2,
+        r: zwp_text_input_manager_v2::Request,
+        _: &(),
+        _: &DisplayHandle,
+        init: &mut DataInit<'_, State>,
+    ) {
         if let zwp_text_input_manager_v2::Request::GetTextInput { id, .. } = r {
             let res = init.init(id, ());
-            if let Some(s) = st.focus.as_ref().and_then(|f| st.surfs.get(f)).filter(|s| s.res.id().same_client_as(&res.id())) {
+            if let Some(s) = st
+                .focus
+                .as_ref()
+                .and_then(|f| st.surfs.get(f))
+                .filter(|s| s.res.id().same_client_as(&res.id()))
+            {
                 res.enter(st.serial, &s.res);
             }
-            st.texts.push(TextInput { res: Field::V2(res), enabled: false, wanted: None, commits: 0 });
+            st.texts.push(TextInput {
+                res: Field::V2(res),
+                enabled: false,
+                wanted: None,
+                commits: 0,
+            });
         }
     }
 }
 impl Dispatch<ZwpTextInputV2, ()> for State {
-    fn request(st: &mut State, _: &Client, res: &ZwpTextInputV2, r: zwp_text_input_v2::Request, _: &(), _: &DisplayHandle, _: &mut DataInit<'_, State>) {
+    fn request(
+        st: &mut State,
+        _: &Client,
+        res: &ZwpTextInputV2,
+        r: zwp_text_input_v2::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, State>,
+    ) {
         use zwp_text_input_v2::{InputPanelVisibility, Request};
-        let focused = st.focus.as_ref().is_some_and(|f| f.same_client_as(&res.id()));
-        let Some(t) = st.texts.iter_mut().find(|t| t.res.id() == res.id()) else { return };
+        let focused = st
+            .focus
+            .as_ref()
+            .is_some_and(|f| f.same_client_as(&res.id()));
+        let Some(t) = st.texts.iter_mut().find(|t| t.res.id() == res.id()) else {
+            return;
+        };
         let mut keys = |on: bool| {
             if focused {
                 st.news.push(News::Keys(on));
             }
-            let state = if on { InputPanelVisibility::Visible } else { InputPanelVisibility::Hidden };
+            let state = if on {
+                InputPanelVisibility::Visible
+            } else {
+                InputPanelVisibility::Hidden
+            };
             // Where it is doesn't matter to apps: they get a smaller window instead.
             res.input_panel_state(state, 0, 0, 0, 0);
         };
@@ -1465,7 +2314,23 @@ mod tests {
 
     #[test]
     fn keys() {
-        assert_eq!((key_for('a'), key_for('A'), key_for('?'), key_for(' ')), (Some((30, false)), Some((30, true)), Some((53, true)), Some((57, false))));
-        assert_eq!((key_for('m'), key_for('`'), key_for('\\'), key_for('é')), (Some((50, false)), Some((41, false)), Some((43, false)), None));
+        assert_eq!(
+            (key_for('a'), key_for('A'), key_for('?'), key_for(' ')),
+            (
+                Some((30, false)),
+                Some((30, true)),
+                Some((53, true)),
+                Some((57, false))
+            )
+        );
+        assert_eq!(
+            (key_for('m'), key_for('`'), key_for('\\'), key_for('é')),
+            (
+                Some((50, false)),
+                Some((41, false)),
+                Some((43, false)),
+                None
+            )
+        );
     }
 }

@@ -57,7 +57,12 @@ mod bus {
 
     const DEVICE: &str = "net.reactivated.Fprint.Device";
     fn reader(b: &zbus::blocking::Connection) -> zbus::Result<zbus::blocking::Proxy<'static>> {
-        let m = zbus::blocking::Proxy::new(b, "net.reactivated.Fprint", "/net/reactivated/Fprint/Manager", "net.reactivated.Fprint.Manager")?;
+        let m = zbus::blocking::Proxy::new(
+            b,
+            "net.reactivated.Fprint",
+            "/net/reactivated/Fprint/Manager",
+            "net.reactivated.Fprint.Manager",
+        )?;
         let path: zbus::zvariant::OwnedObjectPath = m.call("GetDefaultDevice", &())?;
         zbus::blocking::Proxy::new(b, "net.reactivated.Fprint", path, DEVICE)
     }
@@ -65,7 +70,13 @@ mod bus {
     pub fn count() -> Option<usize> {
         let r = reader(&zbus::blocking::Connection::system().ok()?).ok()?;
         // "None enrolled" comes as an error too.
-        Some(r.call::<_, _, Vec<String>>("ListEnrolledFingers", &(crate::users::lock::user().unwrap_or_default(),)).map_or(0, |l| l.len()))
+        Some(
+            r.call::<_, _, Vec<String>>(
+                "ListEnrolledFingers",
+                &(crate::users::lock::user().unwrap_or_default(),),
+            )
+            .map_or(0, |l| l.len()),
+        )
     }
     pub fn forget() -> zbus::Result<()> {
         let r = reader(&zbus::blocking::Connection::system()?)?;
@@ -76,7 +87,14 @@ mod bus {
     }
 
     /// Claims the reader, starts something, and hands over what it says until `each` is done with it.
-    pub fn watch(start: &'static str, finger: String, signal: &'static str, stages: bool, mut each: impl FnMut(&str, bool, i32) -> bool + Send + 'static, failed: impl FnOnce(String) + Send + 'static) -> Job {
+    pub fn watch(
+        start: &'static str,
+        finger: String,
+        signal: &'static str,
+        stages: bool,
+        mut each: impl FnMut(&str, bool, i32) -> bool + Send + 'static,
+        failed: impl FnOnce(String) + Send + 'static,
+    ) -> Job {
         let slot = Arc::new(Mutex::new(None));
         let mine = Arc::downgrade(&slot);
         std::thread::spawn(move || {
@@ -89,7 +107,11 @@ mod bus {
                 let r = reader(&b)?;
                 let said = r.receive_signal(signal)?;
                 r.call::<_, _, ()>("Claim", &("",))?;
-                let n = if stages { r.get_property("num-enroll-stages").unwrap_or(1) } else { 1 };
+                let n = if stages {
+                    r.get_property("num-enroll-stages").unwrap_or(1)
+                } else {
+                    1
+                };
                 r.call::<_, _, ()>(start, &(finger,))?;
                 for s in said {
                     let (result, done): (String, bool) = s.body().deserialize()?;
@@ -123,7 +145,14 @@ fn forget() -> Result<(), String> {
     Ok(())
 }
 #[cfg(not(target_os = "linux"))]
-fn watch(_: &'static str, _: String, _: &'static str, _: bool, _: impl FnMut(&str, bool, i32) -> bool + Send + 'static, failed: impl FnOnce(String) + Send + 'static) -> Job {
+fn watch(
+    _: &'static str,
+    _: String,
+    _: &'static str,
+    _: bool,
+    _: impl FnMut(&str, bool, i32) -> bool + Send + 'static,
+    failed: impl FnOnce(String) + Send + 'static,
+) -> Job {
     failed("There is no reader".into());
     Job
 }
@@ -140,7 +169,14 @@ pub fn verify(told: impl Fn(Verdict) + Send + Clone + 'static) -> Job {
         });
         done
     };
-    watch("VerifyStart", "any".into(), "VerifyStatus", false, each, move |_| off(Verdict::Off))
+    watch(
+        "VerifyStart",
+        "any".into(),
+        "VerifyStatus",
+        false,
+        each,
+        move |_| off(Verdict::Off),
+    )
 }
 
 /// The part of Settings about it.
@@ -168,14 +204,31 @@ impl Fingers {
         body.push(Item::Head("Fingerprints".into()));
         if let Some((_, p)) = &self.adding {
             let p = p.lock().map(|p| p.clone()).unwrap_or_default();
-            body.push(Item::text(if p.hint.is_empty() { "Touch the reader, lift your finger, and again".into() } else { p.hint }));
+            body.push(Item::text(if p.hint.is_empty() {
+                "Touch the reader, lift your finger, and again".into()
+            } else {
+                p.hint
+            }));
             body.push(Item::Meter(p.part));
             body.push(Item::row("close", "Stop", "", (kind, 2)));
         } else {
-            let sub = match n { 0 => "None yet".into(), 1 => "One is known".into(), n => format!("{n} are known") };
+            let sub = match n {
+                0 => "None yet".into(),
+                1 => "One is known".into(),
+                n => format!("{n} are known"),
+            };
             body.push(Item::row("fingerprint", "Add a finger", sub, (kind, 0)));
             if n > 0 {
-                body.push(Item::row("delete", if self.sure { "Tap again to remove them all" } else { "Remove all" }, "", (kind, 1)));
+                body.push(Item::row(
+                    "delete",
+                    if self.sure {
+                        "Tap again to remove them all"
+                    } else {
+                        "Remove all"
+                    },
+                    "",
+                    (kind, 1),
+                ));
             }
             if !self.note.is_empty() {
                 body.push(Item::text(self.note.clone()));
@@ -186,7 +239,18 @@ impl Fingers {
         match n {
             0 => {
                 self.note.clear();
-                const NAMES: [&str; 10] = ["right-index-finger", "left-index-finger", "right-thumb", "left-thumb", "right-middle-finger", "left-middle-finger", "right-ring-finger", "left-ring-finger", "right-little-finger", "left-little-finger"];
+                const NAMES: [&str; 10] = [
+                    "right-index-finger",
+                    "left-index-finger",
+                    "right-thumb",
+                    "left-thumb",
+                    "right-middle-finger",
+                    "left-middle-finger",
+                    "right-ring-finger",
+                    "left-ring-finger",
+                    "right-little-finger",
+                    "left-little-finger",
+                ];
                 let name = NAMES[self.known.unwrap_or(0) % NAMES.len()];
                 let p = Arc::new(Mutex::new(Progress::default()));
                 let (a, b) = (p.clone(), p.clone());
@@ -196,15 +260,41 @@ impl Fingers {
                     let good = r == "enroll-completed";
                     if let Ok(mut p) = a.lock() {
                         *p = Progress {
-                            part: if good { 1.0 } else { (passed as f32 / stages.max(1) as f32).min(0.95) },
+                            part: if good {
+                                1.0
+                            } else {
+                                (passed as f32 / stages.max(1) as f32).min(0.95)
+                            },
                             done,
-                            hint: if good || r == "enroll-stage-passed" { String::new() } else { explain(r).into() },
+                            hint: if good || r == "enroll-stage-passed" {
+                                String::new()
+                            } else {
+                                explain(r).into()
+                            },
                         };
                     }
                     done
                 };
-                let failed = move |e| drop(b.lock().map(|mut p| *p = Progress { part: 0.0, done: true, hint: e }));
-                self.adding = Some((watch("EnrollStart", name.into(), "EnrollStatus", true, each, failed), p));
+                let failed = move |e| {
+                    drop(b.lock().map(|mut p| {
+                        *p = Progress {
+                            part: 0.0,
+                            done: true,
+                            hint: e,
+                        }
+                    }))
+                };
+                self.adding = Some((
+                    watch(
+                        "EnrollStart",
+                        name.into(),
+                        "EnrollStatus",
+                        true,
+                        each,
+                        failed,
+                    ),
+                    p,
+                ));
             }
             1 if self.sure => {
                 self.sure = false;
@@ -220,9 +310,19 @@ impl Fingers {
         }
     }
     pub fn beat(&mut self, cx: &mut Cx) {
-        let Some(p) = self.adding.as_ref().and_then(|a| a.1.lock().ok().map(|p| p.clone())) else { return };
+        let Some(p) = self
+            .adding
+            .as_ref()
+            .and_then(|a| a.1.lock().ok().map(|p| p.clone()))
+        else {
+            return;
+        };
         if p.done {
-            self.note = if p.part >= 1.0 { "The finger was added".into() } else { p.hint };
+            self.note = if p.part >= 1.0 {
+                "The finger was added".into()
+            } else {
+                p.hint
+            };
             self.adding = None;
             self.look(cx);
         }

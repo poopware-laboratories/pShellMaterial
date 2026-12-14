@@ -32,22 +32,35 @@ pub struct Vault {
 }
 
 fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
 }
 fn hash(secret: &str, salt: &[u8]) -> Option<[u8; 64]> {
     let mut out = [0; 64];
-    scrypt::scrypt(secret.as_bytes(), salt, &scrypt::Params::new(15, 8, 1, 64).ok()?, &mut out).ok()?;
+    scrypt::scrypt(
+        secret.as_bytes(),
+        salt,
+        &scrypt::Params::new(15, 8, 1, 64).ok()?,
+        &mut out,
+    )
+    .ok()?;
     Some(out)
 }
 fn hex(b: &[u8]) -> String {
     b.iter().map(|b| format!("{b:02x}")).collect()
 }
 fn unhex(s: &str) -> Option<Vec<u8>> {
-    (s.len() % 2 == 0 && s.is_ascii()).then(|| (0..s.len() / 2).map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()).collect())?
+    (s.len() % 2 == 0 && s.is_ascii()).then(|| {
+        (0..s.len() / 2)
+            .map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok())
+            .collect()
+    })?
 }
 /// Takes as long wherever they differ.
 fn equal(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && std::hint::black_box(a.iter().zip(b).fold(0, |d, (a, b)| d | (a ^ b))) == 0
+    a.len() == b.len()
+        && std::hint::black_box(a.iter().zip(b).fold(0, |d, (a, b)| d | (a ^ b))) == 0
 }
 
 impl Vault {
@@ -62,7 +75,12 @@ impl Vault {
         };
         // What can't be read stays locked.
         let d = d.unwrap_or_else(|| Map::from_iter([("method".to_owned(), json!("password"))]));
-        Vault { file, d, clock, check }
+        Vault {
+            file,
+            d,
+            clock,
+            check,
+        }
     }
 
     pub fn method(&self) -> Method {
@@ -80,16 +98,27 @@ impl Vault {
     }
     fn penalty(&self) -> f64 {
         let n = self.fails() - FREE_TRIES;
-        if n < 0 { 0.0 } else { 3600f64.min(30.0 * 2f64.powi(n.min(20) as i32)) }
+        if n < 0 {
+            0.0
+        } else {
+            3600f64.min(30.0 * 2f64.powi(n.min(20) as i32))
+        }
     }
     /// Seconds until another try is allowed.
     pub fn wait(&self) -> i64 {
         let left = self.d.get("until").and_then(Value::as_f64).unwrap_or(0.0) - (self.clock)();
         // A clock that was set back must not lock anybody out for longer than the penalty.
-        if left > 0.0 { left.min(self.penalty()).ceil() as i64 } else { 0 }
+        if left > 0.0 {
+            left.min(self.penalty()).ceil() as i64
+        } else {
+            0
+        }
     }
     fn save(&self) -> std::io::Result<()> {
-        crate::native::write_private(&self.file, Value::Object(self.d.clone()).to_string().as_bytes())
+        crate::native::write_private(
+            &self.file,
+            Value::Object(self.d.clone()).to_string().as_bytes(),
+        )
     }
 
     /// `account`: the account's password, even when there is a PIN. For a forgotten PIN.
@@ -103,13 +132,16 @@ impl Vault {
         }
         // Counted before the check, so that cutting the power meanwhile gains nothing.
         self.d.insert("fails".into(), json!(self.fails() + 1));
-        self.d.insert("until".into(), json!((self.clock)() + self.penalty()));
+        self.d
+            .insert("until".into(), json!((self.clock)() + self.penalty()));
         if let Err(e) = self.save() {
             eprintln!("lock: {e}");
         }
         let good = if self.method() == Method::Pin && !account {
             let part = |k: &str| self.d.get(k).and_then(Value::as_str).and_then(unhex);
-            part("salt").zip(part("hash")).is_some_and(|(salt, want)| hash(secret, &salt).is_some_and(|h| equal(&h, &want)))
+            part("salt")
+                .zip(part("hash"))
+                .is_some_and(|(salt, want)| hash(secret, &salt).is_some_and(|h| equal(&h, &want)))
         } else {
             (self.check)(secret)
         };
@@ -123,11 +155,16 @@ impl Vault {
 
     /// `fresh` is the new PIN, or the account's password. The error is a sentence for the user.
     pub fn change(&mut self, current: &str, to: Method, fresh: &str) -> Result<(), String> {
-        if to == Method::Pin && !((4..=16).contains(&fresh.len()) && fresh.bytes().all(|b| b.is_ascii_digit())) {
+        if to == Method::Pin
+            && !((4..=16).contains(&fresh.len()) && fresh.bytes().all(|b| b.is_ascii_digit()))
+        {
             return Err("Use 4 to 16 digits".into());
         }
         if self.secure() && !self.verify(current, false) {
-            return Err(match self.wait() { 0 => "That is not right".into(), s => format!("Try again in {s} seconds") });
+            return Err(match self.wait() {
+                0 => "That is not right".into(),
+                s => format!("Try again in {s} seconds"),
+            });
         }
         // Shows that the password works here before anybody depends on it.
         if to == Method::Password && !(self.check)(fresh) {
@@ -136,7 +173,11 @@ impl Vault {
         let mut d = Map::from_iter([("method".to_owned(), json!(to.name()))]);
         if to == Method::Pin {
             let mut salt = [0; 16];
-            let h = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut salt)).ok().and_then(|_| hash(fresh, &salt)).ok_or("The PIN couldn't be set")?;
+            let h = std::fs::File::open("/dev/urandom")
+                .and_then(|mut f| f.read_exact(&mut salt))
+                .ok()
+                .and_then(|_| hash(fresh, &salt))
+                .ok_or("The PIN couldn't be set")?;
             d.insert("salt".into(), json!(hex(&salt)));
             d.insert("hash".into(), json!(hex(&h)));
         }
@@ -152,7 +193,14 @@ pub fn user() -> Option<String> {
     // SAFETY: the entry belongs to the C library and is copied before anything else can ask for one.
     unsafe {
         let p = libc::getpwuid(libc::getuid());
-        (!p.is_null()).then(|| std::ffi::CStr::from_ptr((*p).pw_name).to_str().ok().map(String::from)).flatten()
+        (!p.is_null())
+            .then(|| {
+                std::ffi::CStr::from_ptr((*p).pw_name)
+                    .to_str()
+                    .ok()
+                    .map(String::from)
+            })
+            .flatten()
     }
 }
 
@@ -162,13 +210,32 @@ fn password(secret: &str) -> bool {
     if secret.contains('\0') {
         return false;
     }
-    let Some(helper) = ["/usr/sbin/unix_chkpwd", "/sbin/unix_chkpwd", "/usr/bin/unix_chkpwd", "/run/wrappers/bin/unix_chkpwd"].into_iter().find(|p| Path::new(p).exists()) else {
+    let Some(helper) = [
+        "/usr/sbin/unix_chkpwd",
+        "/sbin/unix_chkpwd",
+        "/usr/bin/unix_chkpwd",
+        "/run/wrappers/bin/unix_chkpwd",
+    ]
+    .into_iter()
+    .find(|p| Path::new(p).exists()) else {
         eprintln!("no unix_chkpwd: passwords can't be checked");
         return false;
     };
     let Some(user) = user() else { return false };
-    let Ok(mut c) = Command::new(helper).args([&user, "nonull"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { return false };
-    let sent = c.stdin.take().is_some_and(|mut i| i.write_all(secret.as_bytes()).and_then(|_| i.write_all(&[0])).is_ok());
+    let Ok(mut c) = Command::new(helper)
+        .args([&user, "nonull"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let sent = c.stdin.take().is_some_and(|mut i| {
+        i.write_all(secret.as_bytes())
+            .and_then(|_| i.write_all(&[0]))
+            .is_ok()
+    });
     c.wait().is_ok_and(|s| s.success()) && sent
 }
 
@@ -185,10 +252,15 @@ mod tests {
         let load = || Vault::with(f.clone(), || NOW.load(Relaxed) as f64, |p| p == "secret");
         let mut v = load();
         assert!(!v.secure() && v.verify("", false));
-        assert!(v.change("", Method::Pin, "12a4").is_err() && v.change("", Method::Pin, "123").is_err());
+        assert!(
+            v.change("", Method::Pin, "12a4").is_err() && v.change("", Method::Pin, "123").is_err()
+        );
         assert!(v.change("", Method::Password, "wrong").is_err() && !v.secure());
         v.change("", Method::Pin, "1234").unwrap();
-        assert!(load().method() == Method::Pin && !std::fs::read_to_string(&f).unwrap().contains("1234"));
+        assert!(
+            load().method() == Method::Pin
+                && !std::fs::read_to_string(&f).unwrap().contains("1234")
+        );
         assert!(v.verify("1234", false) && v.verify("secret", true) && !v.verify("1234", true));
         assert!(v.change("9999", Method::Swipe, "").is_err() && v.secure());
         for _ in 0..4 {
@@ -196,7 +268,10 @@ mod tests {
             assert!(!v.verify("0000", false));
         }
         assert_eq!(v.wait(), 30);
-        assert!(!v.verify("1234", false), "not even the right one while waiting");
+        assert!(
+            !v.verify("1234", false),
+            "not even the right one while waiting"
+        );
         NOW.fetch_add(30, Relaxed);
         assert!(!v.verify("0000", false));
         assert_eq!(v.wait(), 60);
