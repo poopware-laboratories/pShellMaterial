@@ -82,9 +82,29 @@ pub fn of(cfg: &Config, w: i32, h: i32) -> Option<Cut> {
     Some(Cut { x: (x.clamp(0.0, 1.0) * w as f32 - cw / 2.0).round(), y: (y.clamp(0.0, 60.0) * u).round(), w: cw.round(), h: ch.round(), hangs: cfg.str("cutout") != "hole" })
 }
 
-/// How much of the top the cutout takes, for when the device lies on its side.
+/// How much of the side a notch takes when the device lies on its side. A hole takes nothing: only the status
+/// bar makes room for it.
 pub fn depth(cfg: &Config, w: i32, h: i32) -> i32 {
-    of(cfg, w, h).map_or(0, |c| (c.y + c.h + 6.0 * w.min(h) as f32 / 412.0).ceil() as i32)
+    of(cfg, w, h).filter(|c| c.hangs).map_or(0, |c| (c.y + c.h + 6.0 * w.min(h) as f32 / 412.0).ceil() as i32)
+}
+
+/// The status bar of a device on its side, `w` x `h` then, after `turn` quarter turns clockwise.
+pub fn side_bar(cfg: &Config, w: i32, h: i32, turn: u8, pad: i32, k: f32) -> Bar {
+    let mut b = bar(None, w, pad, k);
+    let Some(c) = of(cfg, h, w).filter(|c| !c.hangs) else { return b };
+    // Where it is now: its left and right edge, and its top.
+    let (x0, y0) = if turn == 1 { (c.y, h as f32 - c.x - c.w) } else { (w as f32 - c.y - c.h, c.x) };
+    if y0 < b.height as f32 {
+        let gap = 6.0 * k;
+        if x0 < w as f32 / 2.0 {
+            let x = pad.max((x0 + c.h + gap) as i32);
+            (b.left.0, b.right.0) = (x, x);
+        } else {
+            let x = (w - pad).min((x0 - gap) as i32);
+            (b.left.1, b.right.1) = (x, x);
+        }
+    }
+    b
 }
 
 /// Where the status bar can draw. The clock starts at the left of `left`, the icons end at the right of `right`;

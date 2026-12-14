@@ -1149,9 +1149,11 @@ fn along_the_pill_to_the_last_app() {
 #[test]
 fn the_device_is_turned() {
     for (w, h) in [(412, 869), (1280, 800)] {
-        let mut a = launcher(w, h, 40, &[("cutout", "hole".into())]);
+        let shape = if w < h { "hole" } else { "notch" };
+        let mut a = launcher(w, h, 40, &[("cutout", shape.into()), ("cutX", 0.871.into()), ("cutW", 68.0.into())]);
         a.l.set_rotates();
         let depth = cutout::depth(&a.l.cfg, w, h);
+        assert_eq!(depth > 0, shape == "notch");
         for id in ["", "calculator", "clock", "settings", "notes", "x3"] {
             if !id.is_empty() {
                 a.l.launch(id);
@@ -1160,10 +1162,15 @@ fn the_device_is_turned() {
             }
             for n in 0..4 {
                 assert!(a.l.calm());
-                let side = n % 2 == 0;
+                let side = n % 2 == 1;
                 let (nw, nh) = if side { (h - depth, w) } else { (w, h) };
-                a.l.resize(nw, nh, side);
+                a.l.resize(nw, nh, n);
                 assert_eq!((a.l.w, a.l.h, a.l.d.cut.is_none()), (nw, nh, side));
+                // The hole of an S10+ is in the corner beside the clock then, or far away at the bottom.
+                if side && depth == 0 {
+                    let b = a.l.d.bar;
+                    assert_eq!((b.left.0 > 34, b.right.1 == nw - 20), (n == 1, true), "{b:?}");
+                }
                 a.wait(0.5);
                 let mut s = Surface::new(nw, nh);
                 a.l.compose(&mut s);

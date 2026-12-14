@@ -449,7 +449,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
         if n > 0 {
             screen.turn = screen.turned(n, &l.cfg);
             let (w, h) = screen.turn.size();
-            l.resize(w, h, n % 2 == 1);
+            l.resize(w, h, n);
         }
     }
     let mut spin: Option<Spin> = None;
@@ -525,13 +525,13 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             if n < 4 && l.cfg.on("autoRotate") && spin.is_none() && !waiting && l.calm() {
                 holding.store(u8::MAX, Relaxed);
                 // Nobody holds a phone upside down, and its camera would be in the way.
-                let n = if n == 2 && crate::launcher::cutout::depth(&l.cfg, screen.w, screen.h) > 0 { screen.turn.n } else { n };
+                let n = if n == 2 && l.cfg.str("cutout") != "none" && screen.h > screen.w { screen.turn.n } else { n };
                 if n != screen.turn.n {
                     let (from, to) = (screen.turn, screen.turned(n, &l.cfg));
                     let mut old = Surface::new(l.w, l.h);
                     l.compose(&mut old);
                     let (w, h) = to.size();
-                    l.resize(w, h, n % 2 == 1);
+                    l.resize(w, h, n);
                     screen.turn = to;
                     for layer in &mut l.layers {
                         let b = layer.s.bounds();

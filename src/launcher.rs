@@ -288,7 +288,7 @@ pub struct Launcher {
     taught: bool,
     /// There is a sensor for how the device is held.
     rotates: bool,
-    sideways: bool,
+    turn: u8,
     /// The wallpaper for the other way round.
     other_wall: Option<Surface>,
     /// Until when the calendar was looked at.
@@ -331,11 +331,11 @@ impl Launcher {
         let lock = locker::Locker::new(crate::lock::Vault::load(cfg.dir()));
         let mut l = Launcher {
             w, h, k, theme, apps, text: Text::new()?, faces: HashMap::new(), wall: Surface::default(), wall_under: None, layers: Default::default(),
-            d: Self::dims(w, h, k, &cfg, false), cfg, placed: vec![], pages: 1, first: 0, now: String::new(), date: Default::default(), battery: None, wifi: false,
+            d: Self::dims(w, h, k, &cfg, 0), cfg, placed: vec![], pages: 1, first: 0, now: String::new(), date: Default::default(), battery: None, wifi: false,
             page: Spring::new(0.0, 15.0, 0.5), sheet: Spring::new(0.0, 15.0, 0.5), roll: Roll::default(), letters: vec![], letter: None,
             stamped: false, square: false, flat: None, flat_left: 0, caught: false, over: Over::None, over_at: Rect::default(), over_from: (0.0, 0.0), zoom: Spring::new(1.0, 26.0, 0.004), grip: Grip::None, hit: Hit::Nothing,
             lit: None, down: (0.0, 0.0), last: (0.0, 0.0), from: 0.0, since: 0.0, edge: 0.0, speed: Speed::default(), clock: 0.0, carried: None,
-            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(), line, lock, pop: Default::default(), recents: Default::default(), card: Default::default(), taught: false, rotates: false, sideways: false, other_wall: None, reminded: None,
+            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(), line, lock, pop: Default::default(), recents: Default::default(), card: Default::default(), taught: false, rotates: false, turn: 0, other_wall: None, reminded: None,
             actions: vec![], redraws: 0,
         };
         for id in [Id::Base, Id::App, Id::Keys, Id::List] {
@@ -349,7 +349,7 @@ impl Launcher {
     pub fn reload(&mut self) {
         crate::motion::set_scale(self.cfg.num("animScale"));
         self.theme = Theme::new(self.cfg.seed(), self.cfg.on("dark"), self.cfg.str("style"));
-        self.d = Self::dims(self.w, self.h, self.k, &self.cfg, self.sideways);
+        self.d = Self::dims(self.w, self.h, self.k, &self.cfg, self.turn);
         self.faces.clear();
         self.other_wall = None;
         self.wall = self.wallpaper();
@@ -365,8 +365,8 @@ impl Launcher {
         self.owners.is_empty() && !self.lock.menu && !self.recents.on && self.carried.is_none() && self.shade.open.x == 0.0 && (self.window.is_none() || self.settled())
     }
     /// The screen has another shape now: the device was turned.
-    pub fn resize(&mut self, w: i32, h: i32, sideways: bool) {
-        if (w, h, sideways) == (self.w, self.h, self.sideways) {
+    pub fn resize(&mut self, w: i32, h: i32, turn: u8) {
+        if (w, h, turn) == (self.w, self.h, self.turn) {
             return;
         }
         let same = (w, h) == (self.w, self.h);
@@ -377,8 +377,8 @@ impl Launcher {
         self.hide_keys(true);
         self.close_over();
         (self.grip, self.want_keys, self.stamped) = (Grip::None, false, false);
-        (self.w, self.h, self.sideways) = (w, h, sideways);
-        self.d = Self::dims(w, h, self.k, &self.cfg, sideways);
+        (self.w, self.h, self.turn) = (w, h, turn);
+        self.d = Self::dims(w, h, self.k, &self.cfg, turn);
         if !same {
             let wall = self.other_wall.take().filter(|o| (o.w, o.h) == (w, h)).unwrap_or_else(|| self.wallpaper());
             self.other_wall = Some(std::mem::replace(&mut self.wall, wall));
@@ -412,7 +412,7 @@ impl Launcher {
         self.lock_changed();
     }
 
-    fn dims(w: i32, h: i32, k: f32, cfg: &Config, sideways: bool) -> Dims {
+    fn dims(w: i32, h: i32, k: f32, cfg: &Config, turn: u8) -> Dims {
         let px = |v: f32| (v * k).round() as i32;
         let wide = w > px(700.0);
         let icon = px(cfg.int("iconSize", 40, 76) as f32);
@@ -421,11 +421,11 @@ impl Launcher {
         let sw = if wide { px(560.0).min(w - 2 * margin) } else { w - px(48.0) };
         let search = Rect::new((w - sw) / 2, h - px(if searching { 48.0 + 26.0 } else { 14.0 }), sw, px(if searching { 48.0 } else { 0.0 }));
         let dock = Rect::new(margin, search.y - icon - px(28.0), w - 2 * margin, icon + px(20.0));
-        // Sideways the picture ends beside the camera.
-        let cut = if sideways { None } else { cutout::of(cfg, w, h) };
+        let cut = if turn % 2 == 1 { None } else { cutout::of(cfg, w, h) };
         // A phone on its side has no room for more than icons.
         let low = h < px(480.0);
-        let bar = cutout::bar(cut, w, px(cfg.int("statusPad", 4, 60) as f32).min(w / 6), k);
+        let pad = px(cfg.int("statusPad", 4, 60) as f32).min(w / 6);
+        let bar = if turn % 2 == 1 { cutout::side_bar(cfg, w, h, turn, pad, k) } else { cutout::bar(cut, w, pad, k) };
         let status = bar.height;
         let top = status + px(if !cfg.on("showGlance") || low { 12.0 } else if wide { 72.0 } else { 96.0 });
         let dots = dock.y - px(12.0);
