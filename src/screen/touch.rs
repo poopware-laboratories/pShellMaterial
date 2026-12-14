@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Touchscreens, buttons and keyboards, straight from the kernel. The pointer of a virtual machine counts as a finger.
 
 use crate::launcher::Touch;

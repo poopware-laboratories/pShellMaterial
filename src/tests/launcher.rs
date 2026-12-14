@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
 use std::path::Path;
 
@@ -643,7 +644,7 @@ fn every_notch_stays_clear() {
 
 #[test]
 fn a_call_comes_over_everything() {
-    use crate::line::{Heard, State};
+    use crate::services::line::{Heard, State};
     for first in ["", "notes", "x0", "settings"] {
         let mut a = launcher(412, 869, 1, &[]);
         if !first.is_empty() {
@@ -677,7 +678,7 @@ fn random_fingers_in_our_apps() {
     for (w, h) in [(412, 869), (1280, 800), (869, 412)] {
         for id in ["files", "gallery", "notes", "calendar", "phone", "messages", "call"] {
             let mut a = launcher(w, h, 0, &[("fontScale", 1.3.into())]);
-            a.l.line.hear(crate::line::Heard::Modem(true));
+            a.l.line.hear(crate::services::line::Heard::Modem(true));
             a.l.show(id, "");
             a.wait(1.0);
             assert_eq!(a.l.front().map(|f| &f[1..]), Some(id));
@@ -704,7 +705,7 @@ fn random_fingers_in_our_apps() {
 fn pinned(name: &str, w: i32, h: i32) -> (Hand, std::path::PathBuf) {
     let d = std::env::temp_dir().join(format!("pshell-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
-    crate::lock::Vault::load(&d).change("", crate::lock::Method::Pin, "1234").unwrap();
+    crate::users::lock::Vault::load(&d).change("", crate::users::lock::Method::Pin, "1234").unwrap();
     let l = Launcher::new(w, h, 1.0, Config::load(&d.join("settings.json")), crate::apps::all(false)).unwrap();
     (Hand { l, t: 1.0 }, d)
 }
@@ -752,7 +753,7 @@ fn locking() {
 
 #[test]
 fn calls_while_locked() {
-    use crate::line::{Heard, State};
+    use crate::services::line::{Heard, State};
     let (mut a, d) = pinned("lockcall", 412, 869);
     a.l.lock_now();
     a.l.hear(Heard::Modem(true));
@@ -920,7 +921,7 @@ fn music_and_the_battery() {
 
 #[test]
 fn unlocking_with_a_finger() {
-    use crate::finger::Verdict;
+    use crate::services::finger::Verdict;
     let (mut a, d) = pinned("finger", 412, 869);
     a.l.finger_said(Verdict::Match);
     a.l.lock_now();
@@ -1005,7 +1006,7 @@ fn the_login_screen_stays() {
     for (w, h) in [(412, 869), (1280, 800)] {
         let mut a = launcher(w, h, 3, &[]);
         let (wf, hf) = (w as f32, h as f32);
-        a.l.greet(["ana", "rui"].map(|n| crate::people::Person { name: n.into(), full: n.into(), me: false }).to_vec());
+        a.l.greet(["ana", "rui"].map(|n| crate::users::people::Person { name: n.into(), full: n.into(), me: false }).to_vec());
         a.wait(0.5);
         // Nothing gets past it: not swipes, not the panel, not locking again.
         a.pull((wf / 2.0, hf - 2.0), (wf / 2.0, hf * 0.2));

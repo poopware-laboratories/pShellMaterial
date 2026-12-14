@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Finding and joining Wi-Fi networks through NetworkManager.
 //!
 //! Passwords go there over D-Bus: never on a command line, in a file of ours or in a message.
@@ -152,7 +153,7 @@ mod linux {
         let r = match &known {
             Some(p) => at(&b, ROOT, "").and_then(|m| m.call("ActivateConnection", &(p, &dev, ObjectPath::try_from(n.path.as_str())?))).map(|a: OwnedObjectPath| (None, a)),
             None => add(&b, &dev, n, password, "")
-                .or_else(|e| if denied(&e) { add(&b, &dev, n, password, &crate::lock::user().unwrap_or_default()) } else { Err(e) }) // theirs alone, which needs fewer rights
+                .or_else(|e| if denied(&e) { add(&b, &dev, n, password, &crate::users::lock::user().unwrap_or_default()) } else { Err(e) }) // theirs alone, which needs fewer rights
                 .map(|(new, a)| (Some(new), a)),
         };
         let (new, active) = r.map_err(|e| {

@@ -1,4 +1,10 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The bundled apps and the installed `.desktop` entries.
+
+pub mod terminal;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod theming;
+pub mod waydroid;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

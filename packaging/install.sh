@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Installs the shell. BIN is the program, as packaging/build.sh or cargo build --release left it.
 #   BIN=target/release/pshell DESTDIR=/tmp/pkg PREFIX=/usr PAM=common-auth packaging/install.sh
 # PAM names the system's own login stack: common-auth (Debian), system-auth (Arch, Fedora),
@@ -26,4 +27,6 @@ put 644 README.md "$share/doc/pshellmaterial/README.md"
 put 644 data/wallpapers/README.md "$share/doc/pshellmaterial/wallpapers.md"
 put 644 packaging/copyright "$share/doc/pshellmaterial/copyright"
 put 644 packaging/licences.txt "$share/doc/pshellmaterial/licences.txt"
+put 644 LICENSE "$share/doc/pshellmaterial/licences/AGPL-3.0-or-later.txt"
+for l in "$src"/LICENSES/*; do put 644 "LICENSES/$(basename "$l")" "$share/doc/pshellmaterial/licences/$(basename "$l")"; done
 put 644 data/logos/phone.svg "$share/icons/hicolor/scalable/apps/pshellmaterial.svg"

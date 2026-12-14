@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Accounts on this device.
 
 use std::io::Write;
@@ -12,7 +13,7 @@ pub struct Person {
 
 /// People's accounts: not system ones, and able to log in.
 pub fn everyone() -> Vec<Person> {
-    read(&std::fs::read_to_string("/etc/passwd").unwrap_or_default(), crate::lock::user().as_deref().unwrap_or(""))
+    read(&std::fs::read_to_string("/etc/passwd").unwrap_or_default(), crate::users::lock::user().as_deref().unwrap_or(""))
 }
 fn read(passwd: &str, me: &str) -> Vec<Person> {
     let one = |l: &str| {

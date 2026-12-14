@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Draws the logo for every kind of device: python3 tools/make-logos.py
 The phone is the project's logo; the shell shows the one that matches the device it runs on."""
 import math

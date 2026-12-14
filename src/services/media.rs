@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! What is playing, from any app that speaks MPRIS.
 
 use crate::launcher::Media;

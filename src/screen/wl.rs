@@ -1,10 +1,11 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Wayland server: where apps draw. One app fills the screen at a time, with its dialogs and menus on top.
 //!
 //! Apps draw into shared memory. What changed is copied into the launcher's `App` layer, and nothing else is.
 
 use crate::apps::App;
 use crate::launcher::{Key, Touch, key_for};
-use crate::surface::{Rect, Surface};
+use crate::draw::surface::{Rect, Surface};
 use std::collections::HashMap;
 use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
 use std::process::{Child, Command, Stdio};

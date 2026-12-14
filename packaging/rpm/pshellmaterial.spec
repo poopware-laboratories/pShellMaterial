@@ -3,7 +3,7 @@ Name:           pshellmaterial
 Version:        %{version_}
 Release:        1
 Summary:        Android-style Material 3 shell for Linux phones and tablets
-License:        AGPL-3.0-or-later AND GPL-3.0-only AND Apache-2.0
+License:        AGPL-3.0-or-later AND GPL-3.0-only AND Apache-2.0 AND CC0-1.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Zlib AND Unicode-3.0 AND HPND-sell-variant AND LicenseRef-Fedora-Public-Domain
 URL:            https://github.com/poopware-laboratories/pShellMaterial
 Requires:       hicolor-icon-theme
 Requires:       dbus-daemon

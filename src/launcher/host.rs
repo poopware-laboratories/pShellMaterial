@@ -1,10 +1,11 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Lays out, draws and drives the shell's own apps (`src/native`).
 //!
 //! The title and everything that stays in place is on the app layer. The body is on the list layer, drawn once
 //! and then only moved. After each touch the app describes itself again and only what differs is drawn.
 
 use super::*;
-use crate::line::Heard;
+use crate::services::line::Heard;
 use crate::native::{self, App, Cell, Cx, Done, End, Item, Look, Msg, Out, Row, View};
 use std::sync::mpsc::{Receiver, Sender, channel};
 

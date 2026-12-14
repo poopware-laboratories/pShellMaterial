@@ -1,6 +1,7 @@
-//! Phone, Messages and the screen of a call. They share the [`Line`](crate::line::Line) in `Cx`.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Phone, Messages and the screen of a call. They share the [`Line`](crate::services::line::Line) in `Cx`.
 use super::*;
-use crate::line::{self, Order, State};
+use crate::services::line::{self, Order, State};
 use chrono::{Local, TimeZone};
 
 const TAB: u16 = 1;

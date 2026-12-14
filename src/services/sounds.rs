@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Event sounds from an installed freedesktop sound theme, or through feedbackd where that runs: it can vibrate too.
 
 use std::collections::HashMap;

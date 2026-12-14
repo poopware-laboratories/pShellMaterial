@@ -1,8 +1,9 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The device's switches, sound and network, and notifications from other programs. Everything here may take
 //! long, so it happens on threads of its own and the results come back through a channel.
 
 use crate::launcher::{Change, Leave, Note, System};
-use crate::line::{Heard, Order};
+use crate::services::line::{Heard, Order};
 use std::collections::HashMap;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
@@ -18,7 +19,7 @@ pub enum Report {
     Phone(Heard),
     CanSleep(bool),
     Media(Option<crate::launcher::Media>),
-    Finger(crate::finger::Verdict),
+    Finger(crate::services::finger::Verdict),
     /// Going to sleep, or back and whether a button did that.
     Sleeps(bool, bool),
 }
@@ -41,9 +42,9 @@ pub struct Device {
     light: Option<(PathBuf, f32)>,
     bus: Option<zbus::blocking::Connection>,
     pub phone: Sender<Order>,
-    pub sounds: Sender<crate::sounds::Ask>,
-    pub players: Option<std::sync::Arc<crate::media::Players>>,
-    scan: Option<crate::finger::Job>,
+    pub sounds: Sender<crate::services::sounds::Ask>,
+    pub players: Option<std::sync::Arc<crate::services::media::Players>>,
+    scan: Option<crate::services::finger::Job>,
     out: Out,
 }
 
@@ -149,7 +150,7 @@ impl Device {
         let light = std::fs::read_dir("/sys/class/backlight").into_iter().flatten().flatten().map(|e| e.path()).min();
         let light = light.and_then(|l| Some((l.join("brightness"), read(&l.join("max_brightness")).parse::<f32>().ok().filter(|m| *m > 0.0)?)));
         let tell = std::sync::Mutex::new(out.clone());
-        let phone = crate::modem::start(move |h| drop(tell.lock().map(|t| t.send(Report::Phone(h)))));
+        let phone = crate::services::modem::start(move |h| drop(tell.lock().map(|t| t.send(Report::Phone(h)))));
         let mine = out.clone();
         std::thread::spawn(move || {
             if let Err(e) = logind(mine) {
@@ -157,8 +158,8 @@ impl Device {
             }
         });
         let mine = out.clone();
-        let players = crate::media::Players::new(move |m| mine.send(Report::Media(m))).map_err(|e| eprintln!("no media controls: {e}")).ok();
-        let sounds = crate::sounds::start();
+        let players = crate::services::media::Players::new(move |m| mine.send(Report::Media(m))).map_err(|e| eprintln!("no media controls: {e}")).ok();
+        let sounds = crate::services::sounds::start();
         let bus = listen(out.clone()).map_err(|e| eprintln!("notifications from apps are off: {e}")).ok();
         Ok(Device { changes, reports, wake, light, bus, phone, sounds, players, scan: None, out })
     }
@@ -177,7 +178,7 @@ impl Device {
     /// Waits for a finger, or stops doing so.
     pub fn scan(&mut self, on: bool) {
         let out = self.out.clone();
-        self.scan = on.then(|| crate::finger::verify(move |v| out.send(Report::Finger(v))));
+        self.scan = on.then(|| crate::services::finger::verify(move |v| out.send(Report::Finger(v))));
     }
 
     pub fn brightness(&self) -> Option<f32> {
@@ -310,7 +311,7 @@ mod tests {
     #[test]
     #[ignore]
     fn with_services() {
-        use crate::finger::Verdict;
+        use crate::services::finger::Verdict;
         use std::io::BufRead;
         let mut fakes = Command::new("python3").arg(std::env::var("FAKES").unwrap()).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let mut say = fakes.stdin.take().unwrap();
@@ -331,7 +332,7 @@ mod tests {
         assert!(wait(&d, &|r| matches!(r, Report::Media(Some(m)) if m.title == "Test song" && m.artist == "Band" && m.art.is_none())), "player");
         d.players.as_ref().unwrap().act("PlayPause");
         assert!(wait(&d, &|r| matches!(r, Report::Media(Some(m)) if !m.playing) || matches!(r, Report::Media(None))), "pause");
-        assert!(crate::finger::count().is_some());
+        assert!(crate::services::finger::count().is_some());
         d.scan(true);
         std::thread::sleep(std::time::Duration::from_millis(500));
         writeln!(say, "no-match").unwrap();
@@ -342,7 +343,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(500));
         writeln!(say, "match").unwrap();
         assert!(wait(&d, &|r| matches!(r, Report::Finger(Verdict::Match))), "right finger");
-        d.sounds.send(crate::sounds::Ask::Play("power-plug", true)).unwrap();
+        d.sounds.send(crate::services::sounds::Ask::Play("power-plug", true)).unwrap();
         assert!(out.any(|l| l.contains("power-plug")), "feedback");
         fakes.kill().unwrap();
     }

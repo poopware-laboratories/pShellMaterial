@@ -1,46 +1,19 @@
-#![recursion_limit="256"]
-mod about;
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Starts the shell: on the real screen, or as pictures for trying it out anywhere.
+#![recursion_limit = "256"]
+mod draw;
+mod screen;
+mod services;
+mod users;
 mod apps;
 mod config;
-mod finger;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-mod greetd;
-mod icons;
-#[cfg(target_os = "linux")]
-mod kms;
 mod launcher;
-mod line;
-#[cfg(target_os = "linux")]
-mod media;
-mod lock;
-#[cfg(target_os = "linux")]
-mod modem;
-mod motion;
 mod native;
-mod people;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-mod sounds;
-mod surface;
-#[cfg(target_os = "linux")]
-mod system;
-mod terminal;
-mod text;
-mod theme;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-mod theming;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-mod turn;
-mod waydroid;
-mod wifi;
-#[cfg(target_os = "linux")]
-mod touch;
-#[cfg(target_os = "linux")]
-mod wl;
 
 use launcher::{Action, Launcher, Touch};
 use std::path::PathBuf;
 
-const HELP: &str = "pshell: a Trebuchet-like shell (so far: its launcher)
+const HELP: &str = "pshell: an Android-style shell for Linux phones and tablets
 
   --state DIR        folder with settings.json
   --scale N          pixels per dp (automatic on high-density phone displays)
@@ -131,7 +104,7 @@ fn pictures(l: &mut Launcher, file: &str) -> Result<(), String> {
             *t += 1.0 / 60.0;
             l.tick(*t, 1.0 / 60.0);
         }
-        let mut s = surface::Surface::new(l.w, l.h);
+        let mut s = draw::surface::Surface::new(l.w, l.h);
         l.compose(&mut s);
         s.save(&file.replace(".png", name)).map_err(|e| e.to_string())
     };
@@ -181,14 +154,14 @@ fn run() -> Result<(), String> {
             if !l.front().is_some_and(|id|id.starts_with('@')) {return Err("Native layout unavailable at this size".into());}
             eprintln!("{} draw (shell already initialized): {:?}", o.native,start.elapsed());
             hand(&mut l, &o.hand)?;
-            let mut s = surface::Surface::new(l.w,l.h);
+            let mut s = draw::surface::Surface::new(l.w,l.h);
             l.compose(&mut s);
             return s.save(f).map_err(|e| e.to_string());
         }
         return pictures(&mut l, f);
     }
     #[cfg(target_os = "linux")]
-    return kms::run(&o, cfg, apps);
+    return screen::kms::run(&o, cfg, apps);
     #[cfg(not(target_os = "linux"))]
     Err(format!("Only Linux has a screen to run on. Try --picture FILE.\n\n{HELP}"))
 }
@@ -257,20 +230,20 @@ fn hand(l: &mut Launcher, steps: &str) -> Result<(), String> {
             ("clock", _) => l.set_time("14:35", "Monday", "14 December"),
             ("lock", _) => l.lock_now(),
             ("recents", _) => l.open_recents(),
-            ("greet", _) => l.greet(["Ana", "Rui"].map(|n| people::Person { name: n.to_lowercase(), full: n.into(), me: false }).to_vec()),
+            ("greet", _) => l.greet(["Ana", "Rui"].map(|n| users::people::Person { name: n.to_lowercase(), full: n.into(), me: false }).to_vec()),
             ("show", _) => {
                 l.show(with, "");
                 wait(l, 1.0);
             }
             // As if a modem said so.
             ("ring", _) => {
-                l.hear(line::Heard::Modem(true));
-                l.hear(line::Heard::Call { number: with.into(), incoming: true, state: line::State::Incoming });
+                l.hear(services::line::Heard::Modem(true));
+                l.hear(services::line::Heard::Call { number: with.into(), incoming: true, state: services::line::State::Incoming });
                 wait(l, 0.6);
             }
             ("sms", _) => {
                 let (number, text) = with.split_once(' ').unwrap_or((with, ""));
-                l.hear(line::Heard::Sms { number: number.into(), text: text.into(), at: line::now() });
+                l.hear(services::line::Heard::Sms { number: number.into(), text: text.into(), at: services::line::now() });
             }
             ("type", _) => {
                 for c in with.chars() {

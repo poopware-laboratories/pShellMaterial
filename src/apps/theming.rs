@@ -1,10 +1,11 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Gives GTK and Qt apps the shell's colours, and takes them away again.
 //!
 //! Existing files are never replaced outright: ours are separate files that one line pulls in, and what we must
 //! edit is backed up the first time.
 
 use crate::native::storage::xdg;
-use crate::theme::{colour, hue};
+use crate::draw::theme::{colour, hue};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -192,12 +193,12 @@ pub fn env() -> Vec<(&'static str, String)> {
 fn write_all(c: &Path, data: &Path, s: &Scheme, dark: bool) -> io::Result<()> {
     let name = format!("{ID}-{}", if dark { "dark" } else { "light" });
     let base = if dark { "gtk-contained-dark.css" } else { "gtk-contained.css" };
-    let gtk3 = format!("@import url(\"resource:///org/gtk/libgtk/theme/Adwaita/{base}\");\n{}\n{}", defines(s), include_str!("../data/theming/gtk3.css"));
+    let gtk3 = format!("@import url(\"resource:///org/gtk/libgtk/theme/Adwaita/{base}\");\n{}\n{}", defines(s), include_str!("../../data/theming/gtk3.css"));
     put(&data.join("themes").join(&name).join("gtk-3.0/gtk.css"), &gtk3)?;
     put(&data.join("themes").join(&name).join("index.theme"), &format!("[Desktop Entry]\nType=X-GNOME-Metatheme\nName={name}\n\n[X-GNOME-Metatheme]\nGtkTheme={name}\n"))?;
     // GTK 3 apps with colours of their own still see ours; libadwaita only reads this file.
     put(&c.join("gtk-3.0").join(format!("{ID}.css")), &defines(s))?;
-    put(&c.join("gtk-4.0").join(format!("{ID}.css")), &format!("{}\n{}", defines(s), include_str!("../data/theming/gtk4.css")))?;
+    put(&c.join("gtk-4.0").join(format!("{ID}.css")), &format!("{}\n{}", defines(s), include_str!("../../data/theming/gtk4.css")))?;
     for v in ["gtk-3.0", "gtk-4.0"] {
         let (p, line) = (c.join(v).join("gtk.css"), format!("@import url(\"{ID}.css\");"));
         let old = std::fs::read_to_string(&p).unwrap_or_default();
@@ -210,7 +211,7 @@ fn write_all(c: &Path, data: &Path, s: &Scheme, dark: bool) -> io::Result<()> {
         let (colours, sheet, tick) = (c.join(v).join("colors").join(format!("{ID}.conf")), c.join(v).join("qss").join(format!("{ID}.qss")), c.join(v).join("qss").join(format!("{ID}-check.svg")));
         put(&colours, &palette(s, v == "qt6ct"))?;
         put(&tick, &format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="{}" d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>"#, hex(s["onPrimary"])))?;
-        let mut qss = include_str!("../data/theming/qt.qss").replace("{check}", &tick.to_string_lossy());
+        let mut qss = include_str!("../../data/theming/qt.qss").replace("{check}", &tick.to_string_lossy());
         for (r, ..) in ROLES {
             qss = qss.replace(&format!("{{{r}}}"), &hex(s[r]));
         }

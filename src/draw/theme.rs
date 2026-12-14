@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Material 3 colours from one seed: a port of `pshellmaterial/theming`.
 
 type V = [f64; 3];
@@ -194,7 +195,7 @@ mod tests {
     #[test]
     fn same_as_python() {
         // python3 -c "from pshellmaterial.theming import scheme; print(scheme.build('#4285f4'))"
-        for (dark, file) in [(false, include_str!("tests/light.txt")), (true, include_str!("tests/dark.txt"))] {
+        for (dark, file) in [(false, include_str!("../tests/light.txt")), (true, include_str!("../tests/dark.txt"))] {
             let t = Theme::new(0x4285f4, dark, "tonal");
             let want: Vec<u32> = file.split_whitespace().map(|h| u32::from_str_radix(h, 16).unwrap()).collect();
             let got = [t.primary, t.on_primary, t.primary_container, t.on_primary_container, t.secondary_container, t.on_secondary_container,

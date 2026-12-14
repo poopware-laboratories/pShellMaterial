@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Facts for Settings > About this device, from sysfs, procfs and a few standard tools.
 
 use crate::native::storage::{bytes, home, space};

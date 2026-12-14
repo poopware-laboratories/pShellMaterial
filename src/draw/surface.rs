@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pixels: premultiplied ARGB, 32 bits each.
 //!
 //! The inner loops handle two colour channels at a time in one ordinary register. The Xoom's

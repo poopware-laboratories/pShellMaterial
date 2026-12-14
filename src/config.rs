@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The settings file, shared with the Python shell. Keys we don't know stay as they are.
 
 use serde_json::{Map, Value, json};

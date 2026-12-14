@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Sets the version everywhere: packaging/bump.sh 26.12.1 (year, month, patch; the patch restarts at 0
 # each month). Then commit, tag v26.12.1 and push the tag to release.
 set -eu

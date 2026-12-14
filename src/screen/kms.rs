@@ -1,12 +1,13 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The real screen. Each layer of the launcher becomes a plane of the display controller where that is
 //! possible; where it isn't, the processor puts them together.
 
 use crate::launcher::{Action, Change, Id, LAYERS, Launcher, Put, Touch, Typing};
-use crate::surface::{Rect, Surface};
-use crate::touch::{self, Event};
-use crate::system::{Device, Report};
-use crate::wl::{News, Server};
-use crate::turn::{self, Spin, Turn};
+use crate::draw::surface::{Rect, Surface};
+use crate::screen::touch::{self, Event};
+use crate::services::system::{Device, Report};
+use crate::screen::wl::{News, Server};
+use crate::screen::turn::{self, Spin, Turn};
 use crate::{Options, act, apps::App, clock, config::Config};
 use drm::buffer::{Buffer, DrmFourcc};
 use drm::control::{AtomicCommitFlags as Flags, Device as _, Event as Flip, PlaneType, atomic::AtomicModeReq, connector, crtc, dumbbuffer::DumbBuffer, framebuffer, plane, property};
@@ -431,10 +432,10 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     let scale=o.display_scale(screen.w,screen.h);
     let mut l = Launcher::new(screen.w, screen.h, scale, cfg, apps)?;
     if o.greeter {
-        l.greet(crate::people::everyone());
+        l.greet(crate::users::people::everyone());
     } else if !o.dry {
-        crate::theming::follow(&l.cfg);
-        if let Err(e) = crate::terminal::configure(&l.cfg, l.theme()) {
+        crate::apps::theming::follow(&l.cfg);
+        if let Err(e) = crate::apps::terminal::configure(&l.cfg, l.theme()) {
             eprintln!("terminal settings: {e}");
         }
     }
@@ -590,11 +591,11 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 (Action::Back, Some(s)) => s.s.back(),
                 (Action::Home, Some(s)) => s.s.go_home(),
                 (Action::Change(c), _) => device.change(c),
-                (Action::Open(p), _) => crate::system::open_file(&p),
-                (Action::Run(a), _) => crate::system::start(&a),
+                (Action::Open(p), _) => crate::services::system::open_file(&p),
+                (Action::Run(a), _) => crate::services::system::start(&a),
                 (Action::Close(id), Some(s)) => s.s.close_app(&id),
-                (Action::Sound(e, loud), _) => drop(device.sounds.send(crate::sounds::Ask::Play(e, loud))),
-                (Action::Quiet(e), _) => drop(device.sounds.send(crate::sounds::Ask::Stop(e))),
+                (Action::Sound(e, loud), _) => drop(device.sounds.send(crate::services::sounds::Ask::Play(e, loud))),
+                (Action::Quiet(e), _) => drop(device.sounds.send(crate::services::sounds::Ask::Stop(e))),
                 (Action::Play(what), _) => {
                     if let Some(p) = device.players.clone() {
                         std::thread::spawn(move || p.act(what));
@@ -604,18 +605,18 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 (Action::Screen(on), _) => screen.light(on),
                 // Whoever started the session shows the login screen again.
                 (Action::Leave(crate::launcher::Leave::Out), _) => return Ok(()),
-                (Action::Leave(w), _) => crate::system::leave(w),
+                (Action::Leave(w), _) => crate::services::system::leave(w),
                 (Action::Phone(o), _) => drop(device.phone.send(o)),
                 (Action::NoteOpen(n), _) => device.note(n, true),
                 (Action::NoteGone(n), _) => device.note(n, false),
                 (a @ Action::Save(_), _) => {
                     if !o.greeter && !o.dry {
-                        if let Err(e) = crate::terminal::configure(&l.cfg, l.theme()) {
+                        if let Err(e) = crate::apps::terminal::configure(&l.cfg, l.theme()) {
                             eprintln!("terminal settings: {e}");
                         }
-                        crate::theming::follow(&l.cfg);
+                        crate::apps::theming::follow(&l.cfg);
                     }
-                    crate::motion::set_scale(l.cfg.num("animScale"));
+                    crate::draw::motion::set_scale(l.cfg.num("animScale"));
                     act(&l, a, o.dry);
                     saved = written();
                 }
@@ -676,7 +677,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             moving = l.tick(t, if was { moved } else { 1.0 / 60.0 });
             last = t;
             if let Some(s) = &mut spin {
-                s.step(if was { moved } else { 1.0 / 60.0 }, crate::motion::scale());
+                s.step(if was { moved } else { 1.0 / 60.0 }, crate::draw::motion::scale());
                 match screen.spin(s) {
                     Ok(()) => waiting = true,
                     Err(e) if e.raw_os_error() == Some(libc::EBUSY) => {}

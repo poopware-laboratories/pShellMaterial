@@ -1,9 +1,10 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Turning the picture with the device.
 //!
 //! Layers are turned once, when they are copied to the display, and then moved as always. So nothing is slower
 //! sideways than upright. Only the moment of turning itself is drawn by the processor, frame by frame.
 
-use crate::surface::{Rect, Surface};
+use crate::draw::surface::{Rect, Surface};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

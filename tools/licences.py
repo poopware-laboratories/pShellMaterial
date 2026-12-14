@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Writes packaging/licences.txt: the notices of everything that ends up inside the program.
 
     tools/licences.py           write it
@@ -10,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 
 TARGETS = ["aarch64-unknown-linux-musl", "armv7-unknown-linux-musleabihf", "x86_64-unknown-linux-musl"]
 # What may be part of an AGPL-3.0-or-later program. Where a library offers a choice, the first one here is taken.
@@ -35,6 +37,14 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."""
 BY_HAND = [("The Rust standard library", "MIT", "Copyright (c) The Rust Project Contributors\n\n" + MIT),
            ("musl, the C library of the static builds", "MIT", "Copyright © 2005-2020 Rich Felker, et al.\n\n" + MIT)]
+
+
+# Their descriptions, with the notice inside, become part of the program. Of wayland-protocols, those src/screen/wl.rs uses.
+PROTOCOLS = [("The Wayland protocol", "MIT", "wayland-server", "wayland.xml"),
+             ("Wayland's xdg-shell", "MIT", "wayland-protocols", "protocols/stable/xdg-shell/xdg-shell.xml"),
+             ("Wayland's xdg-decoration", "MIT", "wayland-protocols", "protocols/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml"),
+             ("Wayland's text-input, version 3", "HPND-sell-variant", "wayland-protocols", "protocols/unstable/text-input/text-input-unstable-v3.xml"),
+             ("Wayland's text-input, version 2", "HPND-sell-variant", None, "protocols/text-input-unstable-v2.xml")]
 
 
 def libraries():
@@ -89,10 +99,17 @@ def text(package, licences):
 
 def main():
     same = {}
-    for p in libraries():
+    all_ = libraries()
+    for p in all_:
         used = choose(p["license"])
         same.setdefault((" and ".join(used), text(p, used)), []).append(f"{p['name']} {p['version']}")
     for name, lic, notice in BY_HAND:
+        same.setdefault((lic, notice), []).append(name)
+    where = {p["name"]: os.path.dirname(p["manifest_path"]) for p in all_}
+    where[None] = os.path.join(os.path.dirname(__file__), "..")
+    for name, lic, package, file in PROTOCOLS:
+        xml = open(os.path.join(where[package], file), encoding="utf-8").read()
+        notice = textwrap.dedent(re.search(r"<copyright>\n(.*?)\s*</copyright>", xml, re.S)[1])
         same.setdefault((lic, notice), []).append(name)
     out = ["pShellMaterial is free software under the AGPL, version 3 or later. Its program also contains", "the libraries below, each under its own licence. Written by tools/licences.py."]
     for (lic, notice), names in sorted(same.items(), key=lambda s: s[1][0].lower()):

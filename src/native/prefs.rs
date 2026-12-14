@@ -1,12 +1,13 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The pages of Settings. Most of them are only a table: see [`page`].
 
 use super::*;
-use crate::about::{self, Group};
+use crate::services::about::{self, Group};
 use crate::launcher::{Change, cutout};
-use crate::lock::{Method, Vault};
-use crate::people::{self, Person};
-use crate::theme::Theme;
-use crate::wifi::{self, Kind, Net};
+use crate::users::lock::{Method, Vault};
+use crate::users::people::{self, Person};
+use crate::draw::theme::Theme;
+use crate::services::wifi::{self, Kind, Net};
 use std::collections::HashSet;
 
 /// What a page is made of.
@@ -202,7 +203,7 @@ struct Langs(Vec<(String, String)>);
 struct Droid(&'static str, String);
 struct Facts(Vec<Group>);
 struct Papers(Vec<PathBuf>);
-struct Term(crate::terminal::State);
+struct Term(crate::apps::terminal::State);
 
 #[derive(Default)]
 pub struct Prefs {
@@ -223,8 +224,8 @@ pub struct Prefs {
     small: pictures::Small,
     sure: bool,
     app: String,
-    term: crate::terminal::State,
-    fingers: crate::finger::Fingers,
+    term: crate::apps::terminal::State,
+    fingers: crate::services::finger::Fingers,
 }
 
 pub const PAGES: [&str; 18] = [
@@ -252,14 +253,14 @@ impl Prefs {
             "Android" => self.droid_look(cx),
             "About" => cx.work(|| Facts(about::all())),
             "Colour" => cx.work(|| Papers(crate::launcher::wallpapers())),
-            "Terminal" => cx.work(|| Term(crate::terminal::state())),
+            "Terminal" => cx.work(|| Term(crate::apps::terminal::state())),
             "Security" => self.fingers.look(cx),
             _ => {}
         }
     }
     fn droid_look(&mut self, cx: &mut Cx) {
         cx.work(|| {
-            let (stage, v) = crate::waydroid::state();
+            let (stage, v) = crate::apps::waydroid::state();
             Droid(stage, v)
         });
     }
@@ -491,6 +492,9 @@ impl Prefs {
                 n += 1;
             }
         }
+        body.push(Item::Head("Software licences".into()));
+        body.push(Item::text("pShellMaterial © 2026 Poopware Laboratories. Free software under the GNU AGPL version 3 or later, without warranty."));
+        body.push(Item::text("See share/doc/pshellmaterial under the installation prefix for licence texts, credits and third-party notices."));
         body.push(Item::Head("Start over".into()));
         body.push(Item::row("smartphone", "Run the setup again", "Wi-Fi, colours, gestures and the lock", (SETUP, 0)));
         body.push(Item::row("restart_alt", if self.sure { "Tap again to reset every setting" } else { "Reset settings" }, "Colours, layout and icons. Notes, files and the lock stay.", (RESET, 0)));
@@ -499,7 +503,7 @@ impl Prefs {
     fn icon(&self, body: &mut Vec<Item>, cx: &Cx) {
         let Some(app) = cx.apps.iter().find(|a| a.id == self.app) else { return };
         let th = Theme::new(cx.cfg.seed(), cx.cfg.on("dark"), cx.cfg.str("style"));
-        let face = crate::icons::face(app, cx.cfg, &th, (72.0 * cx.k) as i32);
+        let face = crate::draw::icons::face(app, cx.cfg, &th, (72.0 * cx.k) as i32);
         let pick = |k: &str| cx.cfg.all["icons"][&self.app][k].as_str().unwrap_or("").to_owned();
         body.push(Item::Cells { cols: 1, high: 112.0, gap: 0.0, list: vec![Cell { pic: Some(Pic(face.into())), label: app.name.clone(), ..Default::default() }] });
         if !cx.cfg.on("themedIcons") {
@@ -536,7 +540,7 @@ fn dot(rgb: u32, k: f32) -> Pic {
     if let Some(d) = made.iter().find(|d| (d.0, d.1) == (rgb, px)) {
         return d.2.clone();
     }
-    let pic = Pic(crate::icons::plate("circle", px, rgb).into());
+    let pic = Pic(crate::draw::icons::plate("circle", px, rgb).into());
     made.push((rgb, px, pic.clone()));
     pic
 }
@@ -759,9 +763,9 @@ impl App for Prefs {
             TERM if !self.busy => {
                 self.busy = true;
                 self.note = if n == 0 { "Installing. This can take a while…".into() } else { String::new() };
-                cx.work(move || match if n == 0 { crate::terminal::install() } else { crate::terminal::rollback() } {
-                    Ok(()) => Term(crate::terminal::state()),
-                    Err(e) => Term(crate::terminal::State { error: e, ..crate::terminal::state() }),
+                cx.work(move || match if n == 0 { crate::apps::terminal::install() } else { crate::apps::terminal::rollback() } {
+                    Ok(()) => Term(crate::apps::terminal::state()),
+                    Err(e) => Term(crate::apps::terminal::State { error: e, ..crate::apps::terminal::state() }),
                 });
             }
             FINGER => self.fingers.tap(n, cx),
@@ -836,7 +840,7 @@ impl App for Prefs {
             Ok(l) => return self.small.got(*l, cx, 320),
             Err(r) => r,
         };
-        let r = match r.downcast::<crate::finger::Told>() {
+        let r = match r.downcast::<crate::services::finger::Told>() {
             Ok(t) => return self.fingers.told(*t, cx),
             Err(r) => r,
         };

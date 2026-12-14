@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Native settings with a cached scrolling layer and a row for every page (native/prefs.rs).
 use super::*;
 

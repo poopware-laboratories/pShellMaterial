@@ -1,9 +1,10 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Terminal app's engine, Poopterm: installing and updating it without root.
 //!
 //! Every version gets its own folder and `current` points at one of them. So an update only takes effect once
 //! the new build has started, and can be undone. Downloads go through `curl`, which every distribution has.
 
-use crate::about::run;
+use crate::services::about::run;
 use crate::native::{Item, storage};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -149,7 +150,7 @@ fn switch(v: &str) -> std::io::Result<()> {
 pub fn config(state: &Path) -> PathBuf {
     state.join("terminal.toml")
 }
-pub fn configure(cfg: &crate::config::Config, t: &crate::theme::Theme) -> std::io::Result<()> {
+pub fn configure(cfg: &crate::config::Config, t: &crate::draw::theme::Theme) -> std::io::Result<()> {
     let mut out = String::from("# Written by the shell. Change these in Settings > Terminal.\n");
     if cfg.on("termColors") {
         out += "theme = \"custom\"\n";
@@ -172,13 +173,13 @@ pub fn configure(cfg: &crate::config::Config, t: &crate::theme::Theme) -> std::i
 }
 
 /// The shell's colours for a terminal: familiar hues that lean towards the accent.
-fn colours(t: &crate::theme::Theme) -> Vec<(String, u32)> {
+fn colours(t: &crate::draw::theme::Theme) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = [("foreground", t.text), ("background", t.surface), ("border", t.outline)].into_iter().map(|(k, c)| (k.to_owned(), c)).collect();
-    let accent = crate::theme::hue(t.primary);
+    let accent = crate::draw::theme::hue(t.primary);
     for (bright, tone) in [(0, if t.dark { 78.0 } else { 42.0 }), (8, if t.dark { 88.0 } else { 35.0 })] {
         for (i, h) in [25.0, 145.0, 90.0, 265.0, 330.0, 200.0].into_iter().enumerate() {
             let d = (accent - h + 540.0).rem_euclid(360.0) - 180.0;
-            out.push((format!("color{}", bright + 1 + i), crate::theme::colour((h + (d * 0.25).clamp(-12.0, 12.0)).rem_euclid(360.0), 48.0, tone)));
+            out.push((format!("color{}", bright + 1 + i), crate::draw::theme::colour((h + (d * 0.25).clamp(-12.0, 12.0)).rem_euclid(360.0), 48.0, tone)));
         }
     }
     out.extend([(0, if t.dark { t.container_highest } else { t.text }), (7, t.text_dim), (8, t.outline), (15, t.text)].map(|(i, c)| (format!("color{i}"), c)));

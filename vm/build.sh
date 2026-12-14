@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Builds the Arch Linux ARM disk for ./start. Run it as root on an arm64 Linux with
 # arch-install-scripts, gdisk, dosfstools, libarchive-tools, gnupg, qemu-utils and Rust:
 #   build.sh PROJECT_FOLDER WORK_FOLDER [TIMEZONE [MIRROR]]        a mirror such as fl.us or de3

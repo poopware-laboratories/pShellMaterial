@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Fingerprints through fprintd. A reader belongs to one connection at a time, and gives itself free when that closes.
 
 use crate::native::{Cx, Item};
@@ -64,7 +65,7 @@ mod bus {
     pub fn count() -> Option<usize> {
         let r = reader(&zbus::blocking::Connection::system().ok()?).ok()?;
         // "None enrolled" comes as an error too.
-        Some(r.call::<_, _, Vec<String>>("ListEnrolledFingers", &(crate::lock::user().unwrap_or_default(),)).map_or(0, |l| l.len()))
+        Some(r.call::<_, _, Vec<String>>("ListEnrolledFingers", &(crate::users::lock::user().unwrap_or_default(),)).map_or(0, |l| l.len()))
     }
     pub fn forget() -> zbus::Result<()> {
         let r = reader(&zbus::blocking::Connection::system()?)?;

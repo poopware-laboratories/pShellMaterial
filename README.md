@@ -4,12 +4,13 @@
 
 ![Home screen, app drawer, quick settings, search with the keyboard, and recent apps](docs/phone.png)
 
-A home screen, notifications and quick settings, a lock screen, calls and messages, and its
-own apps and on-screen keyboard, with colours from one seed colour or your wallpaper. GTK and
-Qt apps get the same colours.
+pShellMaterial runs a launcher, lock screen, quick settings, notifications and a Wayland
+server in one Rust program. It includes a touch keyboard, Settings, Calculator, Clock,
+Files, Gallery, Notes, Calendar, Phone and Messages. Choose a seed colour or use your
+wallpaper to style the shell and supported GTK and Qt apps.
 
-It is one program of a few megabytes, written in Rust, and needs no GPU. On a Motorola Xoom
-from 2011 the home screen moves at 60 frames per second.
+The shell can run without a GPU. The [Xoom demo](docs/design.md#drawing) reached 60 fps
+using display planes and 17 fps with CPU compositing.
 
 ![The home screen and Settings on a tablet](docs/tablet.png)
 
@@ -18,23 +19,17 @@ the only phone you have.
 
 ## Install
 
-There are packages for 64-bit ARM, x86-64 and 32-bit ARM, including chips without NEON such as
-Tegra 2.
+For the Rust version on this branch, [build from source](#build). Older releases
+may contain the Python and Qt shell. The static build supports ARM64, x86-64 and
+ARMv7 hard-float, including Tegra 2 without NEON.
 
-**Debian 13 or newer**
-
-    echo 'deb [trusted=yes] https://poopware-laboratories.github.io/pooplabs-apt-repo/ ./' | sudo tee /etc/apt/sources.list.d/pooplabs.list
-    sudo apt update && sudo apt install pshellmaterial
-
-`trusted=yes` is there because the repository is not signed yet. Its
-[page](https://poopware-laboratories.github.io/pooplabs-apt-repo/) shows the signed line once it is.
-
-**Others**, with the files from [Releases](https://github.com/poopware-laboratories/pShellMaterial/releases):
+Once you have a matching package for your device, use the command for your system.
 
 | System | Command |
 | --- | --- |
+| Debian 13 or newer | `sudo apt install ./pshellmaterial_VERSION_ARCH.deb` (use the actual filename) |
 | Fedora | `sudo dnf install ./pshellmaterial-*.rpm` |
-| Arch, Arch Linux ARM | `sudo pacman -U pshellmaterial-*.pkg.tar.*`, or `makepkg -si` in `packaging/arch` |
+| Arch, Arch Linux ARM | `sudo pacman -U pshellmaterial-*.pkg.tar.*`, or run `packaging/source.sh packaging/arch` then `makepkg -si` in `packaging/arch` |
 | Alpine edge, postmarketOS edge | `sudo apk add --allow-untrusted ./pshellmaterial-*.apk` |
 | Nix | NixOS: `nixosModules.default` in the flake |
 | Anything else | `cargo build --release`, then `sudo PREFIX=/usr packaging/install.sh` |
@@ -65,9 +60,10 @@ is missing:
 
 | Gesture | Does |
 | --- | --- |
-| Swipe up on home | App drawer |
-| Swipe up from the pill | Home |
-| Swipe up from the pill and hold | Recent apps; swipe one up to close it |
+| Swipe up on the home wallpaper | App drawer |
+| Swipe up from the bottom of an app | Home |
+| Tap or hold the bottom bar on home | Recent apps |
+| Swipe up from the dock on home or the bottom of an app and pause | Recent apps. Swipe a card up to close it |
 | Pull down from the top, or on home | Quick settings and notifications |
 | Swipe in from an edge, or Esc | Back |
 | Hold an icon or the wallpaper | Menu |
@@ -87,6 +83,9 @@ passed, and it is in Settings > About this device to run again. For ready-made i
 always needs the PIN or password. After five wrong tries there is a wait, from 30 seconds up to
 an hour.
 
+**Rotation.** On devices with a supported motion sensor, use Auto-rotate in Quick settings.
+The shell fills the display when turned and reserves space for configured cutouts.
+
 **Camera cutouts.** Settings > Status bar has presets for punch holes, teardrops, the Galaxy S10 and
 S10+, and iPhone notches and islands. The clock, the status icons and apps keep clear of them. The
 S10 sizes are the ones LineageOS uses for these phones, the others are estimates: turn on "Outline the cutout" and move it until
@@ -102,12 +101,17 @@ files unless you allow it.
 
 ## Build
 
-    cargo build --release                # for this computer
+Use stable Rust with edition 2024 support. For a native Linux install, run
+`cargo build --release --locked` and then `sudo PREFIX=/usr packaging/install.sh`.
+To cross-compile for ARM64, install the Rust target first. Building a Debian package
+also requires `dpkg-deb`.
+
+    rustup target add aarch64-unknown-linux-musl
     packaging/build.sh arm64             # one static file for a phone; also armhf and amd64
     packaging/build-deb.sh arm64         # the same as a package
 
-The second one needs `rustup target add aarch64-unknown-linux-musl`, and no C compiler. Everything but
-the real screen also works on a Mac, as pictures:
+For the Xoom use `armv7-unknown-linux-musleabihf` and `armhf`. To preview on a Mac,
+run `cargo build --release --locked` and render without a display server.
 
     target/release/pshell --size 1080x2400 --picture home.png
     target/release/pshell --size 1280x800 --app-picture settings settings.png
@@ -116,6 +120,11 @@ the real screen also works on a Mac, as pictures:
 | --- | --- |
 | `src/` | the shell; [docs/design.md](docs/design.md) explains how it works |
 | `src/launcher/` | home, drawer, quick settings, keyboard, lock screen, recent apps |
+| `src/draw/` | surfaces, fonts, icons, colour and motion |
+| `src/screen/` | display, rotation, input and Wayland |
+| `src/apps/` | app discovery, theming, terminal and Waydroid |
+| `src/services/` | device information, Wi-Fi, calls, media and sound |
+| `src/users/` | accounts, login and locking |
 | `src/native/` | its apps: Settings, Files, Gallery, Notes, Calendar, Phone, Messages |
 | `data/` | icons, wallpapers, logos, and the stylesheets for other apps |
 | `session/` | files for the login manager, greetd, PAM and udev |
@@ -125,7 +134,8 @@ the real screen also works on a Mac, as pictures:
 
 ### Tests
 
-    cargo test
+    cargo test --locked --config profile.test.opt-level=1
+    tools/licences.py --check
 
 On Linux, against a pretend modem, fingerprint reader and music player:
 
@@ -137,9 +147,9 @@ makes its disk and says at the top what it needs.
 
 ### Release
 
-    packaging/bump.sh 26.12.1      # year, month, patch; then commit, and push the tag v26.12.1
+    packaging/bump.sh 26.12.2      # example for the next patch, followed by a commit and tag v26.12.2
 
-The tag builds every package, installs each one on its own system, and publishes them.
+The tag triggers package builds and publication. CI skips the install test for armhf Debian packages.
 
 ## Not tested yet
 
@@ -148,13 +158,17 @@ The tag builds every package, installs each one on its own system, and publishes
 
 ## Missing
 
-- Screen rotation, X11 apps, picture messages, mobile data settings.
+- X11 apps, picture messages, mobile data settings.
 - Windows and a taskbar for big screens, and a mouse. Version 26.12.0, in Python and Qt, has them.
 - Other keyboard layouts and languages.
 
 ## Licence
 
-AGPL-3.0-or-later. The icons are Google's and LineageOS's (Apache-2.0), and the one of Notes is
-Fossify's (GPL-3.0). [packaging/copyright](packaging/copyright) lists everything that isn't ours, and
-[packaging/licences.txt](packaging/licences.txt) the libraries inside the program.
-`tools/licences.py` writes that list and refuses libraries whose licence doesn't fit.
+The shell is licensed under [AGPL-3.0-or-later](LICENSE). Google and LineageOS artwork
+uses Apache-2.0 and the Fossify Notes icon uses GPL-3.0-only. The
+[wallpaper credits](data/wallpapers/README.md) identify Apache-2.0, CC0 and public-domain images.
+
+See [copyright](packaging/copyright), [licence texts](LICENSES/) and
+[library and Wayland notices](packaging/licences.txt). Run `tools/licences.py` after
+dependency changes and commit the updated notices. Packages install these files under
+`share/doc/pshellmaterial/` in the installation prefix.

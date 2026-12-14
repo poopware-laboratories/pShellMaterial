@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! A month, the day picked in it, and events that can repeat and remind.
 use super::agenda::{self, Event};
 use super::*;

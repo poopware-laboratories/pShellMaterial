@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Calls and messages through ModemManager. One thread listens, another does what it is told.
 
-use crate::line::{Heard, Order, State, now};
+use crate::services::line::{Heard, Order, State, now};
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};

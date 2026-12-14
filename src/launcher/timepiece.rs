@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Clock, timer and stopwatch share one monotonic time source. No background animation.
 use super::*;
 use chrono::Timelike;

@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Android apps through Waydroid. They appear in the drawer by themselves: it writes a .desktop file for each.
 
-use crate::about::{read, run};
+use crate::services::about::{read, run};
 use std::path::Path;
 
 /// It needs the binder driver.

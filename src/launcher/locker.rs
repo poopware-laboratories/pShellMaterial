@@ -1,7 +1,8 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The lock screen, the menu of the power button, and when the screen goes off.
 
 use super::*;
-use crate::lock::{Method, Vault};
+use crate::users::lock::{Method, Vault};
 use std::sync::mpsc::{Receiver, channel};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,7 +50,7 @@ pub(super) struct Locker {
     again: f64,
     misses: u8,
     /// On the login screen: everybody, and who it is for.
-    people: Vec<crate::people::Person>,
+    people: Vec<crate::users::people::Person>,
     who: usize,
     /// The last second that was counted down.
     waited: i64,
@@ -113,7 +114,7 @@ impl Launcher {
         self.lock_reset();
     }
     /// Makes this the login screen. It stays until somebody is logged in.
-    pub fn greet(&mut self, people: Vec<crate::people::Person>) {
+    pub fn greet(&mut self, people: Vec<crate::users::people::Person>) {
         self.lock.people = people;
         (self.lock.on, self.lock.asking) = (true, true);
         self.draw_lock();
@@ -420,7 +421,7 @@ impl Launcher {
         let person = self.lock.people.get(self.lock.who).map(|p| p.name.clone());
         std::thread::spawn(move || {
             let r = match person {
-                Some(p) => crate::greetd::login(&p, &secret, &["pshellmaterial-session"]),
+                Some(p) => crate::users::greetd::login(&p, &secret, &["pshellmaterial-session"]),
                 None if vault.verify(&secret, account) => Ok(()),
                 None => Err("That is not right".into()),
             };
@@ -429,8 +430,8 @@ impl Launcher {
     }
 
     /// The fingerprint reader has news.
-    pub fn finger_said(&mut self, v: crate::finger::Verdict) {
-        use crate::finger::Verdict;
+    pub fn finger_said(&mut self, v: crate::services::finger::Verdict) {
+        use crate::services::finger::Verdict;
         if !self.lock.scan {
             return;
         }
@@ -621,7 +622,7 @@ impl Launcher {
         }
         if self.greeting() {
             list.remove(0);
-        } else if crate::people::everyone().len() > 1 {
+        } else if crate::users::people::everyone().len() > 1 {
             list.push((Leave::Out, "Switch user", "group"));
         }
         list.extend([(Leave::Restart, "Restart", "restart_alt"), (Leave::Off, "Power off", "power_settings_new")]);

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Camera holes and notches: where they are, and where the status bar has room beside them.
 //!
 //! Saved sizes are for a screen 412 wide and grow with the real one. So one set of numbers fits a phone at

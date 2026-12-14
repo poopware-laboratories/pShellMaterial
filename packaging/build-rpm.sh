@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Builds dist/pshellmaterial-VERSION-1.ARCH.rpm: packaging/build-rpm.sh [x86_64 | aarch64]
 # Needs Rust and rpmbuild. BIN= takes a program that is already built.
 set -eu

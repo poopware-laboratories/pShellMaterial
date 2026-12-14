@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The apps that were in front lately: swipe up from the bottom and hold.
 
 use super::*;

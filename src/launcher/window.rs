@@ -1,7 +1,8 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The app in front of the home screen: how it comes, how it goes, and the strips above and below it.
 
 use super::*;
-use crate::surface::{over, scale};
+use crate::draw::surface::{over, scale};
 
 pub struct Window {
     pub id: String,
@@ -159,13 +160,13 @@ impl Launcher {
         let mut out = vec![];
         let lang = self.cfg.str("language");
         if self.cfg.on("themeApps") {
-            out.extend(crate::theming::env());
+            out.extend(crate::apps::theming::env());
         }
         if !lang.is_empty() {
             out.push(("LANG", lang.to_owned()));
         }
         if id == "poopterm" {
-            out.push(("POOPTERM_CONFIG", crate::terminal::config(self.cfg.dir()).to_string_lossy().into_owned()));
+            out.push(("POOPTERM_CONFIG", crate::apps::terminal::config(self.cfg.dir()).to_string_lossy().into_owned()));
         }
         out
     }

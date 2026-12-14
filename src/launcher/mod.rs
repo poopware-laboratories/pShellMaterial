@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The home screen: what it shows and how it answers to touch. Knows nothing about the hardware.
 //!
 //! The screen is at most three layers, bottom to top. Each is drawn when its content changes and then only
@@ -9,12 +10,12 @@
 
 use crate::apps::App;
 use crate::config::{Config, Place};
-use crate::icons;
-use crate::line::{Line, Order};
-use crate::motion::{Roll, Speed, Spring};
-use crate::surface::{Rect, Surface, color};
-use crate::text::{Text, Weight};
-use crate::theme::Theme;
+use crate::draw::icons;
+use crate::services::line::{Line, Order};
+use crate::draw::motion::{Roll, Speed, Spring};
+use crate::draw::surface::{Rect, Surface, color};
+use crate::draw::text::{Text, Weight};
+use crate::draw::theme::Theme;
 use std::collections::HashMap;
 
 mod battery;
@@ -328,7 +329,7 @@ impl Launcher {
     pub fn new(w: i32, h: i32, k: f32, cfg: Config, apps: Vec<App>) -> Result<Launcher, String> {
         let theme = Theme::new(cfg.seed(), cfg.on("dark"), cfg.str("style"));
         let line = Line::load(cfg.dir());
-        let lock = locker::Locker::new(crate::lock::Vault::load(cfg.dir()));
+        let lock = locker::Locker::new(crate::users::lock::Vault::load(cfg.dir()));
         let mut l = Launcher {
             w, h, k, theme, apps, text: Text::new()?, faces: HashMap::new(), wall: Surface::default(), wall_under: None, layers: Default::default(),
             d: Self::dims(w, h, k, &cfg, 0), cfg, placed: vec![], pages: 1, first: 0, now: String::new(), date: Default::default(), battery: None, wifi: false,
@@ -347,7 +348,7 @@ impl Launcher {
 
     /// Draws everything again: after a change of settings or apps.
     pub fn reload(&mut self) {
-        crate::motion::set_scale(self.cfg.num("animScale"));
+        crate::draw::motion::set_scale(self.cfg.num("animScale"));
         self.theme = Theme::new(self.cfg.seed(), self.cfg.on("dark"), self.cfg.str("style"));
         self.d = Self::dims(self.w, self.h, self.k, &self.cfg, self.turn);
         self.faces.clear();
@@ -1819,5 +1820,5 @@ impl Launcher {
 }
 
 #[cfg(test)]
-#[path = "tests/launcher.rs"]
+#[path = "../tests/launcher.rs"]
 mod tests;

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Builds dist/pshellmaterial_VERSION_ARCH.deb: packaging/build-deb.sh [arm64 | armhf | amd64]
 # Needs Rust and dpkg-deb. BIN= takes a program that is already built.
 set -eu

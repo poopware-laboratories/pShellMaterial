@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Builds the shell as one static file and prints where it is: packaging/build.sh [arm64 | armhf | amd64]
 # Needs only Rust, with the target added: rustup target add aarch64-unknown-linux-musl
 set -eu

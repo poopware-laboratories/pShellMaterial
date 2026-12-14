@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Shaping and drawing text.
 
-use crate::surface::Surface;
+use crate::draw::surface::Surface;
 use std::path::PathBuf;
 use swash::scale::{Render, ScaleContext, Source, image::Image};
 use swash::shape::ShapeContext;
@@ -158,7 +159,7 @@ impl Text {
     pub fn draw_shaded(&mut self, s: &mut Surface, l: &Line, x: f32, y: f32, color: u32, shade: bool) {
         if shade {
             for (dx, dy, a) in [(0.0, 1.0, 0.30), (-1.0, 1.0, 0.14), (1.0, 1.0, 0.14), (0.0, 2.0, 0.14)] {
-                self.draw(s, l, x + dx, y + dy, crate::surface::color(0, a));
+                self.draw(s, l, x + dx, y + dy, crate::draw::surface::color(0, a));
             }
         }
         self.draw(s, l, x, y, color);

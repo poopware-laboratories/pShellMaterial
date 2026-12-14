@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Calls, messages and contacts. What happens at the modem comes in through [`Line::hear`]; what should happen
 //! there is collected in `todo`. `modem.rs` does the talking, so all of this works and is tested without one.
 

@@ -21,7 +21,7 @@ rustPlatform.buildRustPackage {
   meta = {
     description = "Android-style Material 3 shell for Linux phones and tablets";
     homepage = "https://github.com/poopware-laboratories/pShellMaterial";
-    license = with lib.licenses; [ agpl3Plus gpl3Only asl20 ];
+    license = with lib.licenses; [ agpl3Plus gpl3Only asl20 cc0 mit bsd2 bsd3 zlib unicode-30 hpndSellVariant ];
     platforms = lib.platforms.linux;
     mainProgram = "pshellmaterial";
   };

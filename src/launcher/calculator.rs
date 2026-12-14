@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! An in-process calculator. No script engine or child process.
 use super::*;
 pub(super) const ID: &str = "@calculator";

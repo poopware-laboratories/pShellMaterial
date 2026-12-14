@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Every picture on the device by month, and one at a time with pinch to zoom.
 use super::pictures::{self, Loaded, Small};
 use super::storage::{self as disk, Entry};

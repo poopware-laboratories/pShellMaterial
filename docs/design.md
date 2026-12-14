@@ -20,21 +20,19 @@ work per frame, in 22 MB. With the CPU putting the layers together: 17 fps.
 
 ## Parts
 
-| File | |
+| Source directory | Responsibility |
 |---|---|
-| `surface.rs`, `text.rs`, `icons.rs` | pixels, text, glyphs and the icons of apps |
-| `theme.rs`, `theming.rs` | Material 3 colours from a seed, and the same for GTK and Qt apps |
-| `motion.rs` | springs, flings and touch speed |
-| `config.rs` | every setting and its default, in one JSON file |
-| `launcher.rs`, `launcher/` | everything the shell does, without knowing about any hardware |
-| `native/` | the toolkit of the built-in apps, and the apps |
-| `wl.rs` | the Wayland server for other apps |
-| `kms.rs`, `touch.rs` | the real screen, touchscreen, keyboard and buttons |
-| `system.rs`, `wifi.rs`, `modem.rs`, `line.rs`, `media.rs`, `finger.rs` | system services, over D-Bus |
-| `lock.rs`, `greetd.rs`, `people.rs` | who may unlock, logging in, accounts |
+| `src/draw/` | Surfaces, text, icons, Material colours and motion |
+| `src/apps/` | App discovery, GTK and Qt themes, terminal and Waydroid |
+| `src/launcher/` | Gestures, panels, recent apps, calculator and clock |
+| `src/native/` | Built-in app toolkit, setup, settings and other apps |
+| `src/screen/` | Display planes, rotation, touch, keyboard, buttons and Wayland |
+| `src/services/` | Device information and D-Bus services |
+| `src/users/` | Unlocking, login and accounts |
 
-`launcher.rs` takes fingers, time and news, and gives back `Action`s for `kms.rs` to carry out. That is why
-the tests, and `--picture`, run on any computer.
+`src/config.rs` defines settings and defaults. `src/launcher/mod.rs` takes input and time
+and returns actions for `src/screen/kms.rs`. This separation lets the tests and
+`--picture` run without display hardware.
 
 ## Built-in apps
 
@@ -47,7 +45,7 @@ the shell.
 
 - The shell opens the display and input devices itself, so it needs a seat of its own, and an account in the
   groups `video` and `input`.
-- The screen keeps the orientation it starts with.
+- Automatic rotation requires a supported motion sensor.
 - The timer runs while the shell does. It doesn't wake a sleeping device.
 - `packaging/build.sh armhf` relies on Rust's plain ARMv7 target. Flags that name the processor produce
   instructions a Tegra 2 doesn't have.

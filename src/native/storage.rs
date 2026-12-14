@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Folders and files, for Files and Gallery.
 use std::ffi::CString;
 use std::io;

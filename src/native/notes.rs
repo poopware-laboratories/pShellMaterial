@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Short texts. Kept in `apps/notes.json` as `[{"text": …, "at": milliseconds}]`.
 use super::*;
 use serde_json::{Value, json};

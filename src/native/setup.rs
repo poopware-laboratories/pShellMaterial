@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! What a person sees the first time: a few steps, each stored as soon as it is chosen. Nothing is required.
 
 use super::*;

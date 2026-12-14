@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Builds the shell from this checkout, puts it into the running test machine and restarts it there.
 set -e
 cd "$(dirname "$0")/.."

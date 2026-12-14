@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! What comes down from the top: switches, brightness, volume and notifications.
 
 use super::*;

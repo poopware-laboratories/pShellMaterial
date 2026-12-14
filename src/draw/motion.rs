@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! How things move. Everything works with the real time between frames, so a late frame doesn't slow it down.
 
 /// How long movements take, in percent of the usual time.

@@ -1,5 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Opens pictures no larger than needed, the right way up. Small ones are kept in the cache folder.
-use crate::surface::Surface;
+use crate::draw::surface::Surface;
 use image::{DynamicImage, ImageDecoder, ImageReader, imageops::FilterType};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};

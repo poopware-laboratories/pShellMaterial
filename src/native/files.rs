@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Places first, then folders. Holding a file picks it; more can be picked with a tap.
 use super::pictures::{Loaded, Small};
 use super::storage::{self as disk, Entry, Kind, Order};

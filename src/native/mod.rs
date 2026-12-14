@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The apps that come with the shell.
 //!
 //! An app describes what it shows as a [`View`] and answers to taps. `launcher/host.rs` lays that out, draws
@@ -6,8 +7,8 @@
 
 use crate::config::Config;
 use crate::launcher::Change;
-use crate::line::Line;
-use crate::surface::Surface;
+use crate::services::line::Line;
+use crate::draw::surface::Surface;
 use std::any::Any;
 use std::ops::Range;
 use std::path::PathBuf;

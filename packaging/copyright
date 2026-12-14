@@ -1,23 +1,24 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: pShellMaterial
 Source: https://github.com/poopware-laboratories/pShellMaterial
-Comment: The program is one static file. The libraries inside it and their licences are
- listed in licences.txt next to this file. All of them fit the AGPL.
+Comment: Paths are those of the source. The program is one static file. The libraries and protocol
+ descriptions inside it, with their notices, are in licences.txt next to this file. The full licence texts are
+ in the folder licences next to it (LICENSE and LICENSES/ in the source).
 
 Files: *
 Copyright: 2026 Poopware Laboratories
 License: AGPL-3.0-or-later
- The full text is at https://www.gnu.org/licenses/agpl-3.0.txt
 
 Files: data/glyphs.txt
 Copyright: Google LLC
 License: Apache-2.0
-Comment: Material Symbols, https://github.com/google/material-design-icons
+Comment: Material Symbols and Material Icons, https://github.com/google/material-design-icons
+ Only the outlines are kept, one per line.
 
-Files: data/icons/*
+Files: data/icons/*.svg
 Copyright: The LineageOS Project
 License: Apache-2.0
-Comment: Converted from Android's vector format. Built into the program.
+Comment: From LineageOS's apps, converted from Android's vector format. Built into the program.
 
 Files: data/icons/notes.svg
 Copyright: Fossify
@@ -25,12 +26,45 @@ License: GPL-3.0-only
 Comment: The symbol of Fossify Notes, on a plain background. Section 13 of the GPL and of
  the AGPL allow the two in one program.
 
-Files: data/wallpapers/*
+Files: data/wallpapers/architecture.jpg
+ data/wallpapers/canyon.jpg
+ data/wallpapers/chroma.jpg
+ data/wallpapers/flora.jpg
+ data/wallpapers/leaf.jpg
+ data/wallpapers/pieces.jpg
 Copyright: The Android Open Source Project
 License: Apache-2.0
-Comment: architecture, canyon, chroma, flora, leaf and pieces. The other photos are in the
- public domain or CC0; README.md in that folder, installed as wallpapers.md next to this file, names the
- author and source of each one.
+Comment: Scaled down. data/wallpapers/README.md, installed as wallpapers.md, has the source of every picture.
+
+Files: data/wallpapers/alps.jpg
+Copyright: Dktue
+License: CC0-1.0
+
+Files: data/wallpapers/arctic-fox.jpg
+Copyright: Jonatan Pie
+License: CC0-1.0
+
+Files: data/wallpapers/frozen-lake.jpg
+Copyright: Sentimentalna
+License: CC0-1.0
+
+Files: data/wallpapers/sailboats.jpg
+Copyright: Julian Lupyan
+License: CC0-1.0
+
+Files: data/wallpapers/aurora.jpg
+ data/wallpapers/earthrise.jpg
+ data/wallpapers/tetons.jpg
+Copyright: none
+License: public-domain
+ Made by Joshua Strang (United States Air Force), Bill Anders (NASA) and Ansel Adams (National Park
+ Service) as work for the government of the United States, which has no copyright on it there.
+
+Files: protocols/text-input-unstable-v2.xml
+Copyright: 2012, 2013 Intel Corporation
+ 2015, 2016 Jan Arne Petersen
+License: HPND-sell-variant
+ The text is at the top of the file, and in licences.txt.
 
 Files: src/launcher/cutout.rs
 Copyright: 2026 Poopware Laboratories
@@ -38,14 +72,20 @@ License: AGPL-3.0-or-later
 Comment: The sizes of the Galaxy S10 and S10+ cutouts are the figures in LineageOS's
  device files (Apache-2.0).
 
-Files: protocols/text-input-unstable-v2.xml
-Copyright: 2012, 2013 Intel Corporation
- 2015, 2016 Jan Arne Petersen
-License: HPND-sell-variant
- The text is at the top of the file.
+License: AGPL-3.0-or-later
+ This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero
+ General Public License as published by the Free Software Foundation, either version 3 of the License, or (at
+ your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the
+ implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public
+ License for more details. The full text is in licences/AGPL-3.0-or-later.txt.
 
 License: Apache-2.0
- On Debian systems the full text is in /usr/share/common-licenses/Apache-2.0.
+ The full text is in licences/Apache-2.0.txt, and on Debian systems in /usr/share/common-licenses/Apache-2.0.
 
 License: GPL-3.0-only
- On Debian systems the full text is in /usr/share/common-licenses/GPL-3.
+ The full text is in licences/GPL-3.0-only.txt, and on Debian systems in /usr/share/common-licenses/GPL-3.
+
+License: CC0-1.0
+ The full text is in licences/CC0-1.0.txt, and on Debian systems in /usr/share/common-licenses/CC0-1.0.

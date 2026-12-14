@@ -1,15 +1,16 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Material glyphs, icon plates and the icons of installed apps.
 
 use crate::apps::App;
 use crate::config::Config;
-use crate::surface::{Rect, Surface};
-use crate::theme::Theme;
+use crate::draw::surface::{Rect, Surface};
+use crate::draw::theme::Theme;
 use resvg::{tiny_skia, usvg};
 use std::path::{Path, PathBuf};
 
-const GLYPHS: &str = include_str!("../data/glyphs.txt");
+const GLYPHS: &str = include_str!("../../data/glyphs.txt");
 macro_rules! own {
-    ($($n:literal),*) => { &[$(($n, include_str!(concat!("../data/icons/", $n, ".svg")))),*] };
+    ($($n:literal),*) => { &[$(($n, include_str!(concat!("../../data/icons/", $n, ".svg")))),*] };
 }
 const OWN: &[(&str, &str)] = own!("calculator", "calendar", "clock", "files", "gallery", "messages", "notes", "phone", "settings");
 
@@ -118,7 +119,7 @@ pub fn face(app: &App, cfg: &Config, th: &Theme, px: i32) -> Surface {
         for (i, p) in out.px.iter_mut().enumerate() {
             let (sx, sy) = (i as i32 % px - x, i as i32 / px - y);
             let c = if s.bounds().has(sx as f32, sy as f32) { s.at(sx, sy) } else { 0 };
-            *p = crate::surface::scale(c, (*p >> 24) + (*p >> 31));
+            *p = crate::draw::surface::scale(c, (*p >> 24) + (*p >> 31));
         }
         out
     };

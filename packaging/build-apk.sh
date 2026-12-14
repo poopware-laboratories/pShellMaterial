@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Builds dist/pshellmaterial-VERSION-r0.apk and tries it. Run it as root in a throwaway Alpine:
 #   docker run --rm -v "$PWD:/w" -w /w alpine:edge sh packaging/build-apk.sh
 set -eu

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Calendar app's events: when they repeat and when to remind.
 //!
 //! `repeat` is "", day, week, month or year. `remind` is minutes before, or -1 for none.

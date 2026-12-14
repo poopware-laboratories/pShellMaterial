@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Checking who is at the screen: a PIN of the shell's own, or the account's password.
 //!
 //! lock.json says which is on, holds the PIN's hash and counts wrong tries. It is apart from settings.json, so

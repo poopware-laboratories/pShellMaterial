@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! What makes itself noticed: notifications that pop up, sounds, what is playing, and the activity in the status bar.
 
 use super::*;
@@ -117,7 +118,7 @@ impl Launcher {
             self.pop.doing = now;
             self.status_changed();
         }
-        let ringing = self.line.call.as_ref().is_some_and(|c| c.state == crate::line::State::Incoming);
+        let ringing = self.line.call.as_ref().is_some_and(|c| c.state == crate::services::line::State::Incoming);
         if ringing != self.pop.ringing {
             self.pop.ringing = ringing;
             if ringing { self.sound("phone-incoming-call") } else { self.actions.push(Action::Quiet("phone-incoming-call")) }
