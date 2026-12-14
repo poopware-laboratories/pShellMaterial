@@ -286,6 +286,11 @@ pub struct Launcher {
     card: window::Card,
     /// The hint about gestures was shown since the start.
     taught: bool,
+    /// There is a sensor for how the device is held.
+    rotates: bool,
+    sideways: bool,
+    /// The wallpaper for the other way round.
+    other_wall: Option<Surface>,
     /// Until when the calendar was looked at.
     reminded: Option<chrono::NaiveDateTime>,
     actions: Vec<Action>,
@@ -326,11 +331,11 @@ impl Launcher {
         let lock = locker::Locker::new(crate::lock::Vault::load(cfg.dir()));
         let mut l = Launcher {
             w, h, k, theme, apps, text: Text::new()?, faces: HashMap::new(), wall: Surface::default(), wall_under: None, layers: Default::default(),
-            d: Self::dims(w, h, k, &cfg), cfg, placed: vec![], pages: 1, first: 0, now: String::new(), date: Default::default(), battery: None, wifi: false,
+            d: Self::dims(w, h, k, &cfg, false), cfg, placed: vec![], pages: 1, first: 0, now: String::new(), date: Default::default(), battery: None, wifi: false,
             page: Spring::new(0.0, 15.0, 0.5), sheet: Spring::new(0.0, 15.0, 0.5), roll: Roll::default(), letters: vec![], letter: None,
             stamped: false, square: false, flat: None, flat_left: 0, caught: false, over: Over::None, over_at: Rect::default(), over_from: (0.0, 0.0), zoom: Spring::new(1.0, 26.0, 0.004), grip: Grip::None, hit: Hit::Nothing,
             lit: None, down: (0.0, 0.0), last: (0.0, 0.0), from: 0.0, since: 0.0, edge: 0.0, speed: Speed::default(), clock: 0.0, carried: None,
-            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(), line, lock, pop: Default::default(), recents: Default::default(), card: Default::default(), taught: false, reminded: None,
+            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(), line, lock, pop: Default::default(), recents: Default::default(), card: Default::default(), taught: false, rotates: false, sideways: false, other_wall: None, reminded: None,
             actions: vec![], redraws: 0,
         };
         for id in [Id::Base, Id::App, Id::Keys, Id::List] {
@@ -344,9 +349,55 @@ impl Launcher {
     pub fn reload(&mut self) {
         crate::motion::set_scale(self.cfg.num("animScale"));
         self.theme = Theme::new(self.cfg.seed(), self.cfg.on("dark"), self.cfg.str("style"));
-        self.d = Self::dims(self.w, self.h, self.k, &self.cfg);
+        self.d = Self::dims(self.w, self.h, self.k, &self.cfg, self.sideways);
         self.faces.clear();
+        self.other_wall = None;
         self.wall = self.wallpaper();
+        self.draw_all();
+    }
+
+    pub fn set_rotates(&mut self) {
+        self.rotates = true;
+        self.shade_changed();
+    }
+    /// Nothing is under a finger or open that would lose its place.
+    pub fn calm(&self) -> bool {
+        self.owners.is_empty() && !self.lock.menu && !self.recents.on && self.carried.is_none() && self.shade.open.x == 0.0 && (self.window.is_none() || self.settled())
+    }
+    /// The screen has another shape now: the device was turned.
+    pub fn resize(&mut self, w: i32, h: i32, sideways: bool) {
+        if (w, h, sideways) == (self.w, self.h, self.sideways) {
+            return;
+        }
+        let same = (w, h) == (self.w, self.h);
+        self.stamp_list();
+        self.stamp_host();
+        let app = self.window.is_some().then(|| self.layers[Id::App as usize].s.clone());
+        let (page, opened) = (self.page_now(), self.opened());
+        self.hide_keys(true);
+        self.close_over();
+        (self.grip, self.want_keys, self.stamped) = (Grip::None, false, false);
+        (self.w, self.h, self.sideways) = (w, h, sideways);
+        self.d = Self::dims(w, h, self.k, &self.cfg, sideways);
+        if !same {
+            let wall = self.other_wall.take().filter(|o| (o.w, o.h) == (w, h)).unwrap_or_else(|| self.wallpaper());
+            self.other_wall = Some(std::mem::replace(&mut self.wall, wall));
+        }
+        self.page.jump((page * w as usize) as f32);
+        self.sheet.jump(if opened { h as f32 } else { 0.0 });
+        self.pop.until = 0.0;
+        let l = &mut self.layers[Id::App as usize];
+        l.set(Surface::new(w, h));
+        if let Some(a) = app {
+            // Until the app has drawn itself in its new shape.
+            l.s.stretch(&a, a.bounds(), Rect::new(0, 0, w, h));
+        }
+        self.window_moved();
+        self.draw_all();
+        self.shade_changed();
+    }
+
+    fn draw_all(&mut self) {
         (self.flat, self.lit) = (None, None);
         self.arrange();
         self.draw_base();
@@ -361,24 +412,29 @@ impl Launcher {
         self.lock_changed();
     }
 
-    fn dims(w: i32, h: i32, k: f32, cfg: &Config) -> Dims {
+    fn dims(w: i32, h: i32, k: f32, cfg: &Config, sideways: bool) -> Dims {
         let px = |v: f32| (v * k).round() as i32;
         let wide = w > px(700.0);
         let icon = px(cfg.int("iconSize", 40, 76) as f32);
         let margin = px(if wide { 32.0 } else { 12.0 });
-        let searching = cfg.on("showSearch");
+        let searching = cfg.on("showSearch") && h >= px(480.0);
         let sw = if wide { px(560.0).min(w - 2 * margin) } else { w - px(48.0) };
         let search = Rect::new((w - sw) / 2, h - px(if searching { 48.0 + 26.0 } else { 14.0 }), sw, px(if searching { 48.0 } else { 0.0 }));
         let dock = Rect::new(margin, search.y - icon - px(28.0), w - 2 * margin, icon + px(20.0));
-        let cut = cutout::of(cfg, w, h);
+        // Sideways the picture ends beside the camera.
+        let cut = if sideways { None } else { cutout::of(cfg, w, h) };
+        // A phone on its side has no room for more than icons.
+        let low = h < px(480.0);
         let bar = cutout::bar(cut, w, px(cfg.int("statusPad", 4, 60) as f32).min(w / 6), k);
         let status = bar.height;
-        let top = status + px(if !cfg.on("showGlance") { 12.0 } else if wide { 72.0 } else { 96.0 });
+        let top = status + px(if !cfg.on("showGlance") || low { 12.0 } else if wide { 72.0 } else { 96.0 });
         let dots = dock.y - px(12.0);
         let cols = if wide { (w - px(24.0)) / px(112.0) } else { cfg.int("columns", 3, 6) };
         let dcols = if wide { ((w - 2 * margin) / px(118.0)).max(4) } else { cfg.int("drawerColumns", 3, 7) };
         let cell = icon + px(if cfg.on("labels") { 48.0 } else { 26.0 });
-        Dims { status, bar, cut, pages: Rect::new(0, top, w, dots - px(10.0) - top), cols, rows: cfg.int("rows", 3, 7), dock, search, dots, icon, head: status + px(84.0), dcols, cell, margin }
+        let pages = Rect::new(0, top, w, (dots - px(10.0) - top).max(1));
+        let rows = cfg.int("rows", 3, 7).min(pages.h / (icon + px(if cfg.on("labels") { 28.0 } else { 6.0 }))).max(1);
+        Dims { status, bar, cut, pages, cols, rows, dock, search, dots, icon, head: status + px(84.0), dcols, cell, margin }
     }
 
     fn px(&self, v: f32) -> i32 {
@@ -500,7 +556,7 @@ impl Launcher {
             let r = self.dock_cell(i);
             self.draw_app(Id::Base, id, r.x + r.w / 2, r.y + self.px(8.0), r.w, None);
         }
-        if self.cfg.on("showSearch") {
+        if self.d.search.h > 0 {
             let r = self.d.search;
             let t = &self.theme;
             let (back, ic, dim) = (if t.dark { t.container_high } else { t.surface }, t.primary, t.text_dim);
@@ -613,7 +669,7 @@ impl Launcher {
         let area = Rect::new(0, 0, self.w, self.d.pages.y);
         self.wipe(area);
         self.status_on(Id::Base, 0, ink, shade);
-        if self.cfg.on("showGlance") && !self.date.0.is_empty() {
+        if self.cfg.on("showGlance") && self.h >= self.px(480.0) && !self.date.0.is_empty() {
             // One line, as Trebuchet has it: "Monday, 14 Dec".
             let l = self.text.line(&format!("{}, {}", self.date.0, self.date.1), 22.0 * self.k, Weight::Regular, self.w as f32 * 0.8);
             let (x, y) = (self.d.margin.max(pad) as f32, self.d.status as f32 + 42.0 * self.k);

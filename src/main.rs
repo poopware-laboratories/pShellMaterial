@@ -28,6 +28,8 @@ mod text;
 mod theme;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod theming;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod turn;
 mod waydroid;
 mod wifi;
 #[cfg(target_os = "linux")]

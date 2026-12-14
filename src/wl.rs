@@ -246,6 +246,7 @@ pub struct State {
     dh: DisplayHandle,
     k: i32,
     size: (i32, i32),
+    outputs: Vec<WlOutput>,
     /// Where apps are on the screen, in its pixels.
     area: Rect,
     surfs: HashMap<ObjectId, Surf>,
@@ -333,7 +334,7 @@ impl Server {
         dh.create_global::<State, ZwpTextInputManagerV3, ()>(1, ());
         dh.create_global::<State, ZwpTextInputManagerV2, ()>(1, ());
         let s = State {
-            dh, k: scale.round().max(1.0) as i32, size: (w, h), area, surfs: HashMap::new(), order: vec![], tasks: vec![], next: 1, front: None, focus: None, damage: vec![], news: vec![], serial: 1,
+            dh, k: scale.round().max(1.0) as i32, size: (w, h), outputs: vec![], area, surfs: HashMap::new(), order: vec![], tasks: vec![], next: 1, front: None, focus: None, damage: vec![], news: vec![], serial: 1,
             keyboards: vec![], touches: vec![], texts: vec![], devices: vec![], clipboard: None, fingers: HashMap::new(), keymap: keymap(), mods: (0, 0),
         };
         Ok(Server { display, socket, name, s })
@@ -485,6 +486,31 @@ impl State {
         let ids: Vec<ObjectId> = self.surfs.iter().filter(|s| s.1.is_window() && Some(s.1.task) == self.front).map(|s| s.0.clone()).collect();
         for id in ids {
             self.configure(&id);
+        }
+    }
+
+    /// The device was turned.
+    pub fn set_size(&mut self, w: i32, h: i32) {
+        self.size = (w, h);
+        self.outputs.retain(|o| o.is_alive());
+        for o in &self.outputs {
+            self.describe(o);
+        }
+    }
+    fn describe(&self, o: &WlOutput) {
+        let (w, h) = self.size;
+        // About 150 dots an inch per step of scale, which is what one dp is.
+        let mm = |v: i32| v * 254 / (1600 * self.k);
+        o.geometry(0, 0, mm(w), mm(h), wl_output::Subpixel::Unknown, "pShellMaterial".into(), "screen".into(), wl_output::Transform::Normal);
+        o.mode(wl_output::Mode::Current | wl_output::Mode::Preferred, w, h, 60_000);
+        if o.version() >= 2 {
+            o.scale(self.k);
+        }
+        if o.version() >= 4 {
+            o.name("screen".into());
+        }
+        if o.version() >= 2 {
+            o.done();
         }
     }
 
@@ -988,20 +1014,8 @@ impl GlobalDispatch<WlShm, ()> for State {
 impl GlobalDispatch<WlOutput, ()> for State {
     fn bind(st: &mut State, _: &DisplayHandle, _: &Client, new: New<WlOutput>, _: &(), init: &mut DataInit<'_, State>) {
         let o = init.init(new, ());
-        let (w, h) = st.size;
-        // About 150 dots an inch per step of scale, which is what one dp is.
-        let mm = |v: i32| v * 254 / (1600 * st.k);
-        o.geometry(0, 0, mm(w), mm(h), wl_output::Subpixel::Unknown, "pShellMaterial".into(), "screen".into(), wl_output::Transform::Normal);
-        o.mode(wl_output::Mode::Current | wl_output::Mode::Preferred, w, h, 60_000);
-        if o.version() >= 2 {
-            o.scale(st.k);
-        }
-        if o.version() >= 4 {
-            o.name("screen".into());
-        }
-        if o.version() >= 2 {
-            o.done();
-        }
+        st.describe(&o);
+        st.outputs.push(o);
     }
 }
 

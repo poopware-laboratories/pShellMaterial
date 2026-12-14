@@ -82,6 +82,11 @@ pub fn of(cfg: &Config, w: i32, h: i32) -> Option<Cut> {
     Some(Cut { x: (x.clamp(0.0, 1.0) * w as f32 - cw / 2.0).round(), y: (y.clamp(0.0, 60.0) * u).round(), w: cw.round(), h: ch.round(), hangs: cfg.str("cutout") != "hole" })
 }
 
+/// How much of the top the cutout takes, for when the device lies on its side.
+pub fn depth(cfg: &Config, w: i32, h: i32) -> i32 {
+    of(cfg, w, h).map_or(0, |c| (c.y + c.h + 6.0 * w.min(h) as f32 / 412.0).ceil() as i32)
+}
+
 /// Where the status bar can draw. The clock starts at the left of `left`, the icons end at the right of `right`;
 /// when both are the same, they share it.
 #[derive(Clone, Copy, Debug, PartialEq)]

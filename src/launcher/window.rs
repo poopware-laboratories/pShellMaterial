@@ -38,8 +38,9 @@ pub(super) struct Card {
     used: [Rect; 2],
 }
 
-/// Below this the processor draws the card: most displays only shrink to a quarter.
-const SMALL: f32 = 0.3;
+/// Below this the processor draws the card. Displays read the whole picture for a small one too, and the Xoom's
+/// memory is too slow for that from here on.
+const SMALL: f32 = 0.42;
 
 impl Launcher {
     pub fn theme(&self) -> &Theme {
@@ -401,6 +402,16 @@ impl Launcher {
         self.recents.on = true; // so that it comes as a picture
         self.open_with(id.trim_start_matches('@'), from, "");
         true
+    }
+
+    /// The screen has another shape.
+    pub(super) fn window_moved(&mut self) {
+        self.card = Card::default();
+        if let Some(a) = self.window.as_mut() {
+            a.x.jump(self.w as f32 / 2.0);
+            a.y.jump(self.h as f32 / 2.0);
+            a.z.jump(1.0);
+        }
     }
 
     /// Back to the whole screen.

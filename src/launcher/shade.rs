@@ -49,6 +49,7 @@ pub(super) enum Item {
     Themed,
     Dnd,
     Torch,
+    Rotate,
     Media(&'static str),
     Light,
     Sound,
@@ -123,10 +124,11 @@ impl Launcher {
                 ("airplane", Item::Airplane, "Airplane mode", "flight", y.airplane, String::new()),
                 ("dnd", Item::Dnd, "Do not disturb", "do_not_disturb_on", Some(self.cfg.on("dnd")), String::new()),
                 ("torch", Item::Torch, "Torch", "bolt", y.torch, String::new()),
+                ("rotate", Item::Rotate, "Auto-rotate", "screen_rotation", self.rotates.then(|| self.cfg.on("autoRotate")), String::new()),
                 ("dark", Item::Dark, "Dark theme", "dark_mode", Some(t.dark), String::new()),
                 ("themed", Item::Themed, "Themed icons", "palette", Some(self.cfg.on("themedIcons")), String::new()),
             ]
-            .into_iter().filter(|t| wanted(t.0) && (t.0 != "torch" || t.4.is_some())).map(|(_, i, n, g, on, d)| (i, n, g, on, d)).collect()
+            .into_iter().filter(|t| wanted(t.0) && (!matches!(t.0, "torch" | "rotate") || t.4.is_some())).map(|(_, i, n, g, on, d)| (i, n, g, on, d)).collect()
         };
         let sliders: Vec<(Item, &str, f32)> = [(Item::Light, "light_mode", self.system.brightness), (Item::Sound, "volume_up", self.system.volume)].into_iter().filter_map(|(i, g, v)| Some((i, g, v?))).collect();
         let rows = tiles.len().div_ceil(2) as i32;
@@ -478,6 +480,11 @@ impl Launcher {
                 let on = self.cfg.on("dnd");
                 self.cfg.all.insert("dnd".into(), (!on).into());
                 self.actions.push(Action::Save(vec!["dnd"]));
+            }
+            Item::Rotate => {
+                let on = self.cfg.on("autoRotate");
+                self.cfg.all.insert("autoRotate".into(), (!on).into());
+                self.actions.push(Action::Save(vec!["autoRotate", "turned"]));
             }
             Item::Dark | Item::Themed => {
                 let k = if i == Item::Dark { "dark" } else { "themedIcons" };

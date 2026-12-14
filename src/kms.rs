@@ -6,6 +6,7 @@ use crate::surface::{Rect, Surface};
 use crate::touch::{self, Event};
 use crate::system::{Device, Report};
 use crate::wl::{News, Server};
+use crate::turn::{self, Spin, Turn};
 use crate::{Options, act, apps::App, clock, config::Config};
 use drm::buffer::{Buffer, DrmFourcc};
 use drm::control::{AtomicCommitFlags as Flags, Device as _, Event as Flip, PlaneType, atomic::AtomicModeReq, connector, crtc, dumbbuffer::DumbBuffer, framebuffer, plane, property};
@@ -52,6 +53,11 @@ struct Screen {
     layered: bool,
     pictures: [Option<Picture>; LAYERS],
     whole: Vec<Picture>,
+    /// How the picture lies on the panel.
+    turn: Turn,
+    /// For turning: half the size, where the display can enlarge it.
+    halves: Vec<Picture>,
+    can_grow: bool,
     composite: Surface,
     front: usize,
 }
@@ -106,7 +112,7 @@ impl Screen {
         }
         let (w, h) = (mode.size().0 as i32, mode.size().1 as i32);
         let layered = planes.len() >= 3 && std::env::var_os("PSHELL_NO_PLANES").is_none();
-        let mut s = Screen { w, h, crtc, con: con.handle(), planes, straight: driver == "tegra", layered, card, pictures: Default::default(), whole: vec![], composite: Surface::default(), front: 0 };
+        let mut s = Screen { w, h, crtc, con: con.handle(), planes, straight: driver == "tegra", layered, card, pictures: Default::default(), whole: vec![], turn: Turn { n: 0, on: Rect::new(0, 0, w, h) }, halves: vec![], can_grow: layered, composite: Surface::default(), front: 0 };
         let first = s.picture(w,h,true)?;
         s.whole.push(first);
         // Light the screen with an empty picture; everything after this only changes planes.
@@ -174,10 +180,56 @@ impl Screen {
         Ok(())
     }
 
+    /// The part of the panel to use for a turn. Beside a camera nothing is drawn.
+    fn turned(&self, n: u8, cfg: &Config) -> Turn {
+        let d = if n % 2 == 1 { crate::launcher::cutout::depth(cfg, self.w, self.h) } else { 0 };
+        Turn { n, on: Rect::new(0, d, self.w, self.h - d) }
+    }
+
+    /// Shows one moment of turning.
+    fn spin(&mut self, s: &Spin) -> io::Result<()> {
+        let bad = |e: String| io::Error::other(e);
+        let all = Rect::new(0, 0, self.w, self.h);
+        loop {
+            let (w, h) = if self.can_grow { (self.w / 2, self.h / 2) } else { (self.w, self.h) };
+            while self.halves.len() < 2 {
+                let p = self.picture(w, h, true).map_err(bad)?;
+                self.halves.push(p);
+            }
+            self.front ^= 1;
+            if (self.composite.w, self.composite.h) != (w, h) {
+                self.composite = Surface::new(w, h);
+            }
+            s.draw(&mut self.composite, (self.w, self.h));
+            copy(&self.card, &mut self.halves[self.front], &self.composite, Rect::new(0, 0, w, h), false, None)?;
+            let mut r = AtomicModeReq::new();
+            self.plane(&mut r, 0, Some((self.halves[self.front].fb, Rect::new(0, 0, w, h), all))).map_err(bad)?;
+            for i in 1..self.planes.len() {
+                self.plane(&mut r, i, None).map_err(bad)?;
+            }
+            match self.card.atomic_commit(Flags::NONBLOCK | Flags::PAGE_FLIP_EVENT, r) {
+                Err(e) if e.raw_os_error() != Some(libc::EBUSY) && self.can_grow => {
+                    self.can_grow = false;
+                    self.forget_halves().map_err(bad)?;
+                }
+                r => return r,
+            }
+        }
+    }
+    fn forget_halves(&mut self) -> Result<(), String> {
+        for p in std::mem::take(&mut self.halves) {
+            self.card.destroy_framebuffer(p.fb).map_err(text)?;
+            self.card.destroy_dumb_buffer(p.buffer).map_err(text)?;
+        }
+        Ok(())
+    }
+
     /// Copies what changed of a layer into the memory the display reads.
     fn upload(&mut self, l: &mut Launcher, i: usize) -> Result<(), String> {
         let layer = &mut l.layers[i];
-        let size = (layer.s.w as u32, layer.s.h as u32);
+        let t = self.turn;
+        let (w, h) = if t.n % 2 == 0 { (layer.s.w, layer.s.h) } else { (layer.s.h, layer.s.w) };
+        let size = (w as u32, h as u32);
         if self.pictures[i].as_ref().is_some_and(|p| p.buffer.size() != size) {
             // Not freed while it may still be on the screen: the kernel keeps it until then.
             if let Some(p) = self.pictures[i].take() {
@@ -189,12 +241,12 @@ impl Screen {
             }
         }
         if self.pictures[i].is_none() {
-            self.pictures[i] = Some(self.picture(layer.s.w, layer.s.h, false)?);
+            self.pictures[i] = Some(self.picture(w, h, false)?);
             layer.damage = vec![layer.s.bounds()];
         }
         let Some(p) = self.pictures[i].as_mut() else { return Ok(()) };
         for r in std::mem::take(&mut layer.damage) {
-            copy(&self.card, p, &layer.s, r, self.straight && !layer.opaque).map_err(text)?;
+            copy(&self.card, p, &layer.s, r, self.straight && !layer.opaque, Some(t)).map_err(text)?;
         }
         Ok(())
     }
@@ -225,20 +277,23 @@ impl Screen {
             self.whole.push(next);
         }
         self.front ^= 1;
-        let all = Rect::new(0,0,self.w,self.h);
+        let panel = Rect::new(0, 0, self.w, self.h);
+        let (w, h) = self.turn.size();
+        let all = Rect::new(0, 0, w, h);
+        let t = Some(self.turn);
         if let [p] = scene.as_slice() && p.id == Id::App && p.from == all && p.to == all {
-            copy(&self.card,&mut self.whole[self.front], &l.layers[Id::App as usize].s,all,false)?;
+            copy(&self.card,&mut self.whole[self.front], &l.layers[Id::App as usize].s, all, false, t)?;
         } else {
-            if self.composite.w != self.w || self.composite.h != self.h {
-                self.composite = Surface::new(self.w,self.h);
+            if (self.composite.w, self.composite.h) != (w, h) {
+                self.composite = Surface::new(w, h);
             }
             l.compose_scene(&mut self.composite,&scene);
-            copy(&self.card,&mut self.whole[self.front],&self.composite,all,false)?;
+            copy(&self.card,&mut self.whole[self.front],&self.composite, all, false, t)?;
         }
         // Software composition always consumes the complete scene.
         if !self.layered { for layer in &mut l.layers {layer.damage.clear();} }
         let mut r = AtomicModeReq::new();
-        self.plane(&mut r, 0, Some((self.whole[self.front].fb, all, all))).map_err(bad)?;
+        self.plane(&mut r, 0, Some((self.whole[self.front].fb, panel, panel))).map_err(bad)?;
         for i in 1..self.planes.len() {
             self.plane(&mut r, i, None).map_err(bad)?;
         }
@@ -248,16 +303,33 @@ impl Screen {
     fn request(&self, l: &Launcher, scene: &[Put]) -> Result<AtomicModeReq, String> {
         let mut r = AtomicModeReq::new();
         for i in 0..self.planes.len() {
-            let show = scene.get(i).and_then(|p| self.pictures[p.id as usize].as_ref().map(|i| (if l.solid(p.id) { i.solid } else { i.fb }, p.from, p.to)));
+            let show = scene.get(i).and_then(|p| self.pictures[p.id as usize].as_ref().map(|i| {
+                let s = &l.layers[p.id as usize].s;
+                (if l.solid(p.id) { i.solid } else { i.fb }, self.turn.inside(p.from, s.w, s.h), self.turn.place(p.to))
+            }));
             self.plane(&mut r, i, show)?;
         }
         Ok(r)
     }
 }
 
-fn copy(card: &Card, p: &mut Picture, s: &Surface, r: Rect, straight: bool) -> io::Result<()> {
+/// With a turn, the picture is turned on the way. One that is as large as the screen then goes to its place there.
+fn copy(card: &Card, p: &mut Picture, s: &Surface, r: Rect, straight: bool, t: Option<Turn>) -> io::Result<()> {
     let pitch = p.buffer.pitch() as usize;
+    let size = p.buffer.size();
     let mut map = card.map_dumb_buffer(&mut p.buffer)?;
+    if let Some(t) = t.filter(|t| t.n > 0) {
+        // Only the picture of the whole screen can be larger than what goes onto it.
+        let own = if t.n % 2 == 0 { (s.w as u32, s.h as u32) } else { (s.h as u32, s.w as u32) };
+        let (dx, dy) = if own == size { (0, 0) } else { (t.on.x, t.on.y) };
+        turn::turned(s, r, t, |x, y, px| {
+            let at = (y + dy) as usize * pitch + (x + dx) as usize * 4;
+            for (o, c) in map[at..at + px.len() * 4].as_chunks_mut::<4>().0.iter_mut().zip(px) {
+                *o = (if straight { unmultiplied(*c) } else { *c }).to_le_bytes();
+            }
+        });
+        return Ok(());
+    }
     // The opaque app layer is already in scanout format. Avoid a scratch row
     // and a second copy for every row of every client frame.
     if cfg!(target_endian = "little") && !straight {
@@ -367,6 +439,21 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
         }
     }
     l.lock_at_start();
+    let holding = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(u8::MAX));
+    let held = holding.clone();
+    let follows = turn::watch(move |n| held.store(n, std::sync::atomic::Ordering::Relaxed));
+    if follows.is_some() {
+        l.set_rotates();
+        // As it was left, until the sensor says more.
+        let n = (l.cfg.num("turned") as u8).min(3);
+        if n > 0 {
+            screen.turn = screen.turned(n, &l.cfg);
+            let (w, h) = screen.turn.size();
+            l.resize(w, h, n % 2 == 1);
+        }
+    }
+    let mut spin: Option<Spin> = None;
+    let mut spins = vec![];
     let mut hands = touch::devices();
     let mut device = Device::new().map_err(|e| e.to_string())?;
     if !o.open_settings || !l.open_settings() {
@@ -376,7 +463,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
         l.show("setup", "");
     }
     // Nobody is logged in yet at the login screen, so nothing opens there.
-    let mut apps = if o.greeter { None } else { Server::new(screen.w, screen.h, scale, l.app_area()).inspect_err(|e| eprintln!("apps can't open: {e}")).ok() };
+    let mut apps = if o.greeter { None } else { Server::new(l.w, l.h, scale, l.app_area()).inspect_err(|e| eprintln!("apps can't open: {e}")).ok() };
     let file = o.state.join("settings.json");
     let written = || std::fs::metadata(&file).and_then(|m| m.modified()).ok();
     let mut saved = written();
@@ -397,7 +484,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     loop {
         let t = now();
         if SHOT.swap(false, std::sync::atomic::Ordering::Relaxed) {
-            let mut s = Surface::new(screen.w, screen.h);
+            let mut s = Surface::new(l.w, l.h);
             l.compose(&mut s);
             let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or("/tmp".into());
             if let Err(e) = s.save(&format!("{dir}/pshell.png")) {
@@ -431,9 +518,46 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
         if o.seconds.is_some_and(|s| t - 1.0 > s) || demo.as_ref().is_some_and(|d| d.next >= d.steps.len() && !moving) {
             break;
         }
+        if let Some(on) = &follows {
+            use std::sync::atomic::Ordering::Relaxed;
+            on.store(l.cfg.on("autoRotate") && !l.is_dark(), Relaxed);
+            let n = holding.load(Relaxed);
+            if n < 4 && l.cfg.on("autoRotate") && spin.is_none() && !waiting && l.calm() {
+                holding.store(u8::MAX, Relaxed);
+                // Nobody holds a phone upside down, and its camera would be in the way.
+                let n = if n == 2 && crate::launcher::cutout::depth(&l.cfg, screen.w, screen.h) > 0 { screen.turn.n } else { n };
+                if n != screen.turn.n {
+                    let (from, to) = (screen.turn, screen.turned(n, &l.cfg));
+                    let mut old = Surface::new(l.w, l.h);
+                    l.compose(&mut old);
+                    let (w, h) = to.size();
+                    l.resize(w, h, n % 2 == 1);
+                    screen.turn = to;
+                    for layer in &mut l.layers {
+                        let b = layer.s.bounds();
+                        layer.touch(b);
+                    }
+                    if let Some(a) = &mut apps {
+                        a.s.set_size(w, h);
+                    }
+                    let mut new = Surface::new(w, h);
+                    l.compose(&mut new);
+                    if !l.is_dark() {
+                        spin = Some(Spin::new(&old, &new, from, to));
+                    }
+                    if talk {
+                        eprintln!("{t:.2} turned to {n} in {:.0} ms", (now() - t) * 1000.0);
+                    }
+                    l.cfg.all.insert("turned".into(), n.into());
+                    (last, dirty) = (now(), true);
+                }
+            }
+        }
         for e in events.drain(..) {
             match e {
+                Event::Touch(..) if spin.is_some() => {}
                 Event::Touch(what, id, x, y) => {
+                    let (x, y) = screen.turn.touch(x, y);
                     if talk && what != Touch::Move {
                         eprintln!("{t:.2} {what:?} {id} {x:.0},{y:.0} {}", l.state());
                     }
@@ -548,16 +672,33 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
         } else if !waiting {
             let begin = Instant::now();
             let was = moving;
-            moving = l.tick(t, if was { (t - last).min(0.1) as f32 } else { 1.0 / 60.0 });
+            let moved = (t - last).min(0.1) as f32;
+            moving = l.tick(t, if was { moved } else { 1.0 / 60.0 });
             last = t;
-            if moving || was || dirty || l.layers.iter().any(|x| !x.damage.is_empty()) {
+            if let Some(s) = &mut spin {
+                s.step(if was { moved } else { 1.0 / 60.0 }, crate::motion::scale());
+                match screen.spin(s) {
+                    Ok(()) => waiting = true,
+                    Err(e) if e.raw_os_error() == Some(libc::EBUSY) => {}
+                    Err(e) => return Err(text(e)),
+                }
+                moving = true;
+                spins.push(begin.elapsed().as_secs_f64() * 1000.0);
+                if s.done() {
+                    if talk {
+                        eprintln!("{} frames of turning, {:.1} ms each, {:.1} at most", spins.len(), spins.iter().sum::<f64>() / spins.len() as f64, spins.iter().fold(0.0, |a: f64, b| a.max(*b)));
+                    }
+                    spins.clear();
+                    (spin, dirty) = (None, true);
+                }
+            } else if moving || was || dirty || l.layers.iter().any(|x| !x.damage.is_empty()) {
                 match screen.show(&mut l) {
                     Ok(()) => waiting = true,
                     Err(e) if e.raw_os_error() == Some(libc::EBUSY) => {}
                     Err(e) => return Err(text(e)),
                 }
                 dirty = false;
-                if moving && demo.is_some() {
+                if moving && (talk || demo.is_some()) {
                     work.push(begin.elapsed().as_secs_f64() * 1000.0);
                 } else {
                     seen = None;
@@ -585,7 +726,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                         a.s.frames_done();
                         drawn = now();
                     }
-                    if moving && demo.is_some() {
+                    if moving && (talk || demo.is_some()) {
                         if let Some(s) = seen {
                             steps.push(f.frame.wrapping_sub(s));
                         }

@@ -6,6 +6,10 @@ pub fn set_scale(s: f32) {
     SLOWER.store((s.clamp(0.0, 3.0) * 100.0) as u32, std::sync::atomic::Ordering::Relaxed);
 }
 
+pub fn scale() -> f32 {
+    SLOWER.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0
+}
+
 /// A spring that stops without swinging past its target.
 #[derive(Clone, Copy, Debug)]
 pub struct Spring {

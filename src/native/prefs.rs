@@ -43,9 +43,9 @@ const SEEDS: [(&str, u32); 10] = [
     ("Orange", 0xe37400), ("Red", 0xc5221f), ("Rose", 0xd81b60), ("Purple", 0x8e24aa), ("Indigo", 0x3f51b5),
 ];
 /// Quick settings tiles: name in the settings, name on the screen, glyph.
-const TILES: [(&str, &str, &str); 7] = [
+const TILES: [(&str, &str, &str); 8] = [
     ("wifi", "Wi-Fi", "wifi"), ("bluetooth", "Bluetooth", "bluetooth"), ("airplane", "Airplane mode", "flight"), ("dnd", "Do not disturb", "do_not_disturb_on"),
-    ("torch", "Torch", "bolt"), ("dark", "Dark theme", "dark_mode"), ("themed", "Themed icons", "palette"),
+    ("torch", "Torch", "bolt"), ("rotate", "Auto-rotate", "screen_rotation"), ("dark", "Dark theme", "dark_mode"), ("themed", "Themed icons", "palette"),
 ];
 /// Glyphs offered for an app's icon.
 const GLYPHS: [&str; 36] = [
@@ -62,6 +62,7 @@ fn page(name: &str) -> (&'static str, &'static [P]) {
             Pick("sleepAfter", "Sleep after the screen turns off", SLEEP),
             Switch("powerSleeps", "power_settings_new", "Sleep with the power button", "Otherwise it only turns the screen off"),
             Switch("tapToWake", "smartphone", "Touch to wake", "If the screen still feels touch while it is dark"),
+            Switch("autoRotate", "screen_rotation", "Auto-rotate", "Turn the picture with the device. Off keeps it as it is now."),
             Switch("dark", "dark_mode", "Dark theme", ""),
             Head("Text and motion"),
             Range("fontScale", "Text size", 0.8, 1.5, 0.05, Percent),

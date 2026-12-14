@@ -1145,3 +1145,41 @@ fn along_the_pill_to_the_last_app() {
     a.wait(0.6);
     assert!(a.l.recents.on);
 }
+
+#[test]
+fn the_device_is_turned() {
+    for (w, h) in [(412, 869), (1280, 800)] {
+        let mut a = launcher(w, h, 40, &[("cutout", "hole".into())]);
+        a.l.set_rotates();
+        let depth = cutout::depth(&a.l.cfg, w, h);
+        for id in ["", "calculator", "clock", "settings", "notes", "x3"] {
+            if !id.is_empty() {
+                a.l.launch(id);
+                a.l.window_ready(id);
+                a.wait(1.0);
+            }
+            for n in 0..4 {
+                assert!(a.l.calm());
+                let side = n % 2 == 0;
+                let (nw, nh) = if side { (h - depth, w) } else { (w, h) };
+                a.l.resize(nw, nh, side);
+                assert_eq!((a.l.w, a.l.h, a.l.d.cut.is_none()), (nw, nh, side));
+                a.wait(0.5);
+                let mut s = Surface::new(nw, nh);
+                a.l.compose(&mut s);
+                for i in 0..LAYERS {
+                    a.l.layers[i].damage.clear();
+                }
+                let front = a.l.front().map(|f| f.trim_start_matches('@').to_owned()).unwrap_or_default();
+                assert!(front == id || id == "settings", "{front} for {id}");
+                // Everything is still where a finger finds it.
+                assert!(a.l.placed.iter().all(|p| a.l.cell(p.1).h >= a.l.d.icon && p.1.row < a.l.d.rows as usize));
+            }
+            a.l.home();
+            a.swipe((a.l.w as f32 / 2.0, a.l.h as f32 - 2.0), (a.l.w as f32 / 2.0, a.l.h as f32 * 0.5));
+            a.wait(1.5);
+            a.l.home();
+            a.wait(1.0);
+        }
+    }
+}

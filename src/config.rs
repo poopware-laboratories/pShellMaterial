@@ -27,7 +27,7 @@ fn defaults() -> Map<String, Value> {
         "screenTimeout": 60, "sleepAfter": 0, "powerSleeps": false, "tapToWake": false, "lockOnStart": true, "lockNotes": true,
         "headsUp": true, "dnd": false, "sounds": true, "soundTheme": "", "muted": [], "notifiers": [], "themeApps": true, "island": true,
         "showMobile": true, "showSpeed": false, "language": "", "setupDone": false, "animScale": 1.0,
-        "backEdge": "both", "pill": true, "knowsRecents": false, "kbdHeight": 1.0, "kbdBorders": true,
+        "backEdge": "both", "pill": true, "knowsRecents": false, "autoRotate": true, "turned": 0, "kbdHeight": 1.0, "kbdBorders": true,
         "termSize": 13.0, "termKeys": true, "termColors": true, "termAuto": false,
         "tiles": ["wifi","mobile","bluetooth","dnd","torch","airplane","dark","themed","rotate"]
     });
@@ -78,8 +78,8 @@ impl Config {
 
     /// Whether a setting changes anything that is drawn.
     pub fn shows(key: &str) -> bool {
-        const UNSEEN: [&str; 19] = [
-            "screenTimeout", "sleepAfter", "powerSleeps", "tapToWake", "lockOnStart", "headsUp", "dnd", "sounds", "soundTheme", "muted", "notifiers", "themeApps", "language", "setupDone", "knowsRecents", "animScale", "termSize",
+        const UNSEEN: [&str; 21] = [
+            "screenTimeout", "sleepAfter", "powerSleeps", "tapToWake", "lockOnStart", "headsUp", "dnd", "sounds", "soundTheme", "muted", "notifiers", "themeApps", "language", "setupDone", "knowsRecents", "autoRotate", "turned", "animScale", "termSize",
             "termColors", "settingsPage",
         ];
         !UNSEEN.contains(&key)
