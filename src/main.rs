@@ -6,6 +6,7 @@ mod icons;
 mod kms;
 mod launcher;
 mod motion;
+mod native;
 mod surface;
 #[cfg(target_os = "linux")]
 mod system;
@@ -27,6 +28,8 @@ const HELP: &str = "pshell: a Trebuchet-like shell (so far: its launcher)
   --open-settings    open Settings at startup
   --settings-picture FILE   render and time the native overview offscreen
   --app-picture ID FILE     render settings, calculator or clock
+  --open WHAT        something for that app to show, such as a folder
+  --hand STEPS       what to do first: tap X,Y; hold X,Y; drag X,Y,X,Y; type TEXT; wait S
   --size WxH         size of that picture (default 1280x800)
   --seconds N        stop after this long (on a real screen)
   --demo             move by itself and measure the frames
@@ -38,6 +41,8 @@ pub struct Options {
     pub open_settings: bool,
     pub settings_picture: bool,
     pub native: String,
+    pub what: String,
+    pub hand: String,
     pub picture: Option<String>,
     pub size: (i32, i32),
     pub seconds: Option<f64>,
@@ -58,7 +63,7 @@ impl Options {
 fn options() -> Result<Options, String> {
     let home = std::env::var("HOME").unwrap_or_default();
     let state = std::env::var("XDG_STATE_HOME").unwrap_or(format!("{home}/.local/state"));
-    let mut o = Options { state: PathBuf::from(state).join("pshellmaterial"), scale: 0.0, picture: None, settings_picture: false, native: "settings".into(), open_settings: false, size: (1280, 800), seconds: None, demo: false, dry: false };
+    let mut o = Options { state: PathBuf::from(state).join("pshellmaterial"), scale: 0.0, picture: None, settings_picture: false, native: "settings".into(), what: String::new(), hand: String::new(), open_settings: false, size: (1280, 800), seconds: None, demo: false, dry: false };
     let mut a = std::env::args().skip(1);
     while let Some(k) = a.next() {
         let mut v = || a.next().ok_or(format!("{k} needs a value"));
@@ -66,9 +71,10 @@ fn options() -> Result<Options, String> {
             "--state" => o.state = v()?.into(),
             "--scale" => o.scale = v()?.parse().ok().filter(|s| (0.5..=6.0).contains(s)).ok_or("--scale must be between 0.5 and 6")?,
             "--open-settings" => o.open_settings = true,
+            "--open" => o.what = v()?,
+            "--hand" => o.hand = v()?,
             "--app-picture" => {
                 o.native = v()?;
-                if !matches!(o.native.as_str(),"settings"|"clock"|"calculator"){return Err("Unknown native app".into());}
                 o.settings_picture = true;
                 o.picture = Some(v()?);
             }
@@ -147,10 +153,10 @@ fn run() -> Result<(), String> {
         if o.settings_picture {
             l.set_system(launcher::System { brightness: Some(0.65), volume: Some(0.42), ..Default::default() });
             let start = std::time::Instant::now();
-            l.launch(&o.native);
+            l.show(&o.native, &o.what);
             if !l.front().is_some_and(|id|id.starts_with('@')) {return Err("Native layout unavailable at this size".into());}
             eprintln!("{} draw (shell already initialized): {:?}", o.native,start.elapsed());
-            for i in 1..=60 {l.tick(1.0+i as f64/60., 1./60.);}
+            hand(&mut l, &o.hand)?;
             let mut s = surface::Surface::new(l.w,l.h);
             l.compose(&mut s);
             return s.save(f).map_err(|e| e.to_string());
@@ -161,6 +167,56 @@ fn run() -> Result<(), String> {
     return kms::run(&o, cfg, apps);
     #[cfg(not(target_os = "linux"))]
     Err(format!("Only Linux has a screen to run on. Try --picture FILE.\n\n{HELP}"))
+}
+
+/// Plays a few steps, for pictures of something further in.
+fn hand(l: &mut Launcher, steps: &str) -> Result<(), String> {
+    use launcher::{Key, Touch};
+    let mut t = 1.0;
+    let mut wait = |l: &mut Launcher, s: f64| {
+        for _ in 0..(s * 60.0) as i32 {
+            t += 1.0 / 60.0;
+            l.tick(t, 1.0 / 60.0);
+            // In real time, because threads load things meanwhile.
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+        t
+    };
+    wait(l, 1.0);
+    for step in steps.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        let (what, with) = step.split_once(' ').unwrap_or((step, ""));
+        let n: Vec<f32> = with.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+        match (what, &n[..]) {
+            ("wait", [s]) => drop(wait(l, *s as f64)),
+            ("tap" | "hold", [x, y]) => {
+                let t = wait(l, 0.0);
+                l.finger(Touch::Down, 0, *x, *y, t);
+                let t = wait(l, if what == "tap" { 0.05 } else { 0.8 });
+                l.finger(Touch::Up, 0, *x, *y, t);
+                wait(l, 0.6);
+            }
+            ("drag", [x0, y0, x, y]) => {
+                let t = wait(l, 0.0);
+                l.finger(Touch::Down, 0, *x0, *y0, t);
+                for i in 1..=12 {
+                    let t = wait(l, 1.01 / 60.0);
+                    let k = i as f32 / 12.0;
+                    l.finger(Touch::Move, 0, x0 + (x - x0) * k, y0 + (y - y0) * k, t);
+                }
+                let t = wait(l, 0.0);
+                l.finger(Touch::Up, 0, *x, *y, t);
+                wait(l, 1.2);
+            }
+            ("type", _) => {
+                for c in with.chars() {
+                    l.typed(Key::Char(c));
+                }
+                wait(l, 0.3);
+            }
+            _ => return Err(format!("{step}: not a step")),
+        }
+    }
+    Ok(())
 }
 
 /// Saves what the launcher changed.
@@ -177,6 +233,14 @@ pub fn act(l: &Launcher, a: Action, dry: bool) {
 }
 
 fn main() {
+    // Only threads that work for an app may fail. Anything else ends the shell, so that it is started again.
+    let say = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        say(p);
+        if std::thread::current().name() != Some(native::WORK) {
+            std::process::abort();
+        }
+    }));
     if let Err(e) = run() {
         eprintln!("{e}");
         std::process::exit(1);

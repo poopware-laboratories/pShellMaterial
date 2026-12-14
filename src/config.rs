@@ -23,7 +23,7 @@ fn defaults() -> Map<String, Value> {
         "dock": ["phone", "messages", "firefox-esr", "org.mozilla.firefox", "firefox", "poopterm"],
         "homeAt": {}, "folders": {}, "themedIcons": true, "iconSize": 56, "iconShape": "circle", "cropIcons": true,
         "iconTheme": "", "icons": {}, "statusPad": 20, "clockPos": "left", "clockSeconds": false,
-        "cutout": "none", "batteryStyle": "pill", "showNotifIcons": true, "fontScale": 1.0,
+        "cutout": "none", "cutX": 0.5, "cutY": 8.0, "cutW": 24.0, "cutH": 24.0, "cutOutline": false, "batteryStyle": "pill", "showNotifIcons": true, "fontScale": 1.0,
         "backEdge": "both", "pill": true, "kbdHeight": 1.0, "kbdBorders": true,
         "termSize": 13.0, "termKeys": true, "termColors": true, "termAuto": false,
         "tiles": ["wifi","mobile","bluetooth","dnd","torch","airplane","dark","themed","rotate"]
@@ -34,7 +34,9 @@ fn defaults() -> Map<String, Value> {
 impl Config {
     pub fn load(file: &Path) -> Config {
         let mut all = defaults();
+        let mut cut = false;
         if let Some(Value::Object(saved)) = std::fs::read(file).ok().and_then(|d| serde_json::from_slice(&d).ok()) {
+            cut = saved.contains_key("cutout");
             for (k, v) in saved {
                 // A value of the wrong kind is as good as none.
                 if all.get(&k).is_none_or(|d| std::mem::discriminant(d) == std::mem::discriminant(&v)) {
@@ -42,7 +44,9 @@ impl Config {
                 }
             }
         }
-        Config { file: file.to_owned(), all }
+        let mut c = Config { file: file.to_owned(), all };
+        crate::launcher::cutout::settle(&mut c, cut);
+        c
     }
 
     /// Writes only these keys over what is in the file now: another program may have changed the rest.
@@ -64,6 +68,11 @@ impl Config {
         std::fs::rename(tmp, &self.file)
     }
 
+    /// The folder everything is kept in.
+    pub fn dir(&self) -> &Path {
+        self.file.parent().unwrap_or(Path::new("."))
+    }
+
     /// Only changes to painted content invalidate cached home layers.
     pub fn redraw_needed(&self, next: &Self) -> bool {
         defaults().keys().any(|key| self.all.get(key) != next.all.get(key))
@@ -76,6 +85,9 @@ impl Config {
     }
     pub fn int(&self, k: &str, lo: i64, hi: i64) -> i32 {
         self.all[k].as_f64().unwrap_or(lo as f64).clamp(lo as f64, hi as f64) as i32
+    }
+    pub fn num(&self, k: &str) -> f32 {
+        self.all[k].as_f64().unwrap_or(0.0) as f32
     }
     pub fn str(&self, k: &str) -> &str {
         self.all[k].as_str().unwrap_or("")

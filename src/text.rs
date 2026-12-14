@@ -77,6 +77,43 @@ impl Text {
         whole
     }
 
+    /// Where the lines of a longer text start and end, in bytes. Breaks between words, or inside one that is too long.
+    pub fn wrap(&mut self, text: &str, size: f32, weight: Weight, max: f32) -> Vec<(usize, usize)> {
+        let mut out = vec![];
+        let mut at = 0;
+        for part in text.split('\n') {
+            let end = at + part.len();
+            let mut from = at;
+            if self.shaped(part, size, weight).width > max {
+                let (mut x, mut pos) = (0.0, at);
+                for word in part.split_inclusive(' ') {
+                    let w = self.shaped(word, size, weight).width;
+                    let bare = self.shaped(word.trim_end(), size, weight).width;
+                    if x + bare > max && pos > from {
+                        out.push((from, pos));
+                        (from, x) = (pos, 0.0);
+                    }
+                    if bare > max {
+                        for (i, c) in word.char_indices() {
+                            let cw = self.shaped(c.encode_utf8(&mut [0; 4]), size, weight).width;
+                            if x + cw > max && pos + i > from {
+                                out.push((from, pos + i));
+                                (from, x) = (pos + i, 0.0);
+                            }
+                            x += cw;
+                        }
+                    } else {
+                        x += w;
+                    }
+                    pos += word.len();
+                }
+            }
+            out.push((from, end));
+            at = end + 1;
+        }
+        out
+    }
+
     fn shaped(&mut self, text: &str, size: f32, weight: Weight) -> Line {
         let mut sh = self.shape.builder(Self::font(&self.fonts, weight)).size(size).build();
         sh.add_str(text);

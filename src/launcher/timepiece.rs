@@ -98,7 +98,7 @@ impl Clock {
 impl Launcher {
     #[cfg(target_os = "linux")]
     pub fn clock_wait(&self) -> f64 {
-        if self.front() == Some(ID) && self.watch.tab == 2 && self.watch.start.is_some() { 0.1 } else { 1.0 }
+        if self.front() == Some(ID) && self.watch.tab == 2 && self.watch.start.is_some() { 0.1 } else { self.host_wait() }
     }
     pub(super) fn timepiece_tick(&mut self, t: f64) {
         if self.watch.end.is_some_and(|e| t >= e) {

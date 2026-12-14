@@ -436,6 +436,8 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 (Action::Back, Some(s)) => s.s.back(),
                 (Action::Home, Some(s)) => s.s.go_home(),
                 (Action::Change(c), _) => device.change(c),
+                (Action::Open(p), _) => crate::system::open_file(&p),
+                (Action::Run(a), _) => crate::system::start(&a),
                 (Action::NoteOpen(n), _) => device.note(n, true),
                 (Action::NoteGone(n), _) => device.note(n, false),
                 (a @ Action::Save(_), _) => {

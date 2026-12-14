@@ -2,7 +2,7 @@
 # Builds the shell as one file for 32-bit ARM, without NEON and with 16 double registers: Tegra 2 has no more.
 # Naming the processor instead (target-cpu=cortex-a9) would use registers that chip doesn't have.
 set -e
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 target=armv7-unknown-linux-musleabihf
 export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER="$(find "$(rustc --print sysroot)" -name rust-lld | head -1)"
 RUSTFLAGS="-C linker-flavor=ld.lld -C strip=none" cargo build --release --target $target

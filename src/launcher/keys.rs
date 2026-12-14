@@ -19,6 +19,8 @@ pub enum Typing {
     Settings,
     Search,
     App,
+    /// One of the shell's own apps.
+    Native,
 }
 
 pub struct Keys {
@@ -161,6 +163,9 @@ impl Launcher {
         if was == Typing::Search {
             self.draw_field();
         }
+        if was == Typing::Native {
+            self.host_blur();
+        }
     }
 
     pub(super) fn keys_touch(&mut self, what: Touch, id: i32, x: f32, y: f32) {
@@ -226,9 +231,10 @@ impl Launcher {
         }
     }
 
-    fn typed(&mut self, k: Key) {
+    pub fn typed(&mut self, k: Key) {
         match (self.keys.to, k) {
             (Typing::Settings, _) => self.settings_key(k),
+            (Typing::Native, _) => self.host_key(k),
             (Typing::App, _) => self.actions.push(Action::Type(k)),
             (Typing::Search, Key::Char(c)) => {
                 self.query.push(c);

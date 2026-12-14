@@ -43,6 +43,18 @@ fn read(p: &Path) -> String {
     std::fs::read_to_string(p).unwrap_or_default().trim().to_owned()
 }
 
+/// A program of its own, that nobody waits for.
+pub fn start(argv: &[String]) {
+    let Some((p, rest)) = argv.split_first() else { return };
+    match Command::new(p).args(rest).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+        Ok(mut c) => drop(std::thread::spawn(move || c.wait())),
+        Err(e) => eprintln!("{p}: {e}"),
+    }
+}
+pub fn open_file(p: &Path) {
+    start(&["xdg-open".into(), p.to_string_lossy().into_owned()]);
+}
+
 /// "Volume: 0.40 [MUTED]" as `wpctl` prints it.
 fn volume(text: &str) -> Option<f32> {
     let mut w = text.strip_prefix("Volume:")?.split_whitespace();

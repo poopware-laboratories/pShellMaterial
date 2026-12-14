@@ -8,3 +8,4 @@ vm/boot.log
 .DS_Store
 vm/Image
 vm/initramfs-linux.img
+/target/

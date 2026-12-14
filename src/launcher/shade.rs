@@ -78,7 +78,7 @@ impl Shade {
 }
 
 impl Launcher {
-    fn shade_wide(&self) -> bool {
+    pub(super) fn shade_wide(&self) -> bool {
         self.w > self.px(700.0)
     }
     /// Where its layer is when it is open.
@@ -129,7 +129,7 @@ impl Launcher {
         self.shade.card = Rect::new(0, 0, at.w, h);
         s.round_corners(self.shade.card, [if wide { r } else { 0.0 }, if wide { r } else { 0.0 }, r, r], solid(t.container));
         if let Some(g)=battery {
-            s.draw(&g,g.bounds(),at.w-px(20.)-g.w,(self.d.status-g.h)/2,1.);
+            s.draw(&g, g.bounds(), self.d.bar.right.1 - g.w, self.d.bar.middle - g.h / 2, 1.0);
         }
         let mut hits = vec![];
         let mut y = top;
@@ -245,6 +245,12 @@ impl Launcher {
         self.shade.notes.insert(0, n);
         self.shade.notes.truncate(50);
         self.notes_changed();
+    }
+    /// From one of our own apps.
+    pub(super) fn local_note(&mut self, app: &str, from: &str, title: &str, body: &str) {
+        // Counts down from the top, clear of the ids other programs get.
+        let id = self.shade.notes.iter().map(|n| n.id).filter(|i| *i > u32::MAX / 2 && *i < u32::MAX).min().unwrap_or(u32::MAX - 1) - 1;
+        self.note(Note { id, app: app.into(), from: from.into(), title: title.into(), body: body.into(), opens: !from.is_empty() });
     }
     pub fn note_gone(&mut self, id: u32) {
         self.shade.notes.retain(|o| o.id != id);

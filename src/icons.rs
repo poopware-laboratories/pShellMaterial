@@ -7,15 +7,14 @@ use crate::theme::Theme;
 use resvg::{tiny_skia, usvg};
 use std::path::{Path, PathBuf};
 
-/// `name: "svg path"` lines, shared with the Qt shell.
-const GLYPHS: &str = include_str!("../../qml/M3/Icons.js");
+const GLYPHS: &str = include_str!("../data/glyphs.txt");
 macro_rules! own {
-    ($($n:literal),*) => { &[$(($n, include_str!(concat!("../../qml/Icons/", $n, ".svg")))),*] };
+    ($($n:literal),*) => { &[$(($n, include_str!(concat!("../qml/Icons/", $n, ".svg")))),*] };
 }
 const OWN: &[(&str, &str)] = own!("calculator", "calendar", "clock", "files", "gallery", "messages", "notes", "phone", "settings");
 
-fn path(name: &str) -> Option<&'static str> {
-    GLYPHS.lines().find_map(|l| l.trim().strip_prefix(name)?.trim_start().strip_prefix(':')?.trim().strip_prefix('"')?.split('"').next())
+pub fn path(name: &str) -> Option<&'static str> {
+    GLYPHS.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(' '))
 }
 
 pub fn svg(text: &[u8], px: i32) -> Option<Surface> {

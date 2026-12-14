@@ -18,7 +18,9 @@ use std::collections::HashMap;
 
 mod battery;
 mod calculator;
+pub mod cutout;
 mod timepiece;
+mod host;
 mod keys;
 mod shade;
 mod settings;
@@ -38,8 +40,9 @@ pub enum Id {
     Shade,
     Level,
     List,
+    Fab,
 }
-pub const LAYERS: usize = 10;
+pub const LAYERS: usize = 11;
 
 /// A picture, and which part of it changed since the screen last took it.
 #[derive(Default)]
@@ -91,6 +94,9 @@ pub enum Action {
     /// For the app in front.
     Finger(Touch, i32, f32, f32),
     Type(Key),
+    /// A file, for whichever program it belongs to.
+    Open(std::path::PathBuf),
+    Run(Vec<String>),
     Back,
     /// No app is in front any more.
     Home,
@@ -162,6 +168,8 @@ enum Grip {
 
 struct Dims {
     status: i32,
+    bar: cutout::Bar,
+    cut: Option<cutout::Cut>,
     pages: Rect,
     cols: i32,
     rows: i32,
@@ -237,6 +245,7 @@ pub struct Launcher {
     shade: shade::Shade,
     system: System,
     window: Option<window::Window>,
+    hosts: host::Hosts,
     actions: Vec<Action>,
     /// How many pixels were drawn. Doesn't grow while something only moves.
     pub redraws: u64,
@@ -258,7 +267,7 @@ impl Launcher {
             page: Spring::new(0.0, 15.0, 0.5), sheet: Spring::new(0.0, 15.0, 0.5), roll: Roll::default(), letters: vec![], letter: None,
             stamped: false, square: false, flat: None, flat_left: 0, caught: false, over: Over::None, over_at: Rect::default(), over_from: (0.0, 0.0), zoom: Spring::new(1.0, 26.0, 0.004), grip: Grip::None, hit: Hit::Nothing,
             lit: None, down: (0.0, 0.0), last: (0.0, 0.0), from: 0.0, since: 0.0, edge: 0.0, speed: Speed::default(), clock: 0.0, carried: None,
-            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None,
+            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(),
             actions: vec![], redraws: 0,
         };
         for id in [Id::Base, Id::App, Id::Keys, Id::List] {
@@ -284,6 +293,7 @@ impl Launcher {
         self.draw_settings();
         self.draw_calculator();
         self.draw_clock();
+        self.host_again();
     }
 
     fn dims(w: i32, h: i32, k: f32, cfg: &Config) -> Dims {
@@ -295,13 +305,15 @@ impl Launcher {
         let sw = if wide { px(560.0).min(w - 2 * margin) } else { w - px(48.0) };
         let search = Rect::new((w - sw) / 2, h - px(if searching { 48.0 + 18.0 } else { 0.0 }), sw, px(if searching { 48.0 } else { 0.0 }));
         let dock = Rect::new(margin, search.y - icon - px(28.0), w - 2 * margin, icon + px(20.0));
-        let status = px(28.0);
+        let cut = cutout::of(cfg, w, h);
+        let bar = cutout::bar(cut, w, px(cfg.int("statusPad", 4, 60) as f32).min(w / 6), k);
+        let status = bar.height;
         let top = status + px(if !cfg.on("showGlance") { 12.0 } else if wide { 72.0 } else { 96.0 });
         let dots = dock.y - px(12.0);
         let cols = if wide { (w - px(24.0)) / px(112.0) } else { cfg.int("columns", 3, 6) };
         let dcols = if wide { ((w - 2 * margin) / px(118.0)).max(4) } else { cfg.int("drawerColumns", 3, 7) };
         let cell = icon + px(if cfg.on("labels") { 48.0 } else { 26.0 });
-        Dims { status, pages: Rect::new(0, top, w, dots - px(10.0) - top), cols, rows: cfg.int("rows", 3, 7), dock, search, dots, icon, head: status + px(84.0), dcols, cell, margin }
+        Dims { status, bar, cut, pages: Rect::new(0, top, w, dots - px(10.0) - top), cols, rows: cfg.int("rows", 3, 7), dock, search, dots, icon, head: status + px(84.0), dcols, cell, margin }
     }
 
     fn px(&self, v: f32) -> i32 {
@@ -457,34 +469,62 @@ impl Launcher {
 
     /// Clock, Wi-Fi and battery, at some height of a layer.
     fn status_on(&mut self, on: Id, at: i32, ink: u32, shade: bool) {
-        let pad = self.px(self.cfg.int("statusPad",4,60) as f32).min(self.w/6);
-        let y = at as f32 + self.d.status as f32 * 0.5 + 4.8 * self.k;
+        let bar = self.d.bar;
+        let shared = bar.left == bar.right;
+        let mid = at + bar.middle;
         let glyph = |name: &str, px: i32| icons::glyph(name, px, ink & 0xff_ffff);
         let bell = (self.cfg.on("showNotifIcons") && !self.shade.notes.is_empty()).then(|| glyph("notifications", self.px(15.0)));
         let wifi = self.wifi.then(|| glyph("wifi", self.px(16.0)));
-        let battery = self.battery.map(|(n, charging)| self.battery_icon(n,charging,ink));
+        let battery = self.battery.map(|(n, charging)| self.battery_icon(n, charging, ink));
+        let gap = (6.0 * self.k) as i32;
         let s = &mut self.layers[on as usize].s;
-        let mut right = self.w - pad;
-        let gap = (6. * self.k) as i32;
-        for g in [battery,wifi].into_iter().flatten() {
+        let mut right = bar.right.1;
+        // The clock goes before anything else when there is little room.
+        let least = bar.right.0 + if shared { (44.0 * self.k) as i32 } else { 0 };
+        for g in [battery, wifi].into_iter().flatten().filter(|g| bar.right.1 - g.w >= least) {
+            if right - g.w < least {
+                break;
+            }
             right -= g.w;
-            s.draw(&g,g.bounds(),right,at+(self.d.status-g.h)/2,1.);
+            s.draw(&g, g.bounds(), right, mid - g.h / 2, 1.0);
             right -= gap;
         }
-        let t = self.text.line(&self.now, 13.5 * self.k, Weight::Medium, (right-pad).max(1) as f32);
-        let tw=t.width.ceil() as i32;
-        let x=match self.cfg.str("clockPos") {
-            "center" if self.cfg.str("cutout")=="none" => ((self.w-tw)/2).min(right-tw).max(pad),
-            "right" => (right-tw).max(pad),
-            _=>pad,
+        let (from, to) = if shared { (bar.left.0, right) } else { bar.left };
+        let room = (to - from).max(1) as f32;
+        let mut t = self.text.line(&self.now, 13.5 * self.k, Weight::Medium, f32::MAX);
+        if t.width > room {
+            // Rather no seconds than half a time.
+            let short = self.now.splitn(3, ':').take(2).collect::<Vec<_>>().join(":");
+            t = self.text.line(&short, 13.5 * self.k, Weight::Medium, room);
+        }
+        let tw = t.width.ceil() as i32;
+        let x = match self.cfg.str("clockPos") {
+            // In the middle only where no camera is.
+            "center" if self.d.cut.is_none() || mid - at > self.d.bar.height / 2 + gap => ((self.w - tw) / 2).min(to - tw).max(from),
+            "right" if shared => (to - tw).max(from),
+            _ => from,
         };
-        self.text.draw_shaded(s, &t, x as f32, y, ink, shade);
-        if let Some(g)=bell {
-            let bx=if x==pad{x+tw+gap}else{pad};
-            if bx+g.w<=right && (x==pad || bx+g.w+gap<=x) {
-                s.draw(&g,g.bounds(),bx,at+(self.d.status-g.h)/2,1.);
+        self.text.draw_shaded(s, &t, x as f32, mid as f32 + 4.8 * self.k, ink, shade);
+        if let Some(g) = bell {
+            let bx = if x == from { x + tw + gap } else { from };
+            if bx + g.w <= to && (x == from || bx + g.w + gap <= x) {
+                s.draw(&g, g.bounds(), bx, mid - g.h / 2, 1.0);
             }
         }
+        if let (Some(c), true) = (self.d.cut, self.cfg.on("cutOutline")) {
+            self.outline(on, at, c);
+        }
+    }
+
+    /// A line around the camera, to line the settings up with the glass.
+    fn outline(&mut self, on: Id, at: i32, c: cutout::Cut) {
+        let n = (2.0 * self.k) as i32;
+        let r = Rect::new(c.x as i32 - n, at + c.y as i32 - n, c.w as i32 + 2 * n, c.h as i32 + 2 * n);
+        let hole = Rect::new(r.x + n, r.y + n, r.w - 2 * n, r.h - 2 * n);
+        let mut s = Surface::new(r.w, r.h);
+        s.round(s.bounds(), r.w.min(r.h) as f32 / 2.0, 0xffe5_3935);
+        s.round(Rect::new(n, n, hole.w, hole.h), hole.w.min(hole.h) as f32 / 2.0, 0xff00_0000);
+        self.layers[on as usize].s.draw(&s, s.bounds(), r.x, r.y, 1.0);
     }
 
     fn draw_status(&mut self) {
@@ -1017,6 +1057,7 @@ impl Launcher {
             Owner::App if self.front() == Some(timepiece::ID) => self.clock_touch(what,id,x,y),
             Owner::App if self.front() == Some(calculator::ID) => self.calc_touch(what,id,x,y),
             Owner::App if self.front() == Some(settings::PANEL) => self.settings_touch(what,id,x,y),
+            Owner::App if self.native_front() => self.host_touch(what, id, x, y),
             Owner::App => self.actions.push(Action::Finger(what, id, x, y)),
             Owner::Shell => self.touch(what, x, y, t),
         }
@@ -1380,7 +1421,7 @@ impl Launcher {
         }
         self.shade.open.step(dt);
         let others = self.keys_tick(dt) | self.window_tick(dt) | self.shade.open.moving();
-        let others = self.settings_tick(dt) | self.level_tick() | others;
+        let others = self.settings_tick(dt) | self.host_tick(dt) | self.level_tick() | others;
         let above = self.over != Over::None || self.shade.open.x > 0.0 || self.shade.level_until > self.clock;
         let flat = above && !self.page.moving() && self.grip != Grip::Pages && !self.opened();
         match (flat, self.flat.is_some()) {
@@ -1447,9 +1488,11 @@ impl Launcher {
         if self.settled() {
             let all = Rect::new(0, 0, w, h);
             let app=Put {id: Id::App, from: all, to: all};
-            if let Some(list)=self.settings_list() {
-                return [Some(app),Some(list),shade.or(level).or(keys)].into_iter().flatten().collect();
+            if let Some(list) = self.settings_list().or_else(|| self.host_list()) {
+                let top = shade.or(level).or(keys).or_else(|| self.host_fab());
+                return [Some(app), Some(list), top].into_iter().flatten().collect();
             }
+            let keys = keys.or_else(|| self.host_fab());
             return [Some(app), keys, shade.or(level)].into_iter().flatten().collect();
         }
         let mut out = self.home_scene();

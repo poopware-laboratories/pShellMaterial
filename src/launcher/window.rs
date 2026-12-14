@@ -43,7 +43,33 @@ impl Launcher {
     }
 
     pub(super) fn launch_from(&mut self, id: &str, from: Rect) {
-        self.open_window(id, from, matches!(id, "settings" | "calculator" | "clock") && self.w >= self.px(280.) && self.h >= self.px(310.));
+        self.open_with(id, from, "");
+    }
+
+    /// Opens one of our own apps with something to show in it.
+    pub fn show(&mut self, id: &str, what: &str) {
+        self.open_with(id, Rect::new(self.w / 2, self.h / 2, 1, 1), what);
+    }
+
+    /// `what`: something for one of our own apps to show.
+    pub(super) fn open_with(&mut self, id: &str, from: Rect, what: &str) {
+        let native = self.w >= self.px(280.) && self.h >= self.px(310.);
+        self.open_window(id, from, native && matches!(id, "settings" | "calculator" | "clock"));
+        if native && self.window.is_some() && !self.native_front() {
+            self.own_window(id, what);
+        }
+    }
+
+    /// Turns a window that was just opened into one of our own apps, if there is one for it.
+    fn own_window(&mut self, id: &str, what: &str) {
+        let Some(own) = self.host_open(id, what) else { return };
+        // It needs no program.
+        self.actions.retain(|a| !matches!(a, Action::Launch(_)));
+        self.actions.push(Action::Home);
+        if let Some(w) = self.window.as_mut() {
+            (w.id, w.ready) = (own.into(), true);
+        }
+        self.host_again();
     }
 
     pub(super) fn open_window(&mut self, id: &str, from: Rect, native: bool) {
@@ -99,10 +125,11 @@ impl Launcher {
         let (w, h, nav, st) = (self.w, self.h, self.nav(), self.d.status);
         let (back, ink) = (0xff00_0000 | self.theme.surface, 0xff00_0000 | self.theme.text);
         let g = icons::glyph("keyboard", self.px(18.0), self.theme.text_dim);
+        let native = self.native_front();
         let s = &mut self.layers[Id::App as usize].s;
         s.clear(Rect::new(0, 0, w, st), back);
         s.clear(Rect::new(0, h - nav, w, nav), back);
-        if !self.window.as_ref().is_some_and(|w| matches!(w.id.as_str(), settings::PANEL | calculator::ID | timepiece::ID)) { s.draw(&g, g.bounds(), w - (40.0 * self.k) as i32, h - nav + (nav - g.h) / 2, 0.8); }
+        if !native { s.draw(&g, g.bounds(), w - (40.0 * self.k) as i32, h - nav + (nav - g.h) / 2, 0.8); }
         self.draw_pill(Id::App, h - nav, ink);
         self.status_on(Id::App, 0, ink, false);
         self.drew(Id::App, Rect::new(0, 0, w, st));
@@ -144,7 +171,10 @@ impl Launcher {
     pub(super) fn window_touch(&mut self, what: Touch, x: f32, y: f32, t: f64) {
         let (h, nav, edge) = (self.h as f32, self.nav() as f32, self.edge_width());
         let (w, slop) = (self.w as f32, 12.0 * self.k);
-        if what==Touch::Down && y>=h-nav-4.*self.k {self.stamp_list();}
+        if what == Touch::Down && y >= h - nav - 4.0 * self.k {
+            self.stamp_list();
+            self.stamp_host();
+        }
         let Some(win) = self.window.as_mut() else { return };
         match what {
             Touch::Down => {
@@ -168,11 +198,11 @@ impl Launcher {
                         let go = if vy.abs() > 450.0 * self.k { vy < 0.0 } else { win.lift.x > h * 0.3 };
                         win.lift.go(if go { h } else { 0.0 }, -vy);
                     }
-                    Zone::Bottom if !matches!(win.id.as_str(), settings::PANEL | calculator::ID | timepiece::ID) && what == Touch::Up && x > w - 64.0 * self.k => {
+                    Zone::Bottom if !win.id.starts_with('@') && what == Touch::Up && x > w - 64.0 * self.k => {
                         if self.keys.to == Typing::App { self.hide_keys(false) } else { self.show_keys(Typing::App) }
                     }
                     Zone::Edge if dx.abs() > 40.0 * self.k => {
-                        if win.id == settings::PANEL { self.settings_back(); } else if win.id == calculator::ID || win.id == timepiece::ID { win.open.go(0.0,0.0) } else if self.keys.to == Typing::App { self.hide_keys(false) } else { self.actions.push(Action::Back) }
+                        if win.id == settings::PANEL { self.settings_back(); } else if win.id == calculator::ID || win.id == timepiece::ID { win.open.go(0.0,0.0) } else if win.id.starts_with('@') { self.host_back() } else if self.keys.to == Typing::App { self.hide_keys(false) } else { self.actions.push(Action::Back) }
                     }
                     _ => {}
                 }
@@ -194,8 +224,9 @@ impl Launcher {
     pub(super) fn window_leaves(&mut self) {
         let h = self.h as f32;
         if self.window.as_ref().is_some_and(|w| w.open.to == 0.0 || w.lift.to == h && w.lift.moving()) {
-            self.window = None;
             self.hide_keys(true);
+            self.host_left();
+            self.window = None;
             self.actions.push(Action::Home);
         }
     }
@@ -208,8 +239,9 @@ impl Launcher {
         w.lift.step(dt);
         let moving = w.open.moving() || w.lift.moving();
         if w.open.to == 0.0 && !w.open.moving() || w.lift.to == h && !w.lift.moving() {
-            self.window = None;
             self.hide_keys(true);
+            self.host_left();
+            self.window = None;
             self.actions.push(Action::Home);
         } else if was < 1.0 && w.open.x == 1.0 {
             // Below the app, everything is as home should be when it comes back.

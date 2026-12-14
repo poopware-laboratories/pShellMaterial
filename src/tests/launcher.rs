@@ -360,11 +360,10 @@ fn shade() {
 
 #[test]
 fn an_app_comes_and_goes() {
-    let mut a = launcher(1280, 800, 0, &[]);
-    let (x, y) = a.icon("files");
-    a.press(x, y);
+    let mut a = launcher(1280, 800, 1, &[]);
+    a.l.launch("x0");
     assert!(matches!(a.l.actions()[..], [Action::Launch(_)]));
-    a.l.window_ready("files");
+    a.l.window_ready("x0");
     a.wait(1.0);
     assert!(a.l.settled());
     // Two fingers reach it, the edges and the bars don't.
@@ -602,4 +601,48 @@ fn expressive_battery_states() {
         }
     }
     if let Ok(path)=std::env::var("PSHELL_BATTERY_PREVIEW"){sheet.save(&path).unwrap()}
+}
+
+/// Nothing may be drawn where the camera is: not on the home screen, not above an app, not in the panel.
+#[test]
+fn every_notch_stays_clear() {
+    let mut bad = vec![];
+    for (w, h, k) in [(720, 1600, 2.0), (1080, 2280, 3.0), (1080, 2400, 3.0), (1440, 3040, 4.0), (1170, 2532, 3.0), (1280, 800, 1.0)] {
+        for (i, (name, ..)) in cutout::PHONES.iter().enumerate().skip(1) {
+            for clock in ["left", "center", "right"] {
+                for battery in ["pill", "percent"] {
+                    let mut c = Config::load(Path::new("/nonexistent"));
+                    cutout::choose(&mut c, i);
+                    for (key, v) in [("clockPos", clock), ("batteryStyle", battery)] {
+                        c.all.insert(key.into(), v.into());
+                    }
+                    c.all.insert("clockSeconds".into(), true.into());
+                    let mut l = Launcher::new(w, h, k, c, crate::apps::all(false)).unwrap();
+                    l.set_time("23:58:58", "Wednesday", "23 September");
+                    l.set_status(Some((100, true)), true);
+                    l.note(Note { id: 1, app: "A".into(), from: String::new(), title: "B".into(), body: "C".into(), opens: false });
+                    let cut = l.d.cut.unwrap();
+                    let r = Rect::new(cut.x as i32, cut.y as i32, cut.w as i32, cut.h as i32).clip(&Rect::new(0, 0, w, h));
+                    let mut look = |what: &str, s: &Surface, plain: &dyn Fn(i32, i32) -> u32| {
+                        let n = (r.y..(r.y + r.h).min(s.h)).flat_map(|y| (r.x..r.x + r.w).map(move |x| (x, y))).filter(|&(x, y)| s.at(x, y) != plain(x, y)).count();
+                        if n > 0 {
+                            bad.push(format!("{name} {w}x{h} {what} clock {clock} battery {battery}: {n} pixels"));
+                        }
+                    };
+                    let wall = l.wall_under.clone().unwrap();
+                    look("home", &l.layers[0].s, &|x, y| wall.at(x, y));
+                    l.launch("calculator");
+                    let back = 0xff00_0000 | l.theme.surface;
+                    look("app", &l.layers[Id::App as usize].s, &|_, _| back);
+                    if !l.shade_wide() {
+                        l.draw_shade();
+                        let back = 0xff00_0000 | l.theme.container;
+                        look("panel", &l.layers[Id::Shade as usize].s, &|_, _| back);
+                    }
+                    assert!(l.app_area().y >= r.y + r.h, "{name}: apps start below the camera");
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} of them:\n{}", bad.len(), bad.join("\n"));
 }

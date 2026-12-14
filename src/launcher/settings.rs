@@ -36,6 +36,7 @@ pub(super) enum Control {
     Tile(&'static str),
     Radio(&'static str),
     Info,
+    Cutout,
 }
 use Control::*;
 #[derive(Default)]
@@ -131,7 +132,7 @@ impl Launcher {
                     .iter()
                     .filter(|(page, _, name, sub)| {
                         let tags = match *page {
-                            "StatusBar" => "battery percent number pill seconds time clock",
+                            "StatusBar" => "battery percent number pill seconds time clock notch camera cutout punch hole s10 island",
                             "Home" => "labels apps rows columns date glance",
                             "Display" => "font scale dark theme sleep",
                             "Colour" => "accent material theme background",
@@ -148,6 +149,8 @@ impl Launcher {
                     .collect();
             }
             "StatusBar" => vec![
+                Row("photo_camera", "Camera cutout", cutout::chosen(c).map_or("Moved by hand", |i| cutout::PHONES[i].0).into(), Cutout),
+                toggle("cutOutline", "Outline the cutout"),
                 cycle("batteryStyle", "Battery"),
                 toggle("clock24", "24-hour clock"),
                 cycle("clockPos", "Clock position"),
@@ -540,7 +543,7 @@ impl Launcher {
         self.actions.push(Action::Save(vec![key]));
         match key {
             "dark" | "themedIcons" | "seed" | "style" | "iconShape" | "iconSize" | "cropIcons" | "labels" | "showSearch"
-            | "showGlance" | "columns" | "drawerColumns" | "rows" => self.reload(),
+            | "showGlance" | "statusPad" | "columns" | "drawerColumns" | "rows" => self.reload(),
             _ => {
                 self.status_changed();
                 self.draw_settings();
@@ -622,6 +625,12 @@ impl Launcher {
                     key,
                     if self.cfg.all[key].is_number() { serde_json::from_str(value).unwrap() } else { value.into() },
                 );
+            }
+            Cutout => {
+                let next = cutout::chosen(&self.cfg).map_or(0, |i| (i + 1) % cutout::PHONES.len());
+                cutout::choose(&mut self.cfg, next);
+                self.actions.push(Action::Save(vec!["cutout", "cutX", "cutY", "cutW", "cutH"]));
+                self.reload();
             }
             Radio(key) => {
                 let (slot, change): (_, fn(bool) -> Change) = match key {
