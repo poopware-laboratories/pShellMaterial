@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the Arch Linux ARM disk for ./start. Run it as root on an arm64 Linux with
-# arch-install-scripts, gdisk, dosfstools, libarchive-tools, gnupg and qemu-utils:
+# arch-install-scripts, gdisk, dosfstools, libarchive-tools, gnupg, qemu-utils and Rust:
 #   build.sh PROJECT_FOLDER WORK_FOLDER [TIMEZONE [MIRROR]]        a mirror such as fl.us or de3
 # WORK_FOLDER holds ArchLinuxARM-aarch64-latest.tar.gz and its .sig; the disk ends up there too.
 set -euo pipefail
@@ -30,10 +30,8 @@ cp -r --no-preserve=ownership "$root"/boot.old/. "$root/boot/"; rm -rf "$root/bo
 rm -f "$root/etc/resolv.conf"; cp -L /etc/resolv.conf "$root/etc/resolv.conf"
 
 mkdir -p "$work/cache"; mount --bind "$work/cache" "$root/var/cache/pacman/pkg"      # keeps downloads for the next build
-install -d "$root/root/pkg"
-"$project/packaging/source.sh" "$root/root/pkg"; install -m644 "$project/packaging/arch/PKGBUILD" "$root/root/pkg/"
+BIN=$("$project/packaging/build.sh" arm64) DESTDIR=$root PREFIX=/usr PAM=system-auth "$project/packaging/install.sh"
 install -Dm600 "$project/vm/id_ed25519.pub" "$root/root/key.pub"
-[ -d "$work/terminal" ] && cp -r "$work/terminal" "$root/root/terminal"
 sed -i 's/^#\?ParallelDownloads.*/ParallelDownloads = 8/; s/^CheckSpace/#CheckSpace/; s/^#\?DisableSandbox$/DisableSandbox/' "$root/etc/pacman.conf"
 
 cat > "$root/root/setup.sh" <<'IN'
@@ -51,8 +49,7 @@ MODULES=(virtio_pci virtio_blk virtio_gpu virtio_input)
 HOOKS=(base systemd modconf kms keyboard block filesystems fsck)
 X
 get -Syu --noconfirm; get -S --noconfirm linux-aarch64      # later updates leave it alone: QEMU starts the copy made below
-get -S --noconfirm --needed --assume-installed linux-firmware pyside6 qt6-base qt6-declarative qt6-wayland qt6-virtualkeyboard qt6-svg qt6ct \
-  python-dbus python-gobject networkmanager modemmanager greetd fprintd bluez bluez-utils sudo openssh \
+get -S --noconfirm --needed --assume-installed linux-firmware qt6ct networkmanager modemmanager greetd fprintd bluez bluez-utils sudo openssh \
   mesa noto-fonts noto-fonts-emoji ttf-dejavu inter-font hicolor-icon-theme adwaita-icon-theme archlinux-wallpaper \
   pipewire pipewire-pulse wireplumber gtk3 gtk4 libadwaita firefox gnome-calculator mousepad make nano less fastfetch
 mkinitcpio -P
@@ -78,11 +75,6 @@ install -d -m700 -o phone -g phone /home/phone/.ssh
 install -m600 -o phone -g phone /root/key.pub /home/phone/.ssh/authorized_keys
 printf 'PasswordAuthentication no\nPermitRootLogin no\n' > /etc/ssh/sshd_config.d/10-keys.conf
 
-# The shell comes from its own Arch package.
-get -S --noconfirm --needed fakeroot debugedit binutils
-useradd -m builder; cp /root/pkg/* /home/builder/; chown -R builder /home/builder
-su builder -c 'cd && makepkg -d'
-pacman -U --noconfirm /home/builder/pshellmaterial-*.pkg.tar.*; userdel -r builder 2>/dev/null; rm -rf /root/pkg
 install -m644 /usr/share/doc/pshellmaterial/greetd.toml /etc/greetd/config.toml
 cat >> /etc/greetd/config.toml <<'X'
 
@@ -93,17 +85,10 @@ user = "phone"
 X
 usermod -aG video,input greeter; install -d -o greeter -g greeter /var/lib/pshellmaterial-greeter
 echo PSHELLMATERIAL_SCALE=1 >> /etc/environment
-if [ -d /root/terminal ]; then
-  install -d -o phone -g phone /home/phone/.local /home/phone/.local/share
-  cp -r /root/terminal /home/phone/.local/share/pshellmaterial; chown -R phone:phone /home/phone/.local
-  su phone -c 'cd /usr/share/pshellmaterial && python3 -B -c "
-from pshellmaterial.terminal import Terminal
-t = Terminal(); t._switch(t._versions()[-1]); print(\"terminal\", t.installed())"'
-fi
 systemctl disable systemd-networkd systemd-networkd-wait-online 2>/dev/null || true
 systemctl enable NetworkManager ModemManager bluetooth greetd sshd systemd-resolved
 systemctl set-default graphical.target
-rm -rf /root/setup.sh /root/key.pub /root/terminal
+rm -rf /root/setup.sh /root/key.pub
 IN
 arch-chroot "$root" env ZONE="$zone" MIRROR="$mirror" bash /root/setup.sh
 ln -sf /run/systemd/resolve/stub-resolv.conf "$root/etc/resolv.conf"

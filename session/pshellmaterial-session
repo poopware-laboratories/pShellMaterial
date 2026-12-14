@@ -1,5 +1,5 @@
 #!/bin/sh
-# Started by the login manager. PSHELLMATERIAL_DIR is where this repository is installed.
-cd "${PSHELLMATERIAL_DIR:-/usr/share/pshellmaterial}" || exit 1
+# Started by the login manager.
 export XDG_CURRENT_DESKTOP=pShellMaterial XDG_SESSION_TYPE=wayland
-exec dbus-run-session python3 -m pshellmaterial --session --scale "${PSHELLMATERIAL_SCALE:-2}"
+[ -z "${PSHELLMATERIAL_SCALE:-}" ] || set -- --scale "$PSHELLMATERIAL_SCALE" "$@"
+exec dbus-run-session @BIN@/pshellmaterial "$@"

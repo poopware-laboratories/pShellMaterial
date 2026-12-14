@@ -1,11 +1,11 @@
 #!/bin/bash
 # Starts the Arch Linux ARM test machine in a window.
 #   vm/start                phone, 412x840
-#   vm/start --tablet       1280x760, with the taskbar and floating windows
+#   vm/start --tablet       1280x760
 #   vm/start --size 900x700
 #   vm/start --headless     no window; reach it with vm/ssh
 #   vm/start -- ARGS        anything else for QEMU
-# vm/ssh opens a shell inside it, vm/sync copies your changes into it. Close the window or run `vm/ssh sudo poweroff` to stop.
+# vm/ssh opens a shell inside it, vm/sync builds the shell and puts it into it. Close the window or run `vm/ssh sudo poweroff` to stop.
 set -e
 here=$(cd "$(dirname "$0")" && pwd) size=412x840 kind=handset display="cocoa,zoom-to-fit=on"
 while [ $# -gt 0 ]; do

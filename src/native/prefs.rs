@@ -181,6 +181,7 @@ const MUTE: u16 = 23;
 const TEST: u16 = 24;
 const TERM: u16 = 25;
 const FINGER: u16 = 26;
+const SETUP: u16 = 60;
 
 #[derive(Default)]
 enum Ask {
@@ -490,6 +491,7 @@ impl Prefs {
             }
         }
         body.push(Item::Head("Start over".into()));
+        body.push(Item::row("smartphone", "Run the setup again", "Wi-Fi, colours, gestures and the lock", (SETUP, 0)));
         body.push(Item::row("restart_alt", if self.sure { "Tap again to reset every setting" } else { "Reset settings" }, "Colours, layout and icons. Notes, files and the lock stay.", (RESET, 0)));
     }
 
@@ -728,6 +730,7 @@ impl App for Prefs {
                     self.open.insert(f.name);
                 }
             }
+            SETUP => cx.out.push(Out::Go("setup", String::new())),
             RESET if self.sure => {
                 self.sure = false;
                 let keys = cx.cfg.reset();

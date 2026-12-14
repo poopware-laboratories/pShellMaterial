@@ -1,16 +1,16 @@
 #!/bin/sh
-# Starts the installed shell without a screen and fails on any QML or Python error.
+# Draws a few screens with the installed shell, which needs no display, and fails if one can't be drawn.
 set -u
-export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}" HOME="${HOME:-/tmp}"
-bad=0
-for mode in "" "--session" "--app settings" "--greeter --state /tmp/greeter"; do
-	# shellcheck disable=SC2086
-	timeout -k 5 "${SECONDS_EACH:-20}" dbus-run-session ${DBUS_CONFIG:+--config-file="$DBUS_CONFIG"} pshellmaterial $mode >/tmp/smoke.log 2>&1; rc=$?
-	# 124 and 143 (BusyBox) both mean it was still running when the time was up.
-	if { [ $rc -ne 124 ] && [ $rc -ne 143 ]; } || grep -Ei 'traceback|is not installed|is not a type|unavailable|referenceerror|typeerror|no module' /tmp/smoke.log; then
-		echo "FAIL ${mode:-preview} (exit $rc)"; tail -15 /tmp/smoke.log; bad=1
-	else
-		echo "ok   ${mode:-preview}"
-	fi
+out=$(mktemp -d) bad=0
+try() {
+	name=$1; shift
+	if pshellmaterial --state "$out/state" "$@" 2>"$out/log" && [ -s "$out/$name.png" ]; then echo "ok   $name"
+	else echo "FAIL $name"; tail -15 "$out/log"; bad=1; fi
+}
+try phone --size 1080x2400 --picture "$out/phone.png"
+try tablet --size 1280x800 --picture "$out/tablet.png"
+for app in settings setup calculator clock files notes calendar phone messages gallery; do
+	try $app --size 1080x2400 --app-picture $app "$out/$app.png"
 done
+rm -rf "$out"
 exit $bad

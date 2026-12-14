@@ -32,21 +32,30 @@ pub struct Line {
     weight: Weight,
 }
 
+/// A font the shell can use, the best first. Distributions put them in different folders.
 fn find(name: &str) -> Option<Vec<u8>> {
-    let mut places: Vec<PathBuf> = std::env::var_os("PSHELL_FONTS").map(PathBuf::from).into_iter().collect();
-    places.extend(["/usr/share/fonts/opentype/inter", "/usr/share/fonts/inter", "/usr/share/fonts/truetype/inter"].map(PathBuf::from));
-    places.iter().find_map(|d| std::fs::read(d.join(format!("Inter-{name}.otf"))).or_else(|_| std::fs::read(d.join(format!("Inter-{name}.ttf")))).ok())
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PSHELL_FONTS").map(PathBuf::from).into_iter().collect();
+    dirs.extend([home.join(".local/share/fonts"), "/usr/share/fonts".into(), "/usr/local/share/fonts".into(), "/run/current-system/sw/share/X11/fonts".into(), "/System/Library/Fonts/Supplemental".into()]);
+    let wanted = [format!("Inter-{name}.otf"), format!("Inter-{name}.ttf"), format!("NotoSans-{name}.ttf"), format!("NotoSans-{name}.otf"), "NotoSans-Regular.ttf".into(), "DejaVuSans.ttf".into(), "LiberationSans-Regular.ttf".into(), "Arial.ttf".into()];
+    let mut best: Option<(usize, PathBuf)> = None;
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                dirs.push(p);
+            } else if let Some(i) = wanted.iter().position(|w| e.file_name() == w.as_str()).filter(|i| best.as_ref().is_none_or(|b| *i <= b.0)) {
+                best = Some((i, p));
+            }
+        }
+    }
+    std::fs::read(best?.1).ok()
 }
 
 impl Text {
     pub fn new() -> Result<Text, String> {
-        let spare = || {
-            ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf"]
-                .iter()
-                .find_map(|f| std::fs::read(f).ok())
-        };
         let load = |name: &str| {
-            let data = find(name).or_else(spare).ok_or("no font found: install fonts-inter")?;
+            let data = find(name).ok_or("no font found: install Inter, Noto Sans or DejaVu Sans")?;
             let key = FontRef::from_index(&data, 0).ok_or("the font can't be read")?.key;
             Ok::<_, String>(Font { data, key })
         };

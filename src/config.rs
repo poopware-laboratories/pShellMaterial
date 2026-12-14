@@ -88,7 +88,9 @@ impl Config {
     pub fn reset(&mut self) -> Vec<&'static str> {
         static ALL: std::sync::OnceLock<Map<String, Value>> = std::sync::OnceLock::new();
         let all = ALL.get_or_init(defaults);
+        let met = self.on("setupDone");
         self.all.extend(all.clone());
+        self.all.insert("setupDone".into(), met.into());
         crate::launcher::cutout::settle(self, false);
         all.keys().map(String::as_str).collect()
     }

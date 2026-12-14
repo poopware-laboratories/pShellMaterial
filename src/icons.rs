@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 const GLYPHS: &str = include_str!("../data/glyphs.txt");
 macro_rules! own {
-    ($($n:literal),*) => { &[$(($n, include_str!(concat!("../qml/Icons/", $n, ".svg")))),*] };
+    ($($n:literal),*) => { &[$(($n, include_str!(concat!("../data/icons/", $n, ".svg")))),*] };
 }
 const OWN: &[(&str, &str)] = own!("calculator", "calendar", "clock", "files", "gallery", "messages", "notes", "phone", "settings");
 

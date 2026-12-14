@@ -1,7 +1,9 @@
 #!/bin/sh
-# Copies the shell from this checkout into the running test machine and restarts it there.
+# Builds the shell from this checkout, puts it into the running test machine and restarts it there.
 set -e
 cd "$(dirname "$0")/.."
-COPYFILE_DISABLE=1 tar cz --no-xattrs --exclude __pycache__ --exclude .DS_Store pshellmaterial qml |
-	vm/ssh 'sudo rm -rf /usr/share/pshellmaterial/* && sudo tar xz --no-same-owner -C /usr/share/pshellmaterial && sudo chmod -R a+rX /usr/share/pshellmaterial && sudo rm -f /run/greetd.run && sudo systemctl restart greetd'
+root=$(mktemp -d); trap 'rm -rf "$root"' EXIT
+BIN=$(packaging/build.sh arm64) DESTDIR=$root PREFIX=/usr PAM=system-auth packaging/install.sh
+COPYFILE_DISABLE=1 tar cz --no-xattrs -C "$root" usr etc |
+	vm/ssh 'sudo rm -rf /usr/share/pshellmaterial && sudo tar xz --no-same-owner --keep-directory-symlink -C / && sudo rm -f /run/greetd.run && sudo systemctl restart greetd'
 echo "Updated."

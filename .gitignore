@@ -1,11 +1,10 @@
-.preview/
-__pycache__/
-dist/
+/target/
+/dist/
 result
+__pycache__/
+.DS_Store
 vm/arch.qcow2
 vm/id_ed25519*
 vm/boot.log
-.DS_Store
 vm/Image
 vm/initramfs-linux.img
-/target/

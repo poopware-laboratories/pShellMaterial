@@ -1,11 +1,12 @@
 #!/bin/sh
-# Builds dist/pshellmaterial-VERSION-1.noarch.rpm. Needs rpmbuild.
+# Builds dist/pshellmaterial-VERSION-1.ARCH.rpm: packaging/build-rpm.sh [x86_64 | aarch64]
+# Needs Rust and rpmbuild. BIN= takes a program that is already built.
 set -eu
 cd "$(dirname "$0")/.."
-version=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' pshellmaterial/brand.py)
+arch=${1:-$(uname -m)}
+BIN=$(realpath "${BIN:-$(packaging/build.sh "$arch")}"); export BIN
 top=$(mktemp -d); trap 'rm -rf "$top"' EXIT
-mkdir -p "$top/SOURCES" "$top/pshellmaterial-$version" dist
-cp -r LICENSE README.md packaging pshellmaterial qml session "$top/pshellmaterial-$version/"
-tar czf "$top/SOURCES/pshellmaterial-$version.tar.gz" -C "$top" "pshellmaterial-$version"
-rpmbuild -bb --define "_topdir $top" --define "_rpmdir $top/out" packaging/rpm/pshellmaterial.spec
-cp "$top"/out/noarch/*.rpm dist/
+mkdir -p dist
+rpmbuild -bb --target "$arch" --define "_topdir $top" --define "_rpmdir $top/out" --define "here $PWD" \
+	--define "version_ $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)" packaging/rpm/pshellmaterial.spec
+cp "$top/out/$arch"/*.rpm dist/

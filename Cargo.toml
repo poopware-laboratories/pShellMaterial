@@ -1,8 +1,9 @@
 [package]
 name = "pshell"
-version = "0.1.0"
+version = "26.12.1"
 edition = "2024"
 license = "AGPL-3.0-or-later"
+repository = "https://github.com/poopware-laboratories/pShellMaterial"
 description = "A Trebuchet-like shell for Linux phones and tablets"
 
 [dependencies]

@@ -1,33 +1,27 @@
-{ lib, stdenvNoCC, python3, qt6, dbus, makeWrapper }:
-let
-  python = python3.withPackages (p: [ p.pyside6 p.dbus-python p.pygobject3 ]);
-in
-stdenvNoCC.mkDerivation {
+{ lib, rustPlatform, dbus, inter, makeWrapper }:
+rustPlatform.buildRustPackage {
   pname = "pshellmaterial";
-  version = "26.12.0";
+  version = "26.12.1";
   src = lib.cleanSource ../..;
-  nativeBuildInputs = [ qt6.wrapQtAppsHook makeWrapper ];
-  buildInputs = [ python qt6.qtbase qt6.qtdeclarative qt6.qtwayland qt6.qtvirtualkeyboard qt6.qtsvg ];
-  dontBuild = true;
+  cargoLock.lockFile = ../../Cargo.lock;
+  nativeBuildInputs = [ makeWrapper ];
+  doCheck = false; # run by the tests job
   installPhase = ''
     runHook preInstall
     patchShebangs packaging
-    PREFIX=$out SYSCONFDIR=$out/etc PAM=login packaging/install.sh
+    BIN=$(find target -path '*release/pshell' -type f | head -1) PREFIX=$out SYSCONFDIR=$out/etc PAM=login packaging/install.sh
     runHook postInstall
   '';
-  preFixup = ''
-    qtWrapperArgs+=(--prefix PATH : ${lib.makeBinPath [ python dbus ]})
-  '';
-  dontWrapQtApps = true;      # the hook only finds compiled programs; these are scripts
   postFixup = ''
-    wrapQtApp $out/bin/pshellmaterial
-    wrapQtApp $out/bin/pshellmaterial-session
+    wrapProgram $out/bin/pshellmaterial --prefix PATH : ${lib.makeBinPath [ dbus ]} \
+      --set-default PSHELL_FONTS ${inter}/share/fonts --set-default PSHELL_WALLPAPERS $out/share/pshellmaterial/wallpapers
+    wrapProgram $out/bin/pshellmaterial-session --prefix PATH : ${lib.makeBinPath [ dbus ]}
   '';
   passthru.providedSessions = [ "pshellmaterial" ];
   meta = {
     description = "Android-style Material 3 shell for Linux phones and tablets";
     homepage = "https://github.com/poopware-laboratories/pShellMaterial";
-    license = with lib.licenses; [ agpl3Plus asl20 ];
+    license = with lib.licenses; [ agpl3Plus gpl3Only asl20 ];
     platforms = lib.platforms.linux;
     mainProgram = "pshellmaterial";
   };

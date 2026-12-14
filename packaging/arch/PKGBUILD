@@ -1,14 +1,15 @@
 # Maintainer: Poopware Laboratories <poopware-laboratories@users.noreply.github.com>
 # Build and install: makepkg -si
 pkgname=pshellmaterial
-pkgver=26.12.0
+pkgver=26.12.1
 pkgrel=1
 pkgdesc='Android-style Material 3 shell for Linux phones and tablets'
-arch=('any')
+arch=('x86_64' 'aarch64' 'armv7h')
 url='https://github.com/poopware-laboratories/pShellMaterial'
-license=('AGPL-3.0-or-later' 'Apache-2.0')
-depends=('python' 'pyside6' 'python-dbus' 'python-gobject' 'dbus' 'qt6-base' 'qt6-declarative'
-	'qt6-wayland' 'qt6-virtualkeyboard' 'qt6-svg' 'hicolor-icon-theme')
+license=('AGPL-3.0-or-later' 'GPL-3.0-only' 'Apache-2.0')
+depends=('dbus' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'ttf-font')
+makedepends=('cargo')
+options=('!lto')
 optdepends=('networkmanager: Wi-Fi'
 	'modemmanager: calls, messages and mobile data'
 	'greetd: several users and a login screen'
@@ -21,9 +22,13 @@ backup=('etc/pam.d/pshellmaterial')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 
+build() {
+	cd "pShellMaterial-$pkgver"
+	CARGO_TARGET_DIR=target cargo build --release --locked
+}
+
 package() {
 	cd "pShellMaterial-$pkgver"
-	DESTDIR="$pkgdir" PREFIX=/usr PAM=system-auth packaging/install.sh
-	python -m compileall -q -s "$pkgdir" -p / "$pkgdir/usr/share/pshellmaterial/pshellmaterial"
+	BIN=target/release/pshell DESTDIR="$pkgdir" PREFIX=/usr PAM=system-auth packaging/install.sh
 	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

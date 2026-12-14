@@ -12,57 +12,89 @@ permissions:
 
 env:
   SMOKE: packaging/smoke.sh
+  CARGO_TERM_COLOR: never
 
 jobs:
   tests:
     runs-on: ubuntu-latest
-    container: debian:sid
     steps:
       - uses: actions/checkout@v7
       - run: |
-          apt-get update
-          apt-get install -y --no-install-recommends python3 python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtqml \
-            python3-pyside6.qtquick python3-pyside6.qtsvg python3-pyside6.qtwidgets python3-pyside6.qtnetwork python3-dbus python3-gi \
-            shellcheck openssl
-      - run: QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests
-      - run: shellcheck packaging/*.sh session/pshellmaterial session/pshellmaterial-session vm/start vm/ssh vm/build.sh vm/sync run
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-inter python3-dbus python3-gi dbus shellcheck
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - run: cargo test --locked --config profile.test.opt-level=1
+      # The tests against pretend system services: a modem, a fingerprint reader, a music player.
+      - run: dbus-run-session -- sh -c 'DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS FAKES=$PWD/tests/fakes.py cargo test --locked --config profile.test.opt-level=1 with_ -- --ignored --test-threads=1'
+      - run: tools/licences.py --check
+      - run: shellcheck packaging/*.sh session/pshellmaterial-session vm/start vm/ssh vm/build.sh vm/sync
 
-  deb:
+  # One static file per processor, for the packages that don't build their own.
+  program:
+    runs-on: ubuntu-latest
     strategy:
       matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm]
-        debian: ['trixie', 'sid']
-    runs-on: ${{ matrix.runner }}
-    container: debian:${{ matrix.debian }}
+        arch: [amd64, arm64, armhf]
     steps:
       - uses: actions/checkout@v7
-      - run: packaging/build-deb.sh
       - run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf
+          cp "$(packaging/build.sh ${{ matrix.arch }})" pshell-${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with: { name: 'program-${{ matrix.arch }}', path: 'pshell-*' }
+
+  deb:
+    needs: program
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+          - { runner: ubuntu-latest, arch: armhf }
+    runs-on: ${{ matrix.runner }}
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: 'program-${{ matrix.arch }}' }
+      - run: BIN=pshell-${{ matrix.arch }} packaging/build-deb.sh ${{ matrix.arch }}
+      - if: matrix.arch != 'armhf'
+        run: |
           apt-get update
           apt-get install -y --no-install-recommends ./dist/*.deb
           $SMOKE
       - uses: actions/upload-artifact@v7
-        if: matrix.runner == 'ubuntu-latest' && matrix.debian == 'trixie'
-        with: { name: deb, path: dist/*.deb }
+        with: { name: 'deb-${{ matrix.arch }}', path: dist/*.deb }
 
   rpm:
-    runs-on: ubuntu-latest
+    needs: program
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: x86_64, program: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64, program: arm64 }
+    runs-on: ${{ matrix.runner }}
     container: fedora:latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: 'program-${{ matrix.program }}' }
       - run: |
           dnf install -y rpm-build
-          packaging/build-rpm.sh
+          BIN=pshell-${{ matrix.program }} packaging/build-rpm.sh ${{ matrix.arch }}
           dnf install -y --setopt=install_weak_deps=False dist/*.rpm
           $SMOKE
       - uses: actions/upload-artifact@v7
-        with: { name: rpm, path: dist/*.rpm }
+        with: { name: 'rpm-${{ matrix.arch }}', path: dist/*.rpm }
 
   arch:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-      - run: pacman -Syu --noconfirm --needed base-devel git
+      - run: pacman -Syu --noconfirm --needed base-devel git rust inter-font
       - uses: actions/checkout@v7
       - run: |
           useradd -m builder
@@ -76,12 +108,17 @@ jobs:
         with: { name: arch, path: dist/*.pkg.tar.* }
 
   alpine:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
-      - run: docker run --rm -v "$PWD:/w" -w /w alpine:edge sh packaging/build-apk.sh
+      - run: |
+          docker run --rm -v "$PWD:/w" -w /w alpine:edge sh packaging/build-apk.sh
+          cd dist && for f in *.apk; do sudo mv "$f" "${f%.apk}.$(uname -m).apk"; done
       - uses: actions/upload-artifact@v7
-        with: { name: alpine, path: dist/*.apk }
+        with: { name: 'alpine-${{ matrix.runner }}', path: dist/*.apk }
 
   nix:
     runs-on: ubuntu-latest
@@ -90,9 +127,7 @@ jobs:
       - run: git clone --depth 1 "https://github.com/$GITHUB_REPOSITORY" /src && cd /src && git fetch --depth 1 origin "$GITHUB_SHA" && git checkout -q "$GITHUB_SHA"
       - run: |
           cd /src && nix --extra-experimental-features 'nix-command flakes' build -L
-          DBUS_CONFIG=$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths nixpkgs#dbus.out)/share/dbus-1/session.conf
-          export DBUS_CONFIG
-          nix --extra-experimental-features 'nix-command flakes' shell .#default nixpkgs#dbus nixpkgs#gnugrep -c sh $SMOKE
+          nix --extra-experimental-features 'nix-command flakes' shell .#default -c sh $SMOKE
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -105,7 +140,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { path: dist, merge-multiple: true }
       - run: |
-          test "v$(sed -n 's/^VERSION = "\(.*\)"/\1/p' pshellmaterial/brand.py)" = "$GITHUB_REF_NAME"
+          test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)" = "$GITHUB_REF_NAME"
+          rm -f dist/pshell-*
           (cd dist && sha256sum -- * > SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" dist/* --title "pShellMaterial ${GITHUB_REF_NAME#v}" --generate-notes
         env:

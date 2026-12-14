@@ -370,7 +370,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     if !o.open_settings || !l.open_settings() {
         device.change(Change::Refresh);
     }
-    if !o.greeter && !o.open_settings && !l.cfg.on("setupDone") {
+    if !o.greeter && !o.open_settings && !l.cfg.on("setupDone") && matches!(std::env::var("PSHELLMATERIAL_SKIP_SETUP").as_deref(), Err(_) | Ok("" | "0")) {
         l.show("setup", "");
     }
     // Nobody is logged in yet at the login screen, so nothing opens there.
