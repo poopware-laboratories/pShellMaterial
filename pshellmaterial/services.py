@@ -352,7 +352,9 @@ class Power(QObject):
 
     def _power_key(self, down):
         if down:
-            self._was_on = self._on and time.monotonic() - self._woke > 1      # not the press that just woke it
+            # Not the press that just woke it. That one can come late: redrawing the screen goes first, and takes seconds on a slow device.
+            self._was_on = self._on and time.monotonic() - self._woke > 5
+            self._woke = -9.0
             if not self._on:
                 self.setScreen(True)
             self._hold.start()

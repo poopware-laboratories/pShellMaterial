@@ -1,0 +1,389 @@
+//! The real screen. Each layer of the launcher becomes a plane of the display controller where that is
+//! possible; where it isn't, the processor puts them together.
+
+use crate::launcher::{LAYERS, Launcher, Put, Touch};
+use crate::surface::{Rect, Surface};
+use crate::touch::{self, Event};
+use crate::{Options, act, apps::App, clock, config::Config};
+use drm::buffer::{Buffer, DrmFourcc};
+use drm::control::{AtomicCommitFlags as Flags, Device as _, Event as Flip, PlaneType, atomic::AtomicModeReq, connector, crtc, dumbbuffer::DumbBuffer, framebuffer, plane, property};
+use drm::{ClientCapability, Device as _};
+use std::collections::HashMap;
+use std::fs::File;
+use std::io;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::time::Instant;
+
+struct Card(File);
+impl AsFd for Card {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+impl drm::Device for Card {}
+impl drm::control::Device for Card {}
+
+type Props = HashMap<String, property::Handle>;
+
+struct Plane {
+    id: plane::Handle,
+    props: Props,
+}
+
+struct Picture {
+    buffer: DumbBuffer,
+    fb: framebuffer::Handle,
+}
+
+struct Screen {
+    card: Card,
+    w: i32,
+    h: i32,
+    crtc: crtc::Handle,
+    planes: Vec<Plane>,
+    /// The display controller wants colours that aren't multiplied with their opacity.
+    straight: bool,
+    /// Layers as planes. Off when the hardware refuses.
+    layered: bool,
+    pictures: [Option<Picture>; LAYERS],
+    whole: Vec<Picture>,
+    front: usize,
+}
+
+fn text(e: impl std::fmt::Display) -> String {
+    format!("screen: {e}")
+}
+
+impl Screen {
+    fn open() -> Result<Screen, String> {
+        let mut last = "no screen found".to_string();
+        for i in 0..4 {
+            let Ok(f) = File::options().read(true).write(true).open(format!("/dev/dri/card{i}")) else { continue };
+            match Self::on(Card(f)) {
+                Ok(s) => return Ok(s),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
+    fn on(card: Card) -> Result<Screen, String> {
+        card.set_client_capability(ClientCapability::UniversalPlanes, true).map_err(text)?;
+        card.set_client_capability(ClientCapability::Atomic, true).map_err(text)?;
+        let res = card.resource_handles().map_err(text)?;
+        let con = res.connectors().iter().filter_map(|c| card.get_connector(*c, false).ok()).find(|c| c.state() == connector::State::Connected && !c.modes().is_empty()).ok_or("nothing is connected")?;
+        let mode = con.modes()[0];
+        // Stay with the controller that shows the picture now, if there is one.
+        let now = con.current_encoder().and_then(|e| card.get_encoder(e).ok()).and_then(|e| e.crtc());
+        let crtc = now.or_else(|| con.encoders().iter().filter_map(|e| card.get_encoder(*e).ok()).flat_map(|e| res.filter_crtcs(e.possible_crtcs())).next()).ok_or("nothing drives this screen")?;
+        let named = |card: &Card, set: drm::control::PropertyValueSet| -> Result<HashMap<String, (property::Handle, u64)>, String> {
+            Ok(set.iter().filter_map(|(&id, &v)| Some((card.get_property(id).ok()?.name().to_str().ok()?.to_owned(), (id, v)))).collect())
+        };
+        let mut planes = vec![];
+        for id in card.plane_handles().map_err(text)? {
+            let info = card.get_plane(id).map_err(text)?;
+            if !res.filter_crtcs(info.possible_crtcs()).contains(&crtc) {
+                continue;
+            }
+            let p = named(&card, card.get_properties(id).map_err(text)?)?;
+            let kind = p.get("type").map_or(0, |t| t.1);
+            if kind != PlaneType::Cursor as u32 as u64 {
+                planes.push((kind != PlaneType::Primary as u32 as u64, Plane { id, props: p.into_iter().map(|(k, v)| (k, v.0)).collect() }));
+            }
+        }
+        planes.sort_by_key(|p| p.0);
+        let planes: Vec<Plane> = planes.into_iter().map(|p| p.1).collect();
+        if planes.is_empty() {
+            return Err("the screen has no planes".into());
+        }
+        let driver = card.get_driver().map(|d| d.name().to_string_lossy().into_owned()).unwrap_or_default();
+        let (w, h) = (mode.size().0 as i32, mode.size().1 as i32);
+        let layered = planes.len() >= 3 && std::env::var_os("PSHELL_NO_PLANES").is_none();
+        let mut s = Screen { w, h, crtc, planes, straight: driver == "tegra", layered, card, pictures: Default::default(), whole: vec![], front: 0 };
+        for _ in 0..2 {
+            let p = s.picture(w, h, true)?;
+            s.whole.push(p);
+        }
+        // Light the screen with an empty picture; everything after this only changes planes.
+        let mut r = AtomicModeReq::new();
+        let cp = named(&s.card, s.card.get_properties(con.handle()).map_err(text)?)?;
+        let rp = named(&s.card, s.card.get_properties(crtc).map_err(text)?)?;
+        let blob = s.card.create_property_blob(&mode).map_err(text)?;
+        r.add_property(con.handle(), cp.get("CRTC_ID").ok_or("no CRTC_ID")?.0, property::Value::CRTC(Some(crtc)));
+        r.add_property(crtc, rp.get("MODE_ID").ok_or("no MODE_ID")?.0, blob);
+        r.add_property(crtc, rp.get("ACTIVE").ok_or("no ACTIVE")?.0, property::Value::Boolean(true));
+        let all = Rect::new(0, 0, w, h);
+        s.plane(&mut r, 0, Some((s.whole[0].fb, all, all)))?;
+        for i in 1..s.planes.len() {
+            s.plane(&mut r, i, None)?;
+        }
+        s.card.atomic_commit(Flags::ALLOW_MODESET, r).map_err(|e| format!("can't take over the screen: {e}"))?;
+        eprintln!("{driver} {w}x{h}, {} planes, {}", s.planes.len(), if s.layered { "layers in hardware" } else { "layers put together by the processor" });
+        Ok(s)
+    }
+
+    fn picture(&self, w: i32, h: i32, opaque: bool) -> Result<Picture, String> {
+        let buffer = self.card.create_dumb_buffer((w as u32, h as u32), DrmFourcc::Argb8888, 32).map_err(|e| format!("no memory for a {w}x{h} layer: {e}"))?;
+        let fb = self.card.add_framebuffer(&buffer, if opaque { 24 } else { 32 }, 32).map_err(text)?;
+        Ok(Picture { buffer, fb })
+    }
+
+    fn plane(&self, r: &mut AtomicModeReq, i: usize, show: Option<(framebuffer::Handle, Rect, Rect)>) -> Result<(), String> {
+        let p = &self.planes[i];
+        let mut set = |k: &str, v: property::Value<'static>| p.props.get(k).map(|id| r.add_property(p.id, *id, v)).ok_or(format!("the screen has no {k}"));
+        let Some((fb, from, to)) = show else {
+            set("FB_ID", property::Value::Framebuffer(None))?;
+            return set("CRTC_ID", property::Value::CRTC(None));
+        };
+        let u = property::Value::UnsignedRange;
+        set("FB_ID", property::Value::Framebuffer(Some(fb)))?;
+        set("CRTC_ID", property::Value::CRTC(Some(self.crtc)))?;
+        for (k, v) in [("SRC_X", from.x), ("SRC_Y", from.y), ("SRC_W", from.w), ("SRC_H", from.h)] {
+            set(k, u((v as u64) << 16))?;
+        }
+        for (k, v) in [("CRTC_X", to.x), ("CRTC_Y", to.y)] {
+            set(k, property::Value::SignedRange(v as i64))?;
+        }
+        for (k, v) in [("CRTC_W", to.w), ("CRTC_H", to.h)] {
+            set(k, u(v as u64))?;
+        }
+        Ok(())
+    }
+
+    /// Copies what changed of a layer into the memory the display reads.
+    fn upload(&mut self, l: &mut Launcher, i: usize) -> Result<(), String> {
+        let layer = &mut l.layers[i];
+        let size = (layer.s.w as u32, layer.s.h as u32);
+        if self.pictures[i].as_ref().is_some_and(|p| p.buffer.size() != size) {
+            // Not freed while it may still be on the screen: the kernel keeps it until then.
+            if let Some(p) = self.pictures[i].take() {
+                self.card.destroy_framebuffer(p.fb).map_err(text)?;
+                self.card.destroy_dumb_buffer(p.buffer).map_err(text)?;
+            }
+        }
+        if self.pictures[i].is_none() {
+            self.pictures[i] = Some(self.picture(layer.s.w, layer.s.h, layer.opaque)?);
+            layer.damage = Some(layer.s.bounds());
+        }
+        let (Some(r), Some(p)) = (layer.damage.take(), self.pictures[i].as_mut()) else { return Ok(()) };
+        copy(&self.card, p, &layer.s, r, self.straight && !layer.opaque).map_err(text)
+    }
+
+    fn show(&mut self, l: &mut Launcher) -> io::Result<()> {
+        let scene = l.scene();
+        let flags = Flags::NONBLOCK | Flags::PAGE_FLIP_EVENT;
+        let bad = |e: String| io::Error::other(e);
+        if self.layered {
+            for p in &scene {
+                self.upload(l, p.id as usize).map_err(bad)?;
+            }
+            let r = self.request(&scene).map_err(bad)?;
+            match self.card.atomic_commit(flags, r) {
+                Err(e) if e.raw_os_error() == Some(libc::EBUSY) => return Err(e),
+                Err(e) => {
+                    eprintln!("the display refused {scene:?}: {e}. The processor puts the layers together from now on.");
+                    self.layered = false;
+                }
+                Ok(()) => return Ok(()),
+            }
+        }
+        self.front ^= 1;
+        let mut s = Surface::new(self.w, self.h);
+        l.compose(&mut s);
+        let all = s.bounds();
+        copy(&self.card, &mut self.whole[self.front], &s, all, false)?;
+        let mut r = AtomicModeReq::new();
+        self.plane(&mut r, 0, Some((self.whole[self.front].fb, all, all))).map_err(bad)?;
+        for i in 1..self.planes.len() {
+            self.plane(&mut r, i, None).map_err(bad)?;
+        }
+        self.card.atomic_commit(flags, r)
+    }
+
+    fn request(&self, scene: &[Put]) -> Result<AtomicModeReq, String> {
+        let mut r = AtomicModeReq::new();
+        for i in 0..self.planes.len() {
+            let show = scene.get(i).and_then(|p| Some((self.pictures[p.id as usize].as_ref()?.fb, p.from, p.to)));
+            self.plane(&mut r, i, show)?;
+        }
+        Ok(r)
+    }
+}
+
+fn copy(card: &Card, p: &mut Picture, s: &Surface, r: Rect, straight: bool) -> io::Result<()> {
+    let pitch = p.buffer.pitch() as usize;
+    let mut map = card.map_dumb_buffer(&mut p.buffer)?;
+    let mut line = vec![0u8; r.w as usize * 4];
+    for y in r.y..r.y + r.h {
+        let i = (y * s.w + r.x) as usize;
+        for (o, &c) in line.as_chunks_mut::<4>().0.iter_mut().zip(&s.px[i..i + r.w as usize]) {
+            *o = (if straight { unmultiplied(c) } else { c }).to_le_bytes();
+        }
+        let at = y as usize * pitch + r.x as usize * 4;
+        map[at..at + line.len()].copy_from_slice(&line);
+    }
+    Ok(())
+}
+
+fn unmultiplied(c: u32) -> u32 {
+    let a = c >> 24;
+    if a == 0 || a == 255 {
+        return c;
+    }
+    let up = |s: u32| ((c >> s & 255) * 255 / a).min(255) << s;
+    a << 24 | up(16) | up(8) | up(0)
+}
+
+fn battery() -> Option<(u8, bool)> {
+    for e in std::fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
+        let read = |f: &str| std::fs::read_to_string(e.path().join(f)).unwrap_or_default().trim().to_owned();
+        if read("type") == "Battery" && read("scope") != "Device" {
+            return Some((read("capacity").parse().ok()?, read("status") == "Charging"));
+        }
+    }
+    None
+}
+
+/// A hand that shows everything once, to measure the frames.
+struct Demo {
+    steps: Vec<(f64, Touch, f32, f32)>,
+    next: usize,
+}
+
+impl Demo {
+    fn new(w: f32, h: f32) -> Demo {
+        let mut steps = vec![];
+        let mut t = 1.0;
+        let mut swipe = |a: (f32, f32), b: (f32, f32), secs: f64, rest: f64| {
+            steps.push((t, Touch::Down, a.0 * w, a.1 * h));
+            let n = (secs * 80.0) as i32;
+            for i in 1..=n {
+                let k = i as f32 / n as f32;
+                steps.push((t + secs * k as f64, Touch::Move, (a.0 + (b.0 - a.0) * k) * w, (a.1 + (b.1 - a.1) * k) * h));
+            }
+            steps.push((t + secs, Touch::Up, b.0 * w, b.1 * h));
+            t += secs + rest;
+        };
+        for _ in 0..3 {
+            swipe((0.55, 0.6), (0.55, 0.15), 0.25, 1.0); // the app list
+            swipe((0.01, 0.8), (0.01, 0.35), 0.2, 1.5); // scroll
+            swipe((0.01, 0.35), (0.01, 0.9), 0.15, 1.5);
+            swipe((0.4, 0.04), (0.4, 0.7), 0.25, 1.0); // and down again
+            swipe((0.8, 0.4), (0.3, 0.4), 0.2, 1.0); // pages
+            swipe((0.3, 0.4), (0.8, 0.4), 0.2, 1.0);
+            swipe((0.6, 0.4), (0.6, 0.4), 0.7, 0.8); // a menu
+            swipe((0.02, 0.5), (0.02, 0.5), 0.05, 0.6);
+        }
+        steps.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Demo { steps, next: 0 }
+    }
+}
+
+pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
+    let mut screen = Screen::open()?;
+    let mut l = Launcher::new(screen.w, screen.h, o.scale, cfg, apps)?;
+    let mut hands = touch::devices();
+    let start = Instant::now();
+    let now = || start.elapsed().as_secs_f64() + 1.0;
+    let mut demo = o.demo.then(|| Demo::new(screen.w as f32, screen.h as f32));
+    let (mut waiting, mut last, mut dirty) = (false, now(), true);
+    let (mut minute, mut slow) = (0.0, 0.0);
+    let mut events = vec![];
+    // For the demo: the number of the screen's refresh at every frame while something moved.
+    let (mut seen, mut steps, mut moving): (Option<u32>, Vec<u32>, bool) = (None, vec![], false);
+    let mut work = vec![];
+    loop {
+        let t = now();
+        if t >= minute {
+            let (time, day, date) = clock(l.cfg.on("clock24"));
+            l.set_time(&time, &day, &date);
+            if t >= slow {
+                l.set_battery(battery());
+                slow = t + 20.0;
+            }
+            (minute, dirty) = (t + 1.0, true);
+        }
+        if o.seconds.is_some_and(|s| t - 1.0 > s) || demo.as_ref().is_some_and(|d| d.next >= d.steps.len() && !moving) {
+            break;
+        }
+        for e in events.drain(..) {
+            match e {
+                Event::Touch(what, x, y) => l.touch(what, x, y, t),
+                Event::Power => return Ok(()), // until there is a lock screen, this is the way out
+            }
+            dirty = true;
+        }
+        if let Some(d) = &mut demo {
+            while let Some(&(at, what, x, y)) = d.steps.get(d.next).filter(|s| s.0 <= t) {
+                l.touch(what, x, y, at.max(1.0));
+                (d.next, dirty) = (d.next + 1, true);
+            }
+        }
+        for a in l.actions() {
+            act(&l, a, o.dry);
+        }
+        if !waiting {
+            let begin = Instant::now();
+            let was = moving;
+            moving = l.tick(t, if was { (t - last).min(0.1) as f32 } else { 1.0 / 60.0 });
+            last = t;
+            if moving || was || dirty || l.layers.iter().any(|x| x.damage.is_some()) {
+                match screen.show(&mut l) {
+                    Ok(()) => waiting = true,
+                    Err(e) if e.raw_os_error() == Some(libc::EBUSY) => {}
+                    Err(e) => return Err(text(e)),
+                }
+                dirty = false;
+                if moving {
+                    work.push(begin.elapsed().as_secs_f64() * 1000.0);
+                } else {
+                    seen = None;
+                }
+                if screen.layered && !moving {
+                    // Nothing to hurry for: have the hidden layers ready as well.
+                    for i in 0..LAYERS {
+                        if l.layers[i].s.w > 1 {
+                            screen.upload(&mut l, i)?;
+                        }
+                    }
+                }
+            }
+        }
+        let mut fds: Vec<libc::pollfd> = std::iter::once(screen.card.0.as_raw_fd()).chain(hands.iter().map(|d| d.file.as_raw_fd())).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+        let next = demo.as_ref().and_then(|d| d.steps.get(d.next)).map_or(f64::MAX, |s| s.0);
+        let rest = if waiting { 100.0 } else if moving { 4.0 } else { ((minute.min(next) - now()) * 1000.0).clamp(1.0, 1000.0) };
+        // SAFETY: the list outlives the call and its length is right.
+        unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, rest as i32) };
+        if fds[0].revents & libc::POLLIN != 0 {
+            for e in screen.card.receive_events().map_err(text)? {
+                if let Flip::PageFlip(f) = e {
+                    waiting = false;
+                    if moving {
+                        if let Some(s) = seen {
+                            steps.push(f.frame.wrapping_sub(s));
+                        }
+                        seen = Some(f.frame);
+                    }
+                }
+            }
+        }
+        for (d, p) in hands.iter_mut().zip(&fds[1..]) {
+            if p.revents & libc::POLLIN != 0 {
+                d.read(screen.w, screen.h, &mut events);
+            }
+        }
+    }
+    if !steps.is_empty() {
+        work.sort_by(f64::total_cmp);
+        let (n, all) = (steps.len(), steps.iter().sum::<u32>());
+        let late = steps.iter().filter(|s| **s > 1).count();
+        let mut c = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: the kernel fills in the one struct given.
+        unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut c) };
+        let cpu = c.tv_sec as f64 + c.tv_nsec as f64 / 1e9;
+        println!("{n} frames in {all} refreshes of the screen: {:.1} of 60 fps, {late} late, worst {} refreshes", 60.0 * n as f64 / all as f64, steps.iter().max().unwrap_or(&0));
+        println!("work per frame: {:.2} ms usually, {:.2} ms at worst; {cpu:.1} s of processor time in {:.1} s", work[work.len() / 2], work[work.len() - 1], now() - 1.0);
+        println!("{}", std::fs::read_to_string("/proc/self/status").unwrap_or_default().lines().filter(|l| l.starts_with("VmRSS") || l.starts_with("RssAnon")).collect::<Vec<_>>().join(" "));
+    }
+    Ok(())
+}

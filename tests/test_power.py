@@ -1,5 +1,4 @@
 import os
-import time
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -63,9 +62,11 @@ class TestPowerButton(unittest.TestCase):
             p.presses += 1
             p._sleeping(False)
             if late:
+                p._woke -= 3                    # after a slow redraw
                 self.press(p)
             self.assertEqual((p._on, p.asked), (True, ["Suspend"]))
-            p._woke = time.monotonic() - 2      # later on it is an ordinary press again
+            if not late:
+                p._woke -= 6                    # it never came, so the next one is an ordinary press
             self.press(p)
             self.assertFalse(p._on)
 

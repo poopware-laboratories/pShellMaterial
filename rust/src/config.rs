@@ -1,0 +1,197 @@
+//! The settings file, shared with the Python shell. Keys we don't know stay as they are.
+
+use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
+
+pub struct Config {
+    file: PathBuf,
+    pub all: Map<String, Value>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub page: usize,
+    pub column: usize,
+    pub row: usize,
+}
+
+fn defaults() -> Map<String, Value> {
+    let v = json!({
+        "seed": "#4285f4", "style": "tonal", "dark": false, "wallpaper": "bloom", "wallpaperInk": "",
+        "columns": 4, "rows": 4, "drawerColumns": 5, "labels": true, "showSearch": true, "showGlance": true, "clock24": true,
+        "home": ["calculator", "clock", "files", "notes", "settings"],
+        "dock": ["phone", "messages", "firefox-esr", "org.mozilla.firefox", "firefox", "poopterm"],
+        "homeAt": {}, "folders": {}, "themedIcons": true, "iconSize": 56, "iconShape": "circle", "cropIcons": true,
+        "iconTheme": "", "icons": {}
+    });
+    v.as_object().cloned().unwrap_or_default()
+}
+
+impl Config {
+    pub fn load(file: &Path) -> Config {
+        let mut all = defaults();
+        if let Some(Value::Object(saved)) = std::fs::read(file).ok().and_then(|d| serde_json::from_slice(&d).ok()) {
+            for (k, v) in saved {
+                // A value of the wrong kind is as good as none.
+                if all.get(&k).is_none_or(|d| std::mem::discriminant(d) == std::mem::discriminant(&v)) {
+                    all.insert(k, v);
+                }
+            }
+        }
+        Config { file: file.to_owned(), all }
+    }
+
+    /// Writes only these keys over what is in the file now: another program may have changed the rest.
+    pub fn save(&self, keys: &[&str]) -> std::io::Result<()> {
+        let mut now: Map<String, Value> = match std::fs::read(&self.file) {
+            // Never replace a file we can't read with a nearly empty one.
+            Ok(d) => serde_json::from_slice(&d)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Map::new(),
+            Err(e) => return Err(e),
+        };
+        for k in keys {
+            now.insert((*k).into(), self.all[*k].clone());
+        }
+        if let Some(d) = self.file.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let tmp = self.file.with_extension("json.new");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&now)?)?;
+        std::fs::rename(tmp, &self.file)
+    }
+
+    pub fn on(&self, k: &str) -> bool {
+        self.all[k].as_bool().unwrap_or(false)
+    }
+    pub fn int(&self, k: &str, lo: i64, hi: i64) -> i32 {
+        self.all[k].as_f64().unwrap_or(lo as f64).clamp(lo as f64, hi as f64) as i32
+    }
+    pub fn str(&self, k: &str) -> &str {
+        self.all[k].as_str().unwrap_or("")
+    }
+    pub fn list(&self, k: &str) -> Vec<String> {
+        strings(&self.all[k])
+    }
+    pub fn seed(&self) -> u32 {
+        u32::from_str_radix(self.str("seed").trim_start_matches('#'), 16).unwrap_or(0x4285f4)
+    }
+    pub fn place(&self, id: &str) -> Option<Place> {
+        let p = self.all["homeAt"].get(id)?;
+        let n = |k| p.get(k).and_then(Value::as_u64).map(|v| v as usize);
+        Some(Place { page: n("page")?, column: n("column")?, row: n("row")? })
+    }
+    pub fn set_places(&mut self, places: &[(String, Place)]) {
+        let m = places.iter().map(|(id, p)| (id.clone(), json!({"page": p.page, "column": p.column, "row": p.row}))).collect();
+        self.all.insert("homeAt".into(), Value::Object(m));
+    }
+    pub fn folder(&self, id: &str) -> Option<(String, Vec<String>)> {
+        let f = self.all["folders"].get(id)?;
+        Some((f.get("name").and_then(Value::as_str).unwrap_or("").into(), f.get("apps").map(strings).unwrap_or_default()))
+    }
+    fn set_folder(&mut self, id: &str, name: &str, apps: &[String]) {
+        if let Some(m) = self.all["folders"].as_object_mut() {
+            m.insert(id.into(), json!({"name": name, "apps": apps}));
+        }
+    }
+    fn move_place(&mut self, from: &str, to: &str) {
+        if let Some(m) = self.all["homeAt"].as_object_mut()
+            && let Some(p) = m.remove(from)
+        {
+            m.insert(to.into(), p);
+        }
+    }
+
+    pub fn add_home(&mut self, id: &str) {
+        let mut h = self.list("home");
+        if !h.iter().any(|a| a == id) {
+            h.push(id.into());
+            self.all.insert("home".into(), json!(h));
+        }
+    }
+    pub fn remove_home(&mut self, id: &str) {
+        let h: Vec<_> = self.list("home").into_iter().filter(|a| a != id).collect();
+        self.all.insert("home".into(), json!(h));
+        self.all["homeAt"].as_object_mut().map(|m| m.remove(id));
+        self.all["folders"].as_object_mut().map(|m| m.remove(id));
+    }
+
+    /// Drops one icon on another: both go into a folder, where the one below was.
+    pub fn into_folder(&mut self, app: &str, target: &str) {
+        let mut home = self.list("home");
+        if app == target || app.starts_with("folder-") || !home.iter().any(|a| a == app) || !home.iter().any(|a| a == target) {
+            return;
+        }
+        home.retain(|a| a != app);
+        self.all["homeAt"].as_object_mut().map(|m| m.remove(app));
+        if let Some((name, mut apps)) = self.folder(target) {
+            apps.push(app.into());
+            self.set_folder(target, &name, &apps);
+        } else {
+            let used = self.all["folders"].as_object().into_iter().flat_map(|m| m.keys()).filter_map(|k| k.strip_prefix("folder-")?.parse::<u32>().ok()).max();
+            let id = format!("folder-{}", used.unwrap_or(0) + 1);
+            self.set_folder(&id, "", &[target.into(), app.into()]);
+            self.move_place(target, &id);
+            home.iter_mut().filter(|a| *a == target).for_each(|a| *a = id.clone());
+        }
+        self.all.insert("home".into(), json!(home));
+    }
+
+    /// Takes an app out of a folder and puts it on the home screen. A folder with one app left becomes that app.
+    pub fn out_of_folder(&mut self, folder: &str, app: &str) {
+        let Some((name, mut apps)) = self.folder(folder) else { return };
+        apps.retain(|a| a != app);
+        let mut home = self.list("home");
+        if let [last] = &apps[..] {
+            home.iter_mut().filter(|a| *a == folder).for_each(|a| *a = last.clone());
+            self.move_place(folder, last);
+            self.all["folders"].as_object_mut().map(|m| m.remove(folder));
+        } else {
+            self.set_folder(folder, &name, &apps);
+        }
+        home.push(app.into());
+        self.all.insert("home".into(), json!(home));
+    }
+}
+
+fn strings(v: &Value) -> Vec<String> {
+    v.as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_come_and_go() {
+        let mut c = Config::load(Path::new("/nonexistent"));
+        c.set_places(&[("clock".into(), Place { page: 1, column: 2, row: 0 })]);
+        c.into_folder("notes", "clock");
+        assert_eq!(c.list("home"), ["calculator", "folder-1", "files", "settings"]);
+        assert_eq!(c.place("folder-1"), Some(Place { page: 1, column: 2, row: 0 }));
+        c.into_folder("files", "folder-1");
+        c.into_folder("folder-1", "calculator"); // a folder doesn't go into a folder
+        assert_eq!(c.folder("folder-1").unwrap().1, ["clock", "notes", "files"]);
+        c.out_of_folder("folder-1", "notes");
+        c.out_of_folder("folder-1", "files");
+        assert_eq!(c.list("home"), ["calculator", "clock", "settings", "notes", "files"]);
+        assert_eq!(c.place("clock"), Some(Place { page: 1, column: 2, row: 0 }));
+        assert!(c.folder("folder-1").is_none());
+    }
+
+    #[test]
+    fn saving_keeps_other_settings() {
+        let f = std::env::temp_dir().join(format!("pshell-test-{}.json", std::process::id()));
+        std::fs::write(&f, r#"{"kbdHeight": 1.2, "rows": "many", "dark": true}"#).unwrap();
+        let mut c = Config::load(&f);
+        assert!(c.on("dark"));
+        assert_eq!(c.int("rows", 3, 7), 4);
+        c.add_home("gallery");
+        c.save(&["home"]).unwrap();
+        let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+        assert_eq!((v["kbdHeight"].as_f64(), v["rows"].as_str(), v["home"][5].as_str()), (Some(1.2), Some("many"), Some("gallery")));
+        std::fs::write(&f, "broken").unwrap();
+        assert!(c.save(&["home"]).is_err());
+        assert_eq!(std::fs::read(&f).unwrap(), b"broken");
+        std::fs::remove_file(f).unwrap();
+    }
+}

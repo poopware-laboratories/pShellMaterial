@@ -1,0 +1,113 @@
+//! Touchscreens and the power button, straight from the kernel.
+
+use crate::launcher::Touch;
+use std::fs::File;
+use std::io::Read;
+use std::os::fd::AsRawFd;
+
+const EV_SYN: u16 = 0;
+const EV_KEY: u16 = 1;
+const EV_ABS: u16 = 3;
+const SLOT: u16 = 0x2f;
+const X: u16 = 0x35;
+const Y: u16 = 0x36;
+const FINGER: u16 = 0x39;
+const KEY_POWER: u16 = 116;
+/// The kernel's event: two machine words of time, then type, code and value.
+const WORDS: usize = 2 * size_of::<usize>();
+const SIZE: usize = WORDS + 8;
+
+pub struct Device {
+    pub file: File,
+    range: Option<[(i32, i32); 2]>,
+    slot: i32,
+    at: (i32, i32),
+    down: bool,
+    was: bool,
+    moved: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Event {
+    Touch(Touch, f32, f32),
+    Power,
+}
+
+fn range(f: &File, axis: u16) -> Option<(i32, i32)> {
+    let mut v = [0i32; 6]; // value, minimum, maximum, fuzz, flat, resolution
+    // EVIOCGABS(axis): read a struct input_absinfo.
+    let ask = 2u32 << 30 | (size_of_val(&v) as u32) << 16 | (b'E' as u32) << 8 | (0x40 + axis as u32);
+    // SAFETY: the kernel writes one input_absinfo, which is these six numbers.
+    let ok = unsafe { libc::ioctl(f.as_raw_fd(), ask as _, v.as_mut_ptr()) } >= 0;
+    (ok && v[2] > v[1]).then_some((v[1], v[2]))
+}
+
+pub fn devices() -> Vec<Device> {
+    let mut out = vec![];
+    for e in std::fs::read_dir("/dev/input").into_iter().flatten().flatten() {
+        if !e.file_name().to_string_lossy().starts_with("event") {
+            continue;
+        }
+        use std::os::unix::fs::OpenOptionsExt;
+        let Ok(file) = File::options().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(e.path()) else { continue };
+        let range = range(&file, X).zip(range(&file, Y)).map(|(x, y)| [x, y]);
+        out.push(Device { file, range, slot: 0, at: (0, 0), down: false, was: false, moved: false });
+    }
+    out
+}
+
+impl Device {
+    pub fn read(&mut self, w: i32, h: i32, out: &mut Vec<Event>) {
+        let mut b = [0u8; SIZE * 64];
+        while let Ok(n) = self.file.read(&mut b) {
+            if n == 0 {
+                break;
+            }
+            for e in b[..n].as_chunks::<SIZE>().0 {
+                let e = &e[WORDS..];
+                let (kind, code) = (u16::from_ne_bytes([e[0], e[1]]), u16::from_ne_bytes([e[2], e[3]]));
+                self.take(kind, code, i32::from_ne_bytes([e[4], e[5], e[6], e[7]]), w, h, out);
+            }
+        }
+    }
+
+    /// Follows the first finger only: the launcher has nothing for two.
+    fn take(&mut self, kind: u16, code: u16, v: i32, w: i32, h: i32, out: &mut Vec<Event>) {
+        match (kind, code) {
+            (EV_KEY, KEY_POWER) if v == 1 => out.push(Event::Power),
+            (EV_ABS, SLOT) => self.slot = v,
+            (EV_ABS, _) if self.slot != 0 => {}
+            (EV_ABS, FINGER) => self.down = v >= 0,
+            (EV_ABS, X) => (self.at.0, self.moved) = (v, true),
+            (EV_ABS, Y) => (self.at.1, self.moved) = (v, true),
+            (EV_SYN, 0) => {
+                let Some([x, y]) = self.range else { return };
+                let map = |v: i32, r: (i32, i32), size: i32| (v - r.0) as f32 / (r.1 - r.0 + 1) as f32 * size as f32;
+                let what = match (self.was, self.down) {
+                    (false, true) => Touch::Down,
+                    (true, false) => Touch::Up,
+                    (true, true) if self.moved => Touch::Move,
+                    _ => return,
+                };
+                (self.was, self.moved) = (self.down, false);
+                out.push(Event::Touch(what, map(self.at.0, x, w), map(self.at.1, y, h)));
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_finger_among_two() {
+        let mut d = Device { file: File::open("/dev/null").unwrap(), range: Some([(0, 1023), (0, 1023)]), slot: 0, at: (0, 0), down: false, was: false, moved: false };
+        let mut out = vec![];
+        for (k, c, v) in [(3, FINGER, 5), (3, X, 512), (3, Y, 256), (0, 0, 0), (3, SLOT, 1), (3, FINGER, 6), (3, X, 1), (0, 0, 0), (3, SLOT, 0), (3, X, 0), (0, 0, 0), (3, FINGER, -1), (0, 0, 0), (1, KEY_POWER, 1)] {
+            d.take(k, c, v, 1280, 800, &mut out);
+        }
+        assert_eq!(out, [Event::Touch(Touch::Down, 640.0, 200.0), Event::Touch(Touch::Move, 0.0, 200.0), Event::Touch(Touch::Up, 0.0, 200.0), Event::Power]);
+    }
+}
