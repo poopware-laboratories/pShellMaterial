@@ -6,6 +6,7 @@
 
 use crate::config::Config;
 use crate::launcher::Change;
+use crate::line::Line;
 use crate::surface::Surface;
 use std::any::Any;
 use std::ops::Range;
@@ -151,6 +152,7 @@ pub type Done = Box<dyn Any + Send>;
 
 pub struct Cx<'a> {
     pub cfg: &'a mut Config,
+    pub line: &'a mut Line,
     /// Room for an app next to another: a tablet, or a phone on its side.
     pub wide: bool,
     /// The app's size in dp, and how many pixels one is.
@@ -197,11 +199,22 @@ impl Cx<'_> {
 
 /// Whole or not at all.
 pub fn write(p: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    write_as(p, data, 0o644)
+}
+/// The same, for nobody else to read.
+pub fn write_private(p: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    write_as(p, data, 0o600)
+}
+fn write_as(p: &std::path::Path, data: &[u8], mode: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
     let tmp = p.with_extension("new");
-    std::fs::write(&tmp, data)?;
+    let _ = std::fs::remove_file(&tmp);
+    let mut f = std::fs::File::options().write(true).create_new(true).mode(mode).open(&tmp)?;
+    std::io::Write::write_all(&mut f, data)?;
+    f.sync_all()?; // a tablet may lose power at any time
     std::fs::rename(tmp, p)
 }
 
@@ -239,17 +252,24 @@ pub trait App {
     fn beat(&mut self, cx: &mut Cx) {}
 }
 
+pub mod agenda;
+mod calendar;
 mod files;
 mod gallery;
 mod notes;
+mod phone;
 mod pictures;
 mod storage;
 
 /// The app with this id, if it is one of ours.
 pub fn make(id: &str) -> Option<(&'static str, Box<dyn App>)> {
     Some(match id {
-        "files" => ("@files", Box::<files::Files>::default() as Box<dyn App>),
+        "calendar" => ("@calendar", Box::<calendar::Calendar>::default() as Box<dyn App>),
+        "call" => ("@call", Box::<phone::Calling>::default()),
+        "files" => ("@files", Box::<files::Files>::default()),
         "gallery" => ("@gallery", Box::<gallery::Gallery>::default()),
+        "messages" => ("@messages", Box::<phone::Messages>::default()),
+        "phone" => ("@phone", Box::<phone::Phone>::default()),
         "notes" => ("@notes", Box::<notes::Notes>::default()),
         _ => return None,
     })

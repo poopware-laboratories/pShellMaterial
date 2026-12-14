@@ -4,6 +4,7 @@
 //! and then only moved. After each touch the app describes itself again and only what differs is drawn.
 
 use super::*;
+use crate::line::Heard;
 use crate::native::{self, App, Cell, Cx, Done, End, Item, Look, Msg, Out, Row, View};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -165,7 +166,7 @@ impl Pen<'_> {
                 self.px(if r.sub.is_empty() { 56.0 } else { 68.0 }).max((lines * self.f) as i32 + self.px(18.0))
             }
             Item::Slide { .. } => self.px(96.0).max((24.0 * self.f) as i32 + self.px(68.0)),
-            Item::Chips { title, list } => self.chips(list, w - 2 * self.px(PAD)).1 + self.px(28.0) + if title.is_empty() { 0 } else { (28.0 * self.f) as i32 },
+            Item::Chips { title, list } => if title.is_empty() { self.chips(list, w).1 + self.px(8.0) } else { self.chips(list, w - 2 * self.px(PAD)).1 + self.px(28.0) + (28.0 * self.f) as i32 },
             Item::Field { text, lines, .. } => self.field(w - if *lines > 1 { 0 } else { self.px(104.0) }, text, *lines).2,
             Item::Cells { cols, high, gap, list } => {
                 let g = self.px(*gap);
@@ -295,11 +296,14 @@ impl Pen<'_> {
                 hit(bar, What::Slide(*msg), 0.0);
             }
             Item::Chips { title, list } => {
-                if paint {
-                    s.round_corners(r, [a, a, b, b], solid(t.container));
-                }
-                let mut y = r.y + self.px(14.0);
+                // Without a title they are tabs and need no card.
+                let pad = if title.is_empty() { 0 } else { pad };
+                let mut y = r.y;
                 if !title.is_empty() {
+                    if paint {
+                        s.round_corners(r, [a, a, b, b], solid(t.container));
+                    }
+                    y += self.px(14.0);
                     self.say(s, r.x + pad, y + (15.0 * self.f) as i32, r.w - 2 * pad, 16.0, title, t.text, Weight::Medium, false);
                     y += (28.0 * self.f) as i32;
                 }
@@ -499,7 +503,7 @@ fn corners(s: &mut Surface, r: Rect, radius: f32, back: u32) {
 
 /// Rows, sliders and chips next to each other look like one card.
 fn joins(i: &Item) -> bool {
-    matches!(i, Item::Row(_) | Item::Slide { .. } | Item::Chips { .. })
+    matches!(i, Item::Row(_) | Item::Slide { .. }) || matches!(i, Item::Chips { title, .. } if !title.is_empty())
 }
 
 impl Launcher {
@@ -540,16 +544,17 @@ impl Launcher {
         let area = self.app_area();
         let size = (area.w as f32 / self.k, area.h as f32 / self.k);
         let h = &mut self.hosts.all[at];
-        let mut cx = Cx { cfg: &mut self.cfg, wide: size.0 >= 700.0, size, k: self.k, out: vec![], jobs: &self.hosts.send, id: h.id, started: 0 };
+        let mut cx = Cx { cfg: &mut self.cfg, line: &mut self.line, wide: size.0 >= 700.0, size, k: self.k, out: vec![], jobs: &self.hosts.send, id: h.id, started: 0 };
         f(h.app.as_mut(), &mut cx);
         h.busy += cx.started;
-        for o in cx.out {
+        let out = cx.out;
+        self.actions.extend(self.line.todo.drain(..).map(Action::Phone));
+        for o in out {
             match o {
                 Out::Close => self.window_gone(self.hosts.all[at].id),
                 Out::Save(keys) => self.actions.push(Action::Save(keys)),
                 Out::Change(c) => self.actions.push(Action::Change(c)),
                 Out::Go(id, what) => {
-                    self.host_left();
                     let from = Rect::new(self.w / 2, self.h / 2, 1, 1);
                     self.open_with(id, from, &what);
                 }
@@ -575,6 +580,34 @@ impl Launcher {
             }
         }
         self.draw_host();
+    }
+
+    /// The phone's modem has news.
+    pub fn hear(&mut self, h: Heard) {
+        let had = self.line.call.is_some();
+        let tell = self.line.hear(h);
+        match (had, self.line.call.is_some()) {
+            (false, true) => self.show("call", ""),
+            (true, false) if self.front() == Some("@call") => self.window_gone("@call"),
+            _ => {}
+        }
+        if let Some((title, body, app)) = tell {
+            let name = self.label(app);
+            self.local_note(&name, app, &title, &body);
+        }
+        self.draw_host();
+    }
+    /// Reminders for what is in the calendar.
+    pub(super) fn remind(&mut self) {
+        let now = native::agenda::now();
+        let since = self.reminded.replace(now);
+        let Some(since) = since.filter(|s| *s < now) else { return };
+        let text = std::fs::read_to_string(self.cfg.dir().join("apps/calendar.json")).unwrap_or_default();
+        for (e, at) in native::agenda::due(&native::agenda::read(&text).unwrap_or_default(), since, now) {
+            let when = if e.time.is_none() { "All day".into() } else { at.format(if self.cfg.on("clock24") { "%H:%M" } else { "%-I:%M %p" }).to_string() };
+            let day = if at.date() == now.date() { String::new() } else { at.format("%A, ").to_string() };
+            self.local_note("Calendar", "calendar", &e.title, &(day + &when));
+        }
     }
 
     fn host_unfocus(&mut self, at: usize) {
@@ -613,7 +646,7 @@ impl Launcher {
         let px = |v: f32| (v * k).round() as i32;
         let h = &mut self.hosts.all[at];
         let new = {
-            let cx = Cx { cfg: &mut self.cfg, wide, size, k, out: vec![], jobs: &self.hosts.send, id: h.id, started: 0 };
+            let cx = Cx { cfg: &mut self.cfg, line: &mut self.line, wide, size, k, out: vec![], jobs: &self.hosts.send, id: h.id, started: 0 };
             h.app.view(&cx)
         };
         let old = std::mem::replace(&mut h.view, new);

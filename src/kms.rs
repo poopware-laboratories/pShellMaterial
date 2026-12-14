@@ -438,6 +438,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 (Action::Change(c), _) => device.change(c),
                 (Action::Open(p), _) => crate::system::open_file(&p),
                 (Action::Run(a), _) => crate::system::start(&a),
+                (Action::Phone(o), _) => drop(device.phone.send(o)),
                 (Action::NoteOpen(n), _) => device.note(n, true),
                 (Action::NoteGone(n), _) => device.note(n, false),
                 (a @ Action::Save(_), _) => {
@@ -454,6 +455,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                     l.set_system(s);
                 }
                 Report::Note(n) => l.note(n),
+                Report::Phone(h) => l.hear(h),
                 Report::NoteGone(n) => l.note_gone(n),
             }
         }

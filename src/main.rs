@@ -5,6 +5,9 @@ mod icons;
 #[cfg(target_os = "linux")]
 mod kms;
 mod launcher;
+mod line;
+#[cfg(target_os = "linux")]
+mod modem;
 mod motion;
 mod native;
 mod surface;
@@ -29,7 +32,7 @@ const HELP: &str = "pshell: a Trebuchet-like shell (so far: its launcher)
   --settings-picture FILE   render and time the native overview offscreen
   --app-picture ID FILE     render settings, calculator or clock
   --open WHAT        something for that app to show, such as a folder
-  --hand STEPS       what to do first: tap X,Y; hold X,Y; drag X,Y,X,Y; type TEXT; wait S
+  --hand STEPS       what to do first: tap X,Y; hold X,Y; drag X,Y,X,Y; type TEXT; ring NUMBER; sms NUMBER TEXT; wait S
   --size WxH         size of that picture (default 1280x800)
   --seconds N        stop after this long (on a real screen)
   --demo             move by itself and measure the frames
@@ -206,6 +209,16 @@ fn hand(l: &mut Launcher, steps: &str) -> Result<(), String> {
                 let t = wait(l, 0.0);
                 l.finger(Touch::Up, 0, *x, *y, t);
                 wait(l, 1.2);
+            }
+            // As if a modem said so.
+            ("ring", _) => {
+                l.hear(line::Heard::Modem(true));
+                l.hear(line::Heard::Call { number: with.into(), incoming: true, state: line::State::Incoming });
+                wait(l, 0.6);
+            }
+            ("sms", _) => {
+                let (number, text) = with.split_once(' ').unwrap_or((with, ""));
+                l.hear(line::Heard::Sms { number: number.into(), text: text.into(), at: line::now() });
             }
             ("type", _) => {
                 for c in with.chars() {

@@ -2,6 +2,7 @@
 //! long, so it happens on threads of its own and the results come back through a channel.
 
 use crate::launcher::{Change, Note, System};
+use crate::line::{Heard, Order};
 use std::collections::HashMap;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
@@ -14,6 +15,7 @@ pub enum Report {
     System(System),
     Note(Note),
     NoteGone(u32),
+    Phone(Heard),
 }
 
 /// Sends a report and wakes up the main loop.
@@ -33,6 +35,7 @@ pub struct Device {
     pub wake: UnixStream,
     light: Option<(PathBuf, f32)>,
     bus: Option<zbus::blocking::Connection>,
+    pub phone: Sender<Order>,
 }
 
 fn run(argv: &[&str]) -> String {
@@ -122,8 +125,10 @@ impl Device {
         });
         let light = std::fs::read_dir("/sys/class/backlight").into_iter().flatten().flatten().map(|e| e.path()).min();
         let light = light.and_then(|l| Some((l.join("brightness"), read(&l.join("max_brightness")).parse::<f32>().ok().filter(|m| *m > 0.0)?)));
+        let tell = std::sync::Mutex::new(out.clone());
+        let phone = crate::modem::start(move |h| drop(tell.lock().map(|t| t.send(Report::Phone(h)))));
         let bus = listen(out).map_err(|e| eprintln!("notifications from apps are off: {e}")).ok();
-        Ok(Device { changes, reports, wake, light, bus })
+        Ok(Device { changes, reports, wake, light, bus, phone })
     }
 
     pub fn change(&self, c: Change) {

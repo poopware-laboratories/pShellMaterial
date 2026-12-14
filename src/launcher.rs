@@ -10,6 +10,7 @@
 use crate::apps::App;
 use crate::config::{Config, Place};
 use crate::icons;
+use crate::line::{Line, Order};
 use crate::motion::{Roll, Speed, Spring};
 use crate::surface::{Rect, Surface, color};
 use crate::text::{Text, Weight};
@@ -97,6 +98,7 @@ pub enum Action {
     /// A file, for whichever program it belongs to.
     Open(std::path::PathBuf),
     Run(Vec<String>),
+    Phone(Order),
     Back,
     /// No app is in front any more.
     Home,
@@ -246,6 +248,9 @@ pub struct Launcher {
     system: System,
     window: Option<window::Window>,
     hosts: host::Hosts,
+    pub line: Line,
+    /// Until when the calendar was looked at.
+    reminded: Option<chrono::NaiveDateTime>,
     actions: Vec<Action>,
     /// How many pixels were drawn. Doesn't grow while something only moves.
     pub redraws: u64,
@@ -261,13 +266,14 @@ fn mix(a: u32, b: u32, t: f32) -> u32 {
 impl Launcher {
     pub fn new(w: i32, h: i32, k: f32, cfg: Config, apps: Vec<App>) -> Result<Launcher, String> {
         let theme = Theme::new(cfg.seed(), cfg.on("dark"), cfg.str("style"));
+        let line = Line::load(cfg.dir());
         let mut l = Launcher {
             w, h, k, theme, apps, text: Text::new()?, faces: HashMap::new(), wall: Surface::default(), wall_under: None, layers: Default::default(),
             d: Self::dims(w, h, k, &cfg), cfg, placed: vec![], pages: 1, first: 0, now: String::new(), date: Default::default(), battery: None, wifi: false,
             page: Spring::new(0.0, 15.0, 0.5), sheet: Spring::new(0.0, 15.0, 0.5), roll: Roll::default(), letters: vec![], letter: None,
             stamped: false, square: false, flat: None, flat_left: 0, caught: false, over: Over::None, over_at: Rect::default(), over_from: (0.0, 0.0), zoom: Spring::new(1.0, 26.0, 0.004), grip: Grip::None, hit: Hit::Nothing,
             lit: None, down: (0.0, 0.0), last: (0.0, 0.0), from: 0.0, since: 0.0, edge: 0.0, speed: Speed::default(), clock: 0.0, carried: None,
-            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(),
+            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(), line, reminded: None,
             actions: vec![], redraws: 0,
         };
         for id in [Id::Base, Id::App, Id::Keys, Id::List] {
@@ -1451,6 +1457,7 @@ impl Launcher {
         if self.now != time || self.date.0 != day {
             (self.now, self.date) = (time.into(), (day.into(), date.into()));
             self.status_changed();
+            self.remind();
         }
     }
     pub fn set_status(&mut self, battery: Option<(u8, bool)>, wifi: bool) {

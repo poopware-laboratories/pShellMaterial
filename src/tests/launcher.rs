@@ -646,3 +646,62 @@ fn every_notch_stays_clear() {
     }
     assert!(bad.is_empty(), "{} of them:\n{}", bad.len(), bad.join("\n"));
 }
+
+#[test]
+fn a_call_comes_over_everything() {
+    use crate::line::{Heard, State};
+    for first in ["", "notes", "x0", "settings"] {
+        let mut a = launcher(412, 869, 1, &[]);
+        if !first.is_empty() {
+            a.l.launch(first);
+            a.l.window_ready(first);
+            a.wait(1.0);
+        }
+        a.l.hear(Heard::Modem(true));
+        a.l.hear(Heard::Call { number: "123".into(), incoming: true, state: State::Incoming });
+        a.wait(1.0);
+        assert_eq!(a.l.front(), Some("@call"), "over {first:?}");
+        assert!(a.l.settled() && a.l.scene().len() >= 2);
+        // Home and back to the call with its icon or notification is up to the user; it goes on.
+        a.l.hear(Heard::State(State::Ended));
+        a.wait(1.0);
+        assert!(a.l.front().is_none());
+        assert_eq!(a.l.shade.notes[0].title, "Missed call");
+    }
+}
+
+/// Every screen of every app of our own, with random fingers.
+#[test]
+fn random_fingers_in_our_apps() {
+    let mut seed = 99u64;
+    let mut rnd = |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    for (w, h) in [(412, 869), (1280, 800), (869, 412)] {
+        for id in ["files", "gallery", "notes", "calendar", "phone", "messages", "call"] {
+            let mut a = launcher(w, h, 0, &[("fontScale", 1.3.into())]);
+            a.l.line.hear(crate::line::Heard::Modem(true));
+            a.l.show(id, "");
+            a.wait(1.0);
+            assert_eq!(a.l.front().map(|f| &f[1..]), Some(id));
+            for _ in 0..250 {
+                let (x, y) = (30.0 + rnd(w as u64 - 60) as f32, 30.0 + rnd(h as u64 - 70) as f32);
+                match rnd(6) {
+                    0 => a.pull((x, y), (x, (y + rnd(400) as f32 - 200.0).clamp(30.0, h as f32 - 40.0))),
+                    1 => a.pull((x, y), (30.0 + rnd(w as u64 - 60) as f32, y)),
+                    2 => a.l.typed(Key::Char("aé 1\n".chars().nth(rnd(4) as usize).unwrap())),
+                    3 => a.l.typed([Key::Back, Key::Enter][rnd(2) as usize]),
+                    _ => a.press(x, y),
+                }
+                a.wait(0.05);
+                a.l.actions();
+                if a.l.front().is_none() {
+                    a.l.show(id, "");
+                }
+            }
+        }
+    }
+}

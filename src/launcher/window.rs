@@ -73,13 +73,17 @@ impl Launcher {
     }
 
     pub(super) fn open_window(&mut self, id: &str, from: Rect, native: bool) {
-        let Some(a) = self.app(id).cloned() else { return };
+        // The call screen has no icon anywhere.
+        let call = || App { id: "call".into(), name: "Call".into(), glyph: "call".into(), ..Default::default() };
+        let Some(a) = self.app(id).cloned().or_else(|| (id == "call").then(call)) else { return };
         self.hide_keys(true);
+        self.host_left();
         self.shade.open.jump(0.0);
         let (cx, cy) = from.middle();
         let i = self.d.icon;
         let from = Rect::new(cx as i32 - i / 2, (cy as i32 - i / 2).max(0), i, i).clip(&Rect::new(0, 0, self.w, self.h));
-        let mut open = Spring::new(0.0, 16.0, 0.002);
+        // From one app to the next there is no home screen in between.
+        let mut open = Spring::new(if self.settled() { 1.0 } else { 0.0 }, 16.0, 0.002);
         open.go(1.0, 0.0);
         self.window = Some(Window { id: id.into(), ready: false, from, open, lift: Spring::new(0.0, 16.0, 0.5), zone: Zone::Nothing });
         if native {
