@@ -18,7 +18,7 @@ Section: x11
 Priority: optional
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Homepage: https://github.com/poopware-laboratories/pShellMaterial
-Depends: python3 (>= 3.11), python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtqml,
+Depends: hicolor-icon-theme, python3 (>= 3.11), python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtqml,
  python3-pyside6.qtquick, python3-pyside6.qtnetwork, python3-pyside6.qtopengl, python3-pyside6.qtsvg,
  python3-dbus, python3-gi, dbus, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-layouts,
  qml6-module-qtquick-shapes, qml6-module-qtquick-effects, qml6-module-qt-labs-folderlistmodel,

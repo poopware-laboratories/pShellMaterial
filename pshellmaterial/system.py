@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import time
 from pathlib import Path
@@ -62,6 +63,18 @@ def parse_modem(text):
             "quality": quality if live else 0, "bars": (0 if quality <= 0 else min(4, 1 + quality * 4 // 101)) if live else 0}, info
 
 
+WORD = struct.calcsize("l") * 8         # the kernel prints key maps in words of this size
+
+
+def has_mouse(devices):
+    """Whether something can hover: a mouse or touchpad, not a touchscreen."""
+    for block in devices.split("\n\n"):
+        prop = re.search(r"^B: PROP=(\w+)", block, re.M)
+        if re.search(r"^H: Handlers=.*\bmouse\d", block, re.M) and not (prop and int(prop[1], 16) & 2):
+            return True
+    return False
+
+
 def has_keyboard(devices):
     """Whether a real keyboard is attached: an input device with all the letter keys.
 
@@ -72,7 +85,7 @@ def has_keyboard(devices):
         if found and "/virtual/" not in block:
             bits = 0
             for word in found[1].split():
-                bits = bits << 64 | int(word, 16)
+                bits = bits << WORD | int(word, 16)
             if all(bits >> k & 1 for k in letters):
                 return True
     return False

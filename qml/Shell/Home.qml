@@ -4,9 +4,53 @@ Item {
     id: root
     required property var shell
     readonly property int columns: shell.wide ? Math.floor((width - 24) / 112) : Theme.cfg.columns
-    readonly property int perPage: columns * Theme.cfg.rows
-    readonly property var apps: Backend.home
-    readonly property int pages: Math.max(1, Math.ceil(apps.length / perPage))
+    readonly property int rows: Theme.cfg.rows
+    // Every icon with its page, column and row. Icons that were never moved fill the free places, low on
+    // the page where thumbs reach. One that does not fit a smaller grid moves over until there is room again.
+    readonly property var placed: {
+        const at = Theme.cfg.homeAt, taken = {}, out = [], rest = []
+        const free = (p, c, r) => !taken[[p, c, r]]
+        const put = (app, p, c, r) => { taken[[p, c, r]] = true; out.push({ app: app, page: p, column: c, row: r }) }
+        for (const app of Backend.home) {
+            const a = at[app.id]
+            if (a && a.page >= 0 && a.column < columns && a.row < rows && free(a.page, a.column, a.row)) put(app, a.page, a.column, a.row)
+            else rest.push(app)
+        }
+        const first = Math.max(0, rows - Math.ceil(rest.length / columns))
+        let p = 0, i = first * columns
+        for (const app of rest) {
+            while (!free(p, i % columns, Math.floor(i / columns)))
+                if (++i >= columns * rows) { i = 0; p++ }
+            put(app, p, i % columns, Math.floor(i / columns))
+        }
+        return out
+    }
+    readonly property int used: placed.reduce((n, x) => Math.max(n, x.page + 1), 1)
+    property var carried: null          // the icon under the finger
+    onPagesChanged: setPages()
+    Component.onCompleted: setPages()
+    function setPages() {
+        while (pageList.count < pages) pageList.append({})
+        if (pageList.count > pages) pageList.remove(pages, pageList.count - pages)
+    }
+    readonly property int pages: used + (carried ? 1 : 0)       // an empty page to drop it on
+    readonly property real cellWidth: (pager.width - 24) / columns
+    readonly property real cellHeight: pager.height / rows
+
+    function drop(app, x, y) {
+        const p = pager.mapFromItem(null, x, y), page = pager.currentIndex
+        const column = Math.max(0, Math.min(columns - 1, Math.floor((p.x - 12) / cellWidth)))
+        const row = Math.max(0, Math.min(rows - 1, Math.floor(p.y / cellHeight)))
+        const old = placed.find(i => i.app.id === app.id), other = placed.find(i => i.page === page && i.column === column && i.row === row)
+        const at = {}
+        for (const i of placed) at[i.app.id] = { page: i.page, column: i.column, row: i.row }        // the others stay where they are
+        if (other && old) at[other.app.id] = { page: old.page, column: old.column, row: old.row }
+        at[app.id] = { page: page, column: column, row: row }
+        // Close the gap when a page in the middle is empty now.
+        const pagesUsed = [...new Set(Object.values(at).map(a => a.page))].sort((a, b) => a - b)
+        for (const id in at) at[id].page = pagesUsed.indexOf(at[id].page)
+        Backend.set("homeAt", at)
+    }
 
     MouseArea {
         anchors.fill: parent
@@ -29,29 +73,51 @@ Item {
         snapMode: ListView.SnapOneItem
         highlightRangeMode: ListView.StrictlyEnforceRange
         boundsBehavior: root.pages > 1 ? Flickable.DragAndOvershootBounds : Flickable.StopAtBounds
-        model: root.pages
+        model: ListModel { id: pageList }       // a plain number would rebuild every page when it changes
+        interactive: !root.carried
+        cacheBuffer: width * root.pages         // the page an icon is dragged from must stay alive
+        highlightMoveDuration: Theme.medium
         delegate: Item {
             id: page
             required property int index
             width: pager.width; height: pager.height
             HomeGesture { shell: root.shell }     // a Flickable hides presses from handlers outside it
-            Grid {
-                // Sit low on the page, where thumbs reach.
-                anchors { bottom: parent.bottom; bottomMargin: 8; left: parent.left; leftMargin: 12 }
-                columns: root.columns
-                rowSpacing: 14
-                Repeater {
-                    model: root.apps.slice(page.index * root.perPage, (page.index + 1) * root.perPage)
-                    AppIcon {
-                        required property var modelData
-                        app: modelData
-                        width: (pager.width - 24) / root.columns
-                        onLaunch: r => root.shell.open(modelData, r)
-                        onMenu: (cx, top) => root.shell.iconMenu(modelData, cx, top)
+            Repeater {
+                model: root.placed.filter(i => i.page === page.index)
+                AppIcon {
+                    id: icon
+                    required property var modelData
+                    app: modelData.app
+                    x: 12 + modelData.column * root.cellWidth
+                    y: (modelData.row + 1) * root.cellHeight - height - 8
+                    width: root.cellWidth
+                    opacity: moving ? 0 : 1
+                    movable: true
+                    onLaunch: r => root.shell.open(app, r)
+                    onMenu: (cx, top) => root.shell.iconMenu(app, cx, top)
+                    onMoved: (x, y) => {
+                        if (!root.carried) { root.shell.popup.shown = false; root.carried = app }
+                        const p = root.mapFromItem(null, x, y)
+                        ghost.x = p.x - ghost.width / 2; ghost.y = p.y - Theme.cfg.iconSize / 2
+                        turn.by = p.x < 36 ? -1 : p.x > root.width - 36 ? 1 : 0
+                    }
+                    onDropped: (x, y, cancelled) => {
+                        const home = root, app = home.carried      // moving it replaces this icon
+                        turn.by = 0
+                        if (app && !cancelled) home.drop(app, x, y)
+                        home.carried = null
                     }
                 }
             }
         }
+    }
+    Timer {
+        id: turn        // holding an icon at the edge turns the page
+        property int by: 0
+        interval: 600
+        running: by !== 0
+        repeat: true
+        onTriggered: pager.currentIndex = Math.max(0, Math.min(root.pages - 1, pager.currentIndex + by))
     }
     Row {
         id: dots
@@ -94,5 +160,14 @@ Item {
         onClicked: root.shell.settleDrawer(true, true)
         MIcon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: "search"; color: Theme.primary }
         Label { x: 52; anchors.verticalCenter: parent.verticalCenter; text: "Search apps"; size: 16; color: Theme.textDim }
+    }
+    AppIcon {
+        id: ghost
+        visible: !!root.carried
+        app: root.carried
+        showLabel: false
+        width: root.cellWidth
+        z: 2
+        enabled: false
     }
 }

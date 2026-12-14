@@ -25,6 +25,15 @@ Item {
         topLeftRadius: 32; topRightRadius: 32
         color: Theme.glass(Theme.container, 0.5)
         MouseArea { anchors.fill: parent }
+        // Pull down anywhere on the sheet that is not scrolling.
+        DragHandler {
+            target: null
+            xAxis.enabled: false
+            enabled: grid.atYBeginning
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            onActiveTranslationChanged: if (active) root.shell.dragDrawer(1 - Math.max(0, activeTranslation.y) / root.height)
+            onActiveChanged: if (!active) root.shell.settleDrawer(root.progress > 0.85)
+        }
         Rectangle { anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 11 } width: 36; height: 4; radius: 2; color: Theme.textDim }
         Rectangle {
             id: search
@@ -49,12 +58,13 @@ Item {
             id: grid
             anchors { top: search.bottom; topMargin: 18; left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 10; rightMargin: 10 }
             clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: contentHeight > height
             readonly property int columns: root.wide ? Math.max(4, Math.floor(width / 118)) : Theme.cfg.drawerColumns
             cellWidth: Math.floor(width / columns)
             cellHeight: Theme.cfg.iconSize + (Theme.cfg.labels ? 50 : 28)
             bottomMargin: Math.max(40, root.shell.keyboardHeight + 12)
             model: root.results
-            onDraggingChanged: if (!dragging && contentY - originY < -50) root.shell.settleDrawer(false)
             delegate: AppIcon {
                 required property var modelData
                 app: modelData

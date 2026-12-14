@@ -82,9 +82,14 @@ class Backend(QObject):
             (self._state / "activities.json").unlink(missing_ok=True)      # nothing survives a restart
         self._cfg = config.load(self._file)
         self._system_locale = QLocale()
+        self._hover = preview or nested and system.has_mouse(system.read("/proc/bus/input/devices"))
         self._use_language()
         self._scheme = self._build_scheme()
         self._system_theme = QIcon.themeName()
+        if sys.platform == "linux":         # some Qt screen drivers know no icon folders
+            data = [os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")] + (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+            known = QIcon.themeSearchPaths()
+            QIcon.setThemeSearchPaths(known + [p for p in (f"{d.rstrip('/')}/icons" for d in data if d) if p not in known])
         self._library = icons.Library(self._state / "icons")
         self._revision = 0
         self._scan()
@@ -235,7 +240,7 @@ class Backend(QObject):
     def _resolve_icons(self):
         """Fill in what each app shows: `image` (a URL) or a glyph on a colour."""
         c = self._cfg
-        QIcon.setThemeName(c["iconTheme"] or self._system_theme)
+        QIcon.setThemeName(c["iconTheme"] or self._system_theme or "hicolor")      # without a desktop Qt picks none
         self._specs = {}
         for a in self._apps.values():
             pick = c["icons"].get(a["id"], {})
@@ -245,10 +250,13 @@ class Backend(QObject):
             a["shownColor"] = pick.get("color") or a["color"]
             a["custom"] = bool(pick or found)
             a["image"] = ""
+            built_in = QML / "Icons" / f"{a['id']}.svg"
+            if not pick and not found and built_in.is_file():
+                found = ("", str(built_in))
             if found or not a["shownColor"]:
                 self._specs[a["id"]] = {"file": found, "name": a.get("icon", ""), "shape": c["iconShape"], "crop": c["cropIcons"]}
                 a["image"] = f"image://appicon/{a['id']}?{self._revision}"
-            a["always"] = bool(found)       # shown even when themed icons are on
+            a["always"] = a["custom"] and bool(found)       # shown even when themed icons are on
         self._sorted = sorted(self._apps.values(), key=lambda a: a["name"].casefold())
 
     def _icons_changed(self):
@@ -275,6 +283,8 @@ class Backend(QObject):
         new = {k: v for k, v in config.load(self._file)["icons"].items() if k != app_id}
         self._change(icons=dict(new, **{app_id: value}) if value else new)
 
+    rotates = Property(bool, lambda self: bool(os.environ.get("PSHELLMATERIAL_ROTATES")), constant=True)    # the session turns the screen
+    software = Property(bool, lambda self: self._gpu == "software", constant=True)
     apps = Property("QVariantList", lambda self: self._sorted, notify=appsChanged)
     home = Property("QVariantList", lambda self: [self._apps[i] for i in self._cfg["home"] if i in self._apps], notify=appsChanged)
     dock = Property("QVariantList", lambda self: [self._apps[i] for i in self._cfg["dock"] if i in self._apps], notify=appsChanged)
@@ -578,7 +588,7 @@ class Backend(QObject):
 
     # --- read-only facts ---------------------------------------------------
     preview = Property(bool, lambda self: self._preview, constant=True)
-    hover = Property(bool, lambda self: self._preview or self._nested, constant=True)
+    hover = Property(bool, lambda self: self._hover, constant=True)      # touch must not leave rows lit
     nested = Property(bool, lambda self: self._nested, constant=True)
     scale = Property(int, lambda self: self._scale, constant=True)
     waylandSocket = Property(str, lambda self: self._socket, constant=True)

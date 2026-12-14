@@ -295,17 +295,18 @@ Item {
     layer.enabled: Theme.fx && root.drawer > 0
     layer.effect: MultiEffect { blurEnabled: true; blurMax: 64; blur: Math.min(1, root.drawer * 1.4); autoPaddingEnabled: false }
     Wallpaper {
-        anchors.fill: parent; scale: 1 + 0.06 * root.drawer
-        layer.enabled: Theme.fx && root.recentsShown
-        layer.effect: MultiEffect { blurEnabled: true; blurMax: 48; blur: recents.progress; autoPaddingEnabled: false }
+        anchors.fill: parent; scale: Theme.lite ? 1 : 1 + 0.06 * root.drawer
+        layer.enabled: Theme.lite || Theme.fx && root.recentsShown      // painted once when lite
+        layer.effect: Theme.lite ? null : wallpaperBlur
+        Component { id: wallpaperBlur; MultiEffect { blurEnabled: true; blurMax: 48; blur: recents.progress; autoPaddingEnabled: false } }
     }
     Home {
         id: home
         anchors.fill: parent
         shell: root
         enabled: root.activeWid < 0 && root.drawer < 0.5 && !root.recentsOpen && !lockScreen.locked
-        opacity: root.recentsShown ? 1 - recents.progress : Math.max(0, 1 - root.drawer * 1.6)
-        scale: 1 - 0.06 * root.drawer
+        opacity: root.recentsShown ? 1 - recents.progress : Theme.lite ? (root.drawer < 0.5 ? 1 : 0) : Math.max(0, 1 - root.drawer * 1.6)
+        scale: Theme.lite ? 1 : 1 - 0.06 * root.drawer
         HomeGesture { shell: root }
     }
     Item {

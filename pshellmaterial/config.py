@@ -9,10 +9,11 @@ DEFAULTS = {
     # colour
     "seed": "#4285f4", "style": "tonal", "dark": False, "wallpaper": "bloom", "themeApps": True,
     # display
-    "fontScale": 1.0, "animScale": 1.0, "effects": "auto", "screenTimeout": 60, "tapToWake": False,
+    "fontScale": 1.0, "animScale": 1.0, "effects": "auto", "screenTimeout": 60, "tapToWake": False, "autoRotate": True,
     # home
     "columns": 4, "rows": 4, "drawerColumns": 5, "desktop": "auto", "windowMode": "auto", "labels": True, "showSearch": True, "showGlance": True,
     "home": ["calculator", "clock", "files", "notes", "settings"], "dock": ["phone", "messages", "firefox-esr", "org.mozilla.firefox", "firefox", "poopterm"],
+    "homeAt": {},           # app id: its page, column and row, for icons moved by hand
     # icons
     "themedIcons": True, "iconSize": 56, "iconShape": "circle", "cropIcons": True,
     "iconPack": "", "iconTheme": "", "icons": {},
@@ -24,7 +25,7 @@ DEFAULTS = {
     # notifications
     "headsUp": True, "dnd": False, "muted": [], "notifiers": [],
     # quick settings, gestures, lock screen
-    "tiles": ["wifi", "mobile", "bluetooth", "dnd", "torch", "airplane", "dark", "themed"],
+    "tiles": ["wifi", "mobile", "bluetooth", "dnd", "torch", "airplane", "dark", "themed", "rotate"],
     "pill": True, "backEdge": "both", "lockOnStart": True, "lockNotes": True, "fpSpot": False, "fpSpotY": 0.8,
     # keyboard
     "kbdBack": "glass", "kbdPicture": "", "kbdOpacity": 0.45, "kbdOver": True, "kbdAuto": True, "kbdHeight": 1.0, "kbdBorders": True, "kbdPopup": True, "kbdHaptics": True,

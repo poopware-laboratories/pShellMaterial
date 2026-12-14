@@ -1,0 +1,5 @@
+Icons of the bundled apps, converted from Android's vector format.
+
+- calculator, clock, files, messages, phone, settings: the LineageOS Project, Apache License 2.0
+  (the matching `android_packages_apps_*` repositories, branch lineage-24.0)
+- notes: the symbol of Fossify Notes, GPL 3.0, on a plain background

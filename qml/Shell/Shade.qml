@@ -7,7 +7,7 @@ Item {
     property real progress: 0
     visible: progress > 0
     onVisibleChanged: if (visible) shell.hideHeadsUp()
-    Rectangle { anchors.fill: parent; color: "black"; opacity: (Theme.fx ? 0.15 : 0.45) * root.progress }
+    Rectangle { anchors.fill: parent; visible: !Theme.lite; color: "black"; opacity: (Theme.fx ? 0.15 : 0.45) * root.progress }
     MouseArea { anchors.fill: parent; onClicked: root.shell.settleShade(false) }
 
     Rectangle {
@@ -57,7 +57,7 @@ Item {
                     columns: 2; spacing: 8
                     width: parent.width
                     Repeater {
-                        model: Tiles.all.filter(t => Theme.cfg.tiles.includes(t.key))
+                        model: Tiles.all.filter(t => Theme.cfg.tiles.includes(t.key) && (!t.needs || Backend[t.needs]))
                         Pressable {
                             id: tile
                             required property var modelData

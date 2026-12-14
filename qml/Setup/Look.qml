@@ -15,4 +15,5 @@ Column {
     Section { title: "Accent"; Accents {} }
     Section { title: "Wallpaper"; Wallpapers {} }
     PictureStrip { onPicked: url => Backend.useImage(url) }
+    PictureBrowser { onPicked: url => Backend.useImage(url) }
 }

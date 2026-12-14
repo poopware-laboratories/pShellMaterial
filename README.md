@@ -89,6 +89,9 @@ says at the top what it needs; first create a key with
 | Pull down from the top, or on home | Quick settings and notifications |
 | Swipe in from either edge, or Esc | Back |
 | Hold an icon or the wallpaper | Menu |
+| Hold an icon on the home screen, then move | Move it; stay at the edge for another page, drop on an icon to swap |
+| Pull the app drawer down | Close it |
+| Swipe up on the taskbar (tablets) | Home; all apps when already there; hold for recents |
 
 ## First start
 
@@ -205,6 +208,10 @@ Flatpak apps cannot see these files unless you allow it.
 
 If the Material Symbols Rounded font is installed it is used for icons;
 otherwise a small built-in set of Google's Material icons (Apache 2.0) is.
+The app icons are from LineageOS (Apache 2.0) and Fossify Notes (GPL 3.0), see `qml/Icons/README.md`.
+
+Without a GPU (`QT_QUICK_BACKEND=software`) the shell keeps its animations but only moves
+what has to move: no zoom, blur or dimming, and the wallpaper is painted once.
 
 ## Tests
 
