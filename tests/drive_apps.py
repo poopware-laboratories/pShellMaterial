@@ -40,8 +40,10 @@ def app(**has):
 
 backend.set("lockOnStart", False)
 backend.set("windowMode", "full")
+wait(1500)
 if get("locked"):
     swipe(W / 2, H * 0.7, W / 2, H * 0.1)
+check("the shell is unlocked", not get("locked"))
 
 call("openById", "gallery")
 wait(1500)

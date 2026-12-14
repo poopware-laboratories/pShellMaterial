@@ -7,7 +7,7 @@ import re
 
 DEFAULTS = {
     # colour
-    "seed": "#4285f4", "style": "tonal", "dark": False, "wallpaper": "bloom", "themeApps": True,
+    "seed": "#4285f4", "style": "tonal", "dark": False, "wallpaper": "bloom", "wallpaperInk": "", "themeApps": True,
     # display
     "fontScale": 1.0, "animScale": 1.0, "effects": "auto", "screenTimeout": 60, "sleepAfter": 0, "tapToWake": False, "autoRotate": True,
     # home

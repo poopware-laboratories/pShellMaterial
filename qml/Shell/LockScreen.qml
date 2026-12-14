@@ -51,6 +51,7 @@ Item {
 
     Wallpaper {
         anchors.fill: parent
+        shaded: true
         layer.enabled: Theme.fx && page.opacity > 0
         layer.effect: MultiEffect { blurEnabled: true; blurMax: 64; blur: page.opacity; autoPaddingEnabled: false }
     }
@@ -83,9 +84,9 @@ Item {
             y: parent.height * (cards.visible ? 0.08 : 0.12)
             anchors.horizontalCenter: parent.horizontalCenter
             readonly property int digits: cards.visible ? 104 : 156
-            Label { anchors.horizontalCenter: parent.horizontalCenter; text: root.shell.now.toLocaleDateString(Qt.locale(), "ddd, d MMM"); size: 18; color: Theme.text }
-            Label { anchors.horizontalCenter: parent.horizontalCenter; text: Theme.time(root.shell.now).split(":")[0].padStart(2, "0"); size: clock.digits; lineHeight: 0.82; font.weight: Font.DemiBold; color: Theme.primary }
-            Label { anchors.horizontalCenter: parent.horizontalCenter; text: Theme.time(root.shell.now).split(":")[1]; size: clock.digits; lineHeight: 0.82; font.weight: Font.DemiBold; color: Theme.tertiary }
+            Label { anchors.horizontalCenter: parent.horizontalCenter; text: root.shell.now.toLocaleDateString(Qt.locale(), "ddd, d MMM"); size: 18; color: Theme.wallInk }
+            Label { anchors.horizontalCenter: parent.horizontalCenter; text: Theme.time(root.shell.now).split(":")[0].padStart(2, "0"); size: clock.digits; lineHeight: 0.82; font.weight: Font.DemiBold; color: Theme.onPicture ? Theme.wallInk : Theme.primary }
+            Label { anchors.horizontalCenter: parent.horizontalCenter; text: Theme.time(root.shell.now).split(":")[1]; size: clock.digits; lineHeight: 0.82; font.weight: Font.DemiBold; color: Theme.onPicture ? Theme.wallInk : Theme.tertiary }
         }
         Column {
             id: cards
@@ -109,8 +110,8 @@ Item {
         Row {
             anchors { bottom: parent.bottom; bottomMargin: 40; horizontalCenter: parent.horizontalCenter }
             spacing: 8
-            MIcon { visible: Lock.secure; size: 18; name: Lock.fingerReady ? "fingerprint" : "lock"; color: Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
-            Label { text: Lock.fingerReady ? "Touch the sensor or swipe up" : "Swipe up to open"; size: 15; color: Theme.textDim }
+            MIcon { visible: Lock.secure; size: 18; name: Lock.fingerReady ? "fingerprint" : "lock"; color: Theme.onPicture ? Theme.wallInk : Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
+            Label { text: Lock.fingerReady ? "Touch the sensor or swipe up" : "Swipe up to open"; size: 15; color: Theme.onPicture ? Theme.wallInk : Theme.textDim }
         }
         Cookie {
             // Shows where an in-display reader is; some need this light to see the finger.
@@ -128,7 +129,7 @@ Item {
         opacity: root.asking ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.fast } }
-        Rectangle { anchors.fill: parent; color: Theme.surface; opacity: Theme.fx ? 0.4 : 0.82 }
+        Rectangle { anchors.fill: parent; color: Theme.surface; opacity: Theme.fx ? 0.55 : 0.94 }
         Column {
             anchors.horizontalCenter: parent.horizontalCenter
             y: Math.max(root.shell.barHeight + 20, parent.height * (root.typePassword ? 0.16 : 0.14))

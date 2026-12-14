@@ -39,7 +39,7 @@ Item {
     readonly property color barInk: activeFrame && activeFrame.floating ? Theme.text : inkOn(activeFrame ? activeFrame.topColor : Theme.surface)
     readonly property color navInk: inkOn(activeFrame ? activeFrame.bottomColor : Theme.surface)
     function inkOn(c) {
-        if (!activeFrame || activeFrame.openness < 0.6) return Theme.text
+        if (!activeFrame || activeFrame.openness < 0.6) return shade.progress > 0.4 || drawer > 0.4 ? Theme.text : Theme.wallInk
         const light = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 0.45
         return light === !Theme.dark ? Theme.text : Theme.inverseOnSurface
     }
@@ -91,6 +91,7 @@ Item {
     function lock() { popup.shown = false; iconPicker.shown = false; settleShade(false); settleDrawer(false); surfaceActivated(null); lockScreen.lock() }
     function whenUnlocked(f) { if (!lockScreen.locked) return f(); pending = f; lockScreen.ask() }
     function unlocked() {
+        if (Theme.fx && activeWid < 0) arrive.restart()
         const f = pending
         pending = null
         if (activeWid >= 0) surfaceActivated(surfaces[activeWid] || null); else forceActiveFocus()
@@ -299,6 +300,8 @@ Item {
     layer.effect: MultiEffect { blurEnabled: true; blurMax: 64; blur: Math.min(1, root.drawer * 1.4); autoPaddingEnabled: false }
     Wallpaper {
         anchors.fill: parent; scale: Theme.lite ? 1 : 1 + 0.06 * root.drawer
+        shaded: true
+        reach: Theme.lite || root.wide ? 0 : 0.12; pan: home.pan
         layer.enabled: Theme.lite || Theme.fx && root.recentsShown      // painted once when lite
         layer.effect: Theme.lite ? null : wallpaperBlur
         Component { id: wallpaperBlur; MultiEffect { blurEnabled: true; blurMax: 48; blur: recents.progress; autoPaddingEnabled: false } }
@@ -309,7 +312,10 @@ Item {
         shell: root
         enabled: root.activeWid < 0 && root.drawer < 0.5 && !root.recentsOpen && !lockScreen.locked
         opacity: root.recentsShown ? 1 - recents.progress : Theme.lite ? (root.drawer < 0.5 ? 1 : 0) : Math.max(0, 1 - root.drawer * 1.6)
-        scale: Theme.lite ? 1 : 1 - 0.06 * root.drawer
+        scale: (Theme.lite ? 1 : 1 - 0.06 * root.drawer) * arriving
+        // Unlocking brings the home screen forward.
+        property real arriving: 1
+        NumberAnimation on arriving { id: arrive; running: false; from: 0.9; to: 1; duration: Theme.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.springy }
         HomeGesture { shell: root }
     }
     Item {
@@ -324,7 +330,19 @@ Item {
     }
     Drawer { id: drawerView; anchors.fill: parent; shell: root; progress: root.drawer; visible: root.drawer > 0; enabled: root.drawer > 0.5 }
     }
-    StatusBar { id: statusBar; width: parent.width; cut: island.cut; now: root.now; notes: root.noteGlyphs; ink: lockScreen.locked ? Theme.text : root.barInk; visible: !root.barHidden }
+    Rectangle {
+        // A ripple from the bottom edge when the charger goes in.
+        id: ripple
+        property real spread: 0
+        readonly property real reach: Math.hypot(root.width / 2, root.height) * 2
+        visible: spread > 0 && spread < 1
+        width: reach * spread; height: width; radius: width / 2
+        x: (root.width - width) / 2; y: root.height - height / 2
+        color: Theme.primary; opacity: 0.35 * (1 - spread)
+        NumberAnimation on spread { id: rippling; running: false; from: 0; to: 1; duration: Theme.slow * 2.4; easing.type: Easing.OutCubic }
+        Connections { target: Backend; property bool was: Backend.charging; function onSystemChanged() { if (Backend.charging && !was && Theme.fx) rippling.restart(); was = Backend.charging } }
+    }
+    StatusBar { id: statusBar; width: parent.width; cut: island.cut; now: root.now; notes: root.noteGlyphs; ink: lockScreen.locked ? (lockScreen.asking ? Theme.text : Theme.wallInk) : root.barInk; visible: !root.barHidden }
     MouseArea {
         // Pull down from the top edge, over anything.
         width: parent.width; height: root.barHeight
@@ -355,7 +373,7 @@ Item {
     HeadsUp { id: headsUp; shell: root }
     Loader { id: setup; anchors.fill: parent; enabled: !lockScreen.locked; active: root.settingUp; source: active ? "../Setup/Setup.qml" : ""; onLoaded: item.shell = root; onStatusChanged: if (status === Loader.Error) Backend.set("setupDone", true) }
     LockScreen { id: lockScreen; shell: root; Component.onCompleted: if ((!Theme.cfg.lockOnStart || root.settingUp) && !Lock.secure) unlock() }
-    StatusBar { width: parent.width; cut: island.cut; now: root.now; notes: []; ink: Theme.text; visible: lockScreen.locked && lockScreen.y === 0 || root.settingUp && !root.locked }
+    StatusBar { width: parent.width; cut: island.cut; now: root.now; notes: []; ink: lockScreen.locked && !lockScreen.asking ? Theme.wallInk : Theme.text; visible: lockScreen.locked && lockScreen.y === 0 || root.settingUp && !root.locked }
     Loader { active: root.wide; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } visible: !lockScreen.locked && !root.barHidden && !root.settingUp; sourceComponent: Taskbar { shell: root } }
     NavBar { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } shell: root; ink: root.navInk; visible: !lockScreen.locked && !root.wide && !root.settingUp }
     CallScreen { id: callScreen; shell: root }

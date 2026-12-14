@@ -220,7 +220,8 @@ what has to move: no zoom, blur or dimming, and the wallpaper is painted once.
 
     python3 -m unittest discover -s tests
 
-On any computer, with real gestures and screenshots:
+On any computer, with real gestures and screenshots. The test's window must stay in front;
+`QT_QPA_PLATFORM=offscreen` runs without one, slower and without blur:
 
     python3 tests/drive.py out/         # home, drawer, shade, settings
     python3 tests/drive_phone.py out/   # lock, calls, messages, keyboard, island

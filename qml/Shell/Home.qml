@@ -33,6 +33,7 @@ Item {
         while (pageList.count < pages) pageList.append({})
         if (pageList.count > pages) pageList.remove(pages, pageList.count - pages)
     }
+    readonly property real pan: pages > 1 ? Math.max(0, Math.min(1, pager.contentX / (pager.width * (pages - 1)))) : 0.5
     readonly property int pages: used + (carried ? 1 : 0)       // an empty page to drop it on
     readonly property real cellWidth: (pager.width - 24) / columns
     readonly property real cellHeight: pager.height / rows
@@ -63,8 +64,8 @@ Item {
         x: 28; y: root.shell.barHeight + 32
         opacity: Theme.cfg.showGlance ? 1 : 0
         spacing: 2
-        Label { text: root.shell.now.toLocaleDateString(Qt.locale(), "dddd"); size: 34 }
-        Label { text: root.shell.now.toLocaleDateString(Qt.locale(), "d MMMM"); size: 16; color: Theme.textDim }
+        Label { text: root.shell.now.toLocaleDateString(Qt.locale(), "dddd"); size: 34; color: Theme.wallInk }
+        Label { text: root.shell.now.toLocaleDateString(Qt.locale(), "d MMMM"); size: 16; color: Theme.onPicture ? Theme.wallInk : Theme.textDim }
     }
     ListView {
         id: pager
@@ -93,6 +94,7 @@ Item {
                     width: root.cellWidth
                     opacity: moving ? 0 : 1
                     movable: true
+                    ink: Theme.wallInk
                     onLaunch: r => root.shell.open(app, r)
                     onMenu: (cx, top) => root.shell.iconMenu(app, cx, top)
                     onMoved: (x, y) => {
@@ -130,7 +132,7 @@ Item {
                 required property int index
                 anchors.verticalCenter: parent.verticalCenter
                 width: index === pager.currentIndex ? 18 : 6; height: 6; radius: 3
-                color: index === pager.currentIndex ? Theme.primary : Theme.alpha(Theme.text, 0.35)
+                color: index === pager.currentIndex ? Theme.primary : Theme.alpha(Theme.wallInk, 0.35)
                 Behavior on width { NumberAnimation { duration: Theme.fast } }
             }
         }

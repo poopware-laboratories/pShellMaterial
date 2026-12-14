@@ -89,7 +89,7 @@ def check(what, ok):
 
 
 def finish():
-    noise = ("propertyCache.append: Member contentWidth of the object PopupList", "Hunspell dictionary is missing")      # inside Qt's own keyboard
+    noise = ("propertyCache.append: Member contentWidth of the object PopupList", "Hunspell dictionary is missing", "Populating font family aliases")      # inside Qt's own keyboard
     text = [x for x in log.read_text().splitlines() if x.strip() and not any(n in x for n in noise)]
     check("no QML warnings", not text)
     print("\n".join(text[:20]))

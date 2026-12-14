@@ -3,6 +3,7 @@ import M3
 Item {
     id: root
     property var app
+    property color ink: Theme.text
     property bool showLabel: Theme.cfg.labels
     property real iconSize: Theme.cfg.iconSize
     readonly property bool themed: Theme.cfg.themedIcons && !(app && app.always)
@@ -24,7 +25,7 @@ Item {
         width: root.iconSize; height: width
         anchors.horizontalCenter: parent.horizontalCenter
         scale: area.pressed ? 0.9 : 1
-        Behavior on scale { NumberAnimation { duration: Theme.fast } }
+        Behavior on scale { NumberAnimation { duration: area.pressed ? Theme.fast : Theme.fx ? Theme.medium : Theme.fast; easing.type: Easing.BezierSpline; easing.bezierCurve: area.pressed ? Theme.emphasized : Theme.springyFast } }
         IconPlate {
             anchors.fill: parent
             visible: !root.picture
@@ -50,6 +51,7 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         text: root.app ? root.app.name : ""
         size: 12
+        color: root.ink
     }
     MouseArea {
         id: area

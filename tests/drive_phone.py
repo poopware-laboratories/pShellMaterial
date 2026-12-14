@@ -3,6 +3,7 @@
     python3 tests/drive_phone.py OUTPUT_DIR
 """
 from ui import *
+from PySide6.QtCore import QUrl
 from PySide6.QtCore import QEvent
 from PySide6.QtGui import QImage, QKeyEvent
 
@@ -196,6 +197,19 @@ for i, w in enumerate(("waves", "dunes", "orbit", "petals", "sunrise")):
     call("goHome")
     setting(wallpaper=w)
     shot(f"7{i}-{w}")
+for i, w in enumerate(("earthrise", "arctic-fox", "canyon")):
+    backend.useImage(QUrl.fromLocalFile(str(ROOT / "qml" / "Wallpapers" / f"{w}.jpg")))
+    wait(1200)
+    shot(f"75-{w}")
+    check(f"{w} is kept by name", backend.cfg["wallpaper"] == f"picture:{w}")
+    check(f"text on {w} is readable", backend.cfg["wallpaperInk"] == ("dark" if w == "arctic-fox" else "light"))
+    if w == "canyon":
+        call("lock")
+        wait(900)
+        shot("76-lock-picture")
+        backend.property("cfg")
+        swipe(W / 2, H * 0.8, W / 2, H * 0.2)
+        shot("77-after")
 setting(effects="reduced")
 check("effects can be turned off", backend.property("fx") is False)
 swipe(W / 2, 4, W / 2, H * 0.7)

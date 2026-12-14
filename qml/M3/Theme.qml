@@ -28,6 +28,9 @@ QtObject {
     readonly property color containerHighest: s.surfaceContainerHighest
     readonly property color text: s.onSurface
     readonly property color textDim: s.onSurfaceVariant
+    // Text straight on the wallpaper. Pictures say which kind reads well on them.
+    readonly property bool onPicture: cfg.wallpaperInk !== "" && /^(file|picture):/.test(cfg.wallpaper)
+    readonly property color wallInk: !onPicture ? text : cfg.wallpaperInk === "light" ? "#ffffff" : "#1b1b1f"
     readonly property color outline: s.outline
     readonly property color outlineVariant: s.outlineVariant
     readonly property color inverseSurface: s.inverseSurface

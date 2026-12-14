@@ -1,11 +1,13 @@
 import json
 import os
+import re
 import tempfile
 import unittest
 from datetime import date, datetime
 from pathlib import Path
 
 from pshellmaterial import agenda, gallery, sounds
+from pshellmaterial.theming import scheme
 
 
 def event(day, **more):
@@ -83,6 +85,20 @@ class TestSounds(unittest.TestCase):
             self.assertEqual(name("message-new-sms"), "ocean/stereo/message-new-instant.oga")
             self.assertEqual(name("power-plug"), "freedesktop/stereo/power-plug.oga")
             self.assertIsNone(name("power-unplug"))
+
+
+class TestWallpapers(unittest.TestCase):
+    def test_ink(self):
+        self.assertEqual(scheme.ink_on([(0, 0, 0)] * 4), "light")
+        self.assertEqual(scheme.ink_on([(240, 244, 250)] * 4), "dark")
+
+    def test_every_picture_is_offered_and_credited(self):
+        root = Path(__file__).resolve().parent.parent / "qml"
+        names = {p.stem for p in (root / "Wallpapers").glob("*.jpg")}
+        offered = set(re.findall(r"picture:([a-z-]+)\"", (root / "Apps/settings/parts/Wallpapers.qml").read_text()))
+        credits = (root / "Wallpapers/README.md").read_text()
+        self.assertEqual(names, offered)
+        self.assertEqual([n for n in names if n not in credits], [])
 
 
 if __name__ == "__main__":

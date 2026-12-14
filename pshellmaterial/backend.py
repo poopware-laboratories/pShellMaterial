@@ -622,7 +622,10 @@ class Backend(QObject):
             return
         small = img.scaled(48, 48).convertToFormat(QImage.Format.Format_RGB32)
         px = [small.pixelColor(x, y).getRgb()[:3] for x in range(48) for y in range(48)]
-        self._change(wallpaper=url.toString(), seed=scheme.seed_from_pixels(px))
+        path = Path(url.toLocalFile())
+        builtin = path.parent == QML / "Wallpapers"          # by name: the folder differs between installs
+        self._change(wallpaper=f"picture:{path.stem}" if builtin else url.toString(),
+                     wallpaperInk=scheme.ink_on(px), seed=scheme.seed_from_pixels(px))
 
     @Slot(str, result=str)
     def load(self, name):

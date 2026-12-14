@@ -64,6 +64,13 @@ Page {
         anchors.fill: parent
         active: root.page !== ""
         source: active ? "settings/" + root.page + ".qml" : ""
+        onLoaded: if (Theme.fx) enter.restart()
+        ParallelAnimation {
+            id: enter
+            NumberAnimation { target: sub; property: "opacity"; from: 0; to: 1; duration: Theme.fast }
+            NumberAnimation { target: slide; property: "x"; from: 56; to: 0; duration: Theme.medium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.emphasized }
+        }
+        transform: Translate { id: slide }
     }
     Connections { target: sub.item; ignoreUnknownSignals: true; function onPickIcon(id) { picker.open(id) } }
     IconPicker { id: picker }

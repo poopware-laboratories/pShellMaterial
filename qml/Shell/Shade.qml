@@ -89,6 +89,8 @@ Item {
                 }
                 Column {
                     width: parent.width; spacing: 2
+                    // The others close the gap when one is swiped away or a new one comes in.
+                    move: Transition { NumberAnimation { property: "y"; duration: Theme.medium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.emphasized } }
                     Repeater {
                         model: root.shell.notifications
                         NoteCard {
@@ -105,7 +107,8 @@ Item {
                             onActionTaken: key => root.shell.noteAction({ nid: model.nid }, key)
                             DragHandler {
                                 yAxis.enabled: false
-                                onActiveChanged: if (!active) { if (Math.abs(card.x) > card.width / 3) root.shell.dismissNote(card.model.nid); else card.x = 0 }
+                                onActiveChanged: if (!active) { if (Math.abs(card.x) > card.width / 3) root.shell.dismissNote(card.model.nid); else back.start() }
+                                readonly property NumberAnimation settle: NumberAnimation { id: back; target: card; property: "x"; to: 0; duration: Theme.medium; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.springy }
                             }
                         }
                     }
