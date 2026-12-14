@@ -14,7 +14,7 @@ for file in copyright licences.txt wallpapers.md licences/AGPL-3.0-or-later.txt 
     licences/Apache-2.0.txt licences/GPL-3.0-only.txt licences/CC0-1.0.txt; do
     if [ ! -s "$doc/$file" ]; then echo "FAIL missing $doc/$file"; bad=1; fi
 done
-try phone --size 1080x2400 --picture "$out/phone.png"
+try home-phone --size 1080x2400 --picture "$out/home-phone.png"
 try tablet --size 1280x800 --picture "$out/tablet.png"
 for app in settings setup calculator clock files notes calendar phone messages gallery; do
 	try $app --size 1080x2400 --app-picture $app "$out/$app.png"
