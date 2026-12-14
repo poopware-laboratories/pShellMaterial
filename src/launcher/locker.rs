@@ -19,6 +19,8 @@ pub(super) enum Press {
 pub enum Leave {
     Lock,
     Sleep,
+    /// Back to the login screen, where others can come in.
+    Out,
     Restart,
     Off,
 }
@@ -37,6 +39,10 @@ pub(super) struct Locker {
     up: Spring,
     from: Option<(f32, f32)>,
     lit: Option<Press>,
+    /// The reader waits for a finger, and the earliest time to ask it again.
+    scan: bool,
+    again: f64,
+    misses: u8,
     /// The last second that was counted down.
     waited: i64,
 
@@ -48,7 +54,6 @@ pub(super) struct Locker {
     held: Option<f64>,
     was_on: bool,
     woke: f64,
-    pub(super) can_sleep: bool,
     /// An app wants the screen to stay on.
     pub(super) awake: bool,
 
@@ -61,8 +66,8 @@ pub(super) struct Locker {
 impl Locker {
     pub(super) fn new(vault: Vault) -> Locker {
         Locker {
-            on: false, vault, asking: false, account: false, typed: String::new(), hint: String::new(), busy: None, hits: vec![], up: Spring::new(0.0, 16.0, 0.5), from: None, lit: None, waited: 0,
-            dark: false, seen: 0.0, since: 0.0, nap: None, held: None, was_on: true, woke: -9.0, can_sleep: false, awake: false, menu: false, sure: None, choices: vec![],
+            on: false, vault, asking: false, account: false, typed: String::new(), hint: String::new(), busy: None, hits: vec![], up: Spring::new(0.0, 16.0, 0.5), from: None, lit: None, scan: false, again: 0.0, misses: 0, waited: 0,
+            dark: false, seen: 0.0, since: 0.0, nap: None, held: None, was_on: true, woke: -9.0, awake: false, menu: false, sure: None, choices: vec![],
         }
     }
 }
@@ -89,6 +94,7 @@ impl Launcher {
             self.owners.clear();
         }
         self.lock.on = true;
+        (self.lock.again, self.lock.misses) = (0.0, 0);
         self.lock.up.jump(0.0);
         self.lock_reset();
     }
@@ -173,7 +179,7 @@ impl Launcher {
         if asking {
             self.draw_pad(&mut s);
         } else {
-            let l = self.text.line("Swipe up to open", 14.0 * k, Weight::Regular, w as f32);
+            let l = self.text.line(if self.lock.hint.is_empty() { "Swipe up to open" } else { &self.lock.hint }, 14.0 * k, Weight::Regular, w as f32);
             let y = (h - px(34.0)) as f32;
             let g = icons::glyph("lock", px(16.0), ink & 0xff_ffff);
             let x = (w as f32 - l.width) / 2.0;
@@ -362,6 +368,34 @@ impl Launcher {
         });
     }
 
+    /// The fingerprint reader has news.
+    pub fn finger_said(&mut self, v: crate::finger::Verdict) {
+        use crate::finger::Verdict;
+        if !self.lock.scan {
+            return;
+        }
+        let hint = match v {
+            Verdict::Match => {
+                self.lock.scan = false;
+                self.actions.push(Action::Scan(false));
+                return self.unlock();
+            }
+            Verdict::No => {
+                // Starts again in a moment; a few wrong ones and it takes the PIN.
+                (self.lock.scan, self.lock.misses) = (false, self.lock.misses + 1);
+                self.lock.again = self.clock + if self.lock.misses < 5 { 0.8 } else { f64::MAX };
+                "Finger not recognised".into()
+            }
+            Verdict::Retry(h) => h,
+            Verdict::Off => {
+                (self.lock.scan, self.lock.again) = (false, f64::MAX);
+                return;
+            }
+        };
+        self.lock.hint = hint;
+        self.draw_lock();
+    }
+
     // --- the screen and its button
 
     /// The user did something. False when it only woke the screen.
@@ -401,7 +435,7 @@ impl Launcher {
             self.lock.held = Some(t);
         } else if self.lock.held.take().is_some() && self.lock.was_on {
             self.set_screen(false);
-            if self.lock.can_sleep && self.cfg.on("powerSleeps") {
+            if self.system.can_sleep && self.cfg.on("powerSleeps") {
                 // Long enough to draw the lock screen, which is then the first thing seen on waking.
                 self.lock.nap = Some(t + 1.2);
             }
@@ -420,7 +454,7 @@ impl Launcher {
         }
     }
     pub fn set_can_sleep(&mut self, can: bool) {
-        self.lock.can_sleep = can;
+        self.system.can_sleep = can;
     }
     pub fn keep_awake(&mut self, on: bool) {
         if self.lock.awake != on {
@@ -444,7 +478,7 @@ impl Launcher {
             self.set_screen(false);
         }
         let rest = self.cfg.num("sleepAfter") as f64;
-        if self.lock.dark && self.lock.can_sleep && !busy && (self.lock.nap.is_some_and(|n| t > n) || rest > 0.0 && t - self.lock.since > rest) {
+        if self.lock.dark && self.system.can_sleep && !busy && (self.lock.nap.is_some_and(|n| t > n) || rest > 0.0 && t - self.lock.since > rest) {
             (self.lock.nap, self.lock.since) = (None, t);
             self.actions.push(Action::Leave(Leave::Sleep));
         }
@@ -457,6 +491,11 @@ impl Launcher {
                 self.lock.hint = "That is not right".into();
                 self.draw_lock();
             }
+        }
+        let scan = self.lock.on && !self.lock.dark && self.lock.vault.secure() && self.lock.busy.is_none() && self.lock.up.to == 0.0 && t >= self.lock.again && self.lock.vault.wait() == 0;
+        if scan != self.lock.scan {
+            self.lock.scan = scan;
+            self.actions.push(Action::Scan(scan));
         }
         if !self.lock.on {
             return false;
@@ -511,8 +550,11 @@ impl Launcher {
         let k = self.k;
         let px = |v: f32| (v * k).round() as i32;
         let mut list = vec![(Leave::Lock, "Lock", "lock")];
-        if self.lock.can_sleep {
+        if self.system.can_sleep {
             list.push((Leave::Sleep, "Sleep", "bedtime"));
+        }
+        if crate::people::everyone().len() > 1 {
+            list.push((Leave::Out, "Switch user", "group"));
         }
         list.extend([(Leave::Restart, "Restart", "restart_alt"), (Leave::Off, "Power off", "power_settings_new")]);
         let (cw, ch, gap) = (px(120.0), px(76.0), px(14.0));
@@ -542,7 +584,7 @@ impl Launcher {
             return;
         }
         let hit = self.lock.choices.iter().find(|c| c.0.has(x, y)).map(|c| c.1);
-        if let Some(c @ (Leave::Restart | Leave::Off)) = hit
+        if let Some(c @ (Leave::Out | Leave::Restart | Leave::Off)) = hit
             && self.lock.sure != Some(c)
         {
             self.lock.sure = Some(c);

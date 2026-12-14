@@ -105,6 +105,7 @@ impl Launcher {
             self.watch.end = None;
             self.watch.rang = true;
             self.note(Note {
+                urgent: true,
                 id: u32::MAX,
                 app: "Clock".into(),
                 from: "clock".into(),

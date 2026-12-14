@@ -1,4 +1,4 @@
-//! Native settings with a cached scrolling layer and a path to advanced QML controls.
+//! Native settings with a cached scrolling layer and a row for every page (native/prefs.rs).
 use super::*;
 
 pub(super) const PANEL: &str = "@settings";
@@ -27,70 +27,32 @@ const SWITCHES: [(&str, &str); 4] =
 pub(super) enum Control {
     Page(&'static str),
     Toggle(&'static str),
+    /// The list itself, to scroll it.
+    List,
     Brightness,
     Volume,
     Back,
     Find,
-    More(&'static str),
-    Cycle(&'static str),
-    Tile(&'static str),
-    Radio(&'static str),
-    Info,
-    Cutout,
 }
 use Control::*;
 #[derive(Default)]
 pub(super) struct Panel {
     pub(super) hits: Vec<(Rect, Control)>,
     pub(super) held: Option<(i32, Rect, Control)>,
-    page: &'static str,
     query: String,
     search: bool,
     list_at: usize,
     viewport: Rect,
-    roll: Roll,
+    pub(super) roll: Roll,
     speed: Speed,
     last: f32,
     start: f32,
     dragging: bool,
-    saved: f32,
+    /// Where the list was before a page was opened.
+    pub(super) saved: f32,
 }
 
 struct Row(&'static str, &'static str, String, Control);
-fn choices(key: &str) -> &'static [(&'static str, &'static str)] {
-    match key {
-        "batteryStyle" => &[("pill", "With number"), ("icon", "Icon only"), ("percent", "Percent")],
-        "clockPos" => &[("left", "Left"), ("center", "Centre"), ("right", "Right")],
-        "backEdge" => &[("both", "Both edges"), ("left", "Left"), ("right", "Right"), ("off", "Off")],
-        "iconShape" => {
-            &[("circle", "Circle"), ("squircle", "Squircle"), ("rounded", "Rounded"), ("square", "Square"), ("cookie", "Cookie")]
-        }
-        "style" => {
-            &[("tonal", "Tonal"), ("expressive", "Expressive"), ("vibrant", "Vibrant"), ("neutral", "Neutral"), ("mono", "Monochrome")]
-        }
-        "seed" => &[
-            ("#4285f4", "Blue"),
-            ("#00897b", "Teal"),
-            ("#8e24aa", "Purple"),
-            ("#d81b60", "Rose"),
-            ("#e37400", "Orange"),
-            ("#3c7d3f", "Green"),
-        ],
-        "kbdHeight" | "fontScale" => {
-            &[("0.8", "80%"), ("0.9", "90%"), ("1.0", "100%"), ("1.1", "110%"), ("1.2", "120%"), ("1.3", "130%")]
-        }
-        "columns" => &[("3", "3"), ("4", "4"), ("5", "5"), ("6", "6")],
-        "rows" | "drawerColumns" => &[("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7")],
-        "iconSize" => &[("40", "40 dp"), ("48", "48 dp"), ("56", "56 dp"), ("64", "64 dp"), ("72", "72 dp"), ("76", "76 dp")],
-        "statusPad" => &[("8", "8 dp"), ("12", "12 dp"), ("16", "16 dp"), ("20", "20 dp"), ("24", "24 dp"), ("32", "32 dp")],
-        "termSize" => &[("10", "10"), ("12", "12"), ("13", "13"), ("14", "14"), ("16", "16"), ("18", "18"), ("20", "20")],
-        _ => &[],
-    }
-}
-fn index(c: &Config, key: &str) -> Option<usize> {
-    let v = &c.all[key];
-    choices(key).iter().position(|(s, _)| v.as_str() == Some(*s) || (v.is_number() && v.as_f64() == s.parse().ok()))
-}
 impl Launcher {
     pub fn open_settings(&mut self) -> bool {
         self.launch("settings");
@@ -102,157 +64,40 @@ impl Launcher {
         }
     }
     fn rows(&self) -> Vec<Row> {
-        let c = &self.cfg;
-        let toggle = |k, name| Row("check", name, if c.on(k) { "On" } else { "Off" }.into(), Toggle(k));
-        let cycle = |k, name| {
-            Row(
-                "chevron_right",
-                name,
-                index(c, k).map(|i| choices(k)[i].1.to_string()).unwrap_or_else(|| c.all[k].to_string()),
-                Cycle(k),
-            )
-        };
-        let radio = |key, name, enabled: Option<bool>| {
-            Row(
-                "wifi",
-                name,
-                match enabled {
-                    Some(true) => "On",
-                    Some(false) => "Off",
-                    None => "Unavailable",
-                }
-                .into(),
-                if enabled.is_some() { Radio(key) } else { Info },
-            )
-        };
-        let mut rows = match self.panel.page {
-            "" => {
-                let query = self.panel.query.trim().to_lowercase();
-                return PAGES
-                    .iter()
-                    .filter(|(page, _, name, sub)| {
-                        let tags = match *page {
-                            "StatusBar" => "battery percent number pill seconds time clock notch camera cutout punch hole s10 island",
-                            "Home" => "labels apps rows columns date glance",
-                            "Display" => "font scale dark theme sleep",
-                            "Colour" => "accent material theme background",
-                            "Notifications" => "volume mute dnd",
-                            "Network" => "wifi cellular internet airplane",
-                            "Keys" => "height borders typing",
-                            "Gestures" => "swipe pill edges",
-                            "Security" => "security unlock",
-                            _ => "",
-                        };
-                        format!("{page} {name} {sub} {tags}").to_lowercase().contains(&query)
-                    })
-                    .map(|&(p, i, n, s)| Row(i, n, s.into(), Page(p)))
-                    .collect();
-            }
-            "StatusBar" => vec![
-                Row("photo_camera", "Camera cutout", cutout::chosen(c).map_or("Moved by hand", |i| cutout::PHONES[i].0).into(), Cutout),
-                toggle("cutOutline", "Outline the cutout"),
-                cycle("batteryStyle", "Battery"),
-                toggle("clock24", "24-hour clock"),
-                cycle("clockPos", "Clock position"),
-                toggle("clockSeconds", "Show seconds"),
-                toggle("showNotifIcons", "Notification icons"),
-                cycle("statusPad", "Corner spacing"),
-            ],
-            "Home" => {
-                let mut rows = vec![
-                    toggle("labels", "App labels"),
-                    toggle("showGlance", "Day and date"),
-                    toggle("showSearch", "Search bar"),
-                    cycle("rows", "Rows"),
-                ];
-                if self.w <= self.px(700.) {
-                    rows.extend([cycle("columns", "Columns"), cycle("drawerColumns", "Drawer columns")]);
-                }
-                rows
-            }
-            "Icons" => vec![
-                toggle("themedIcons", "Themed icons"),
-                cycle("iconShape", "Shape"),
-                cycle("iconSize", "Size"),
-                toggle("cropIcons", "Fit icons to shape"),
-            ],
-            "Colour" => vec![
-                toggle("dark", "Dark theme"),
-                cycle("seed", "Accent colour"),
-                cycle("style", "Colour style"),
-                toggle("themedIcons", "Themed icons"),
-            ],
-            "Display" => vec![
-                toggle("dark", "Dark theme"),
-                cycle("fontScale", "Text size"),
-                Row("smartphone", "Status bar", "Clock, battery and spacing".into(), Page("StatusBar")),
-            ],
-            "Keys" => vec![cycle("kbdHeight", "Keyboard height"), toggle("kbdBorders", "Key backgrounds")],
-            "Gestures" => vec![cycle("backEdge", "Go back"), toggle("pill", "Navigation pill")],
-            "Network" => vec![
-                radio("wifi", "Wi-Fi", self.system.wifi),
-                radio("bluetooth", "Bluetooth", self.system.bluetooth),
-                radio("airplane", "Airplane mode", self.system.airplane),
-            ],
-            "QuickSettings" => [
-                ("wifi", "Wi-Fi"),
-                ("bluetooth", "Bluetooth"),
-                ("airplane", "Airplane mode"),
-                ("dark", "Dark theme"),
-                ("themed", "Themed icons"),
-            ]
-            .into_iter()
-            .map(|(k, n)| Row("apps", n, if c.list("tiles").iter().any(|v| v == k) { "Shown" } else { "Hidden" }.into(), Tile(k)))
-            .collect(),
-            "Notifications" => vec![
-                toggle("showNotifIcons", "Notification icons"),
-                Row("apps", "Quick settings", "Choose visible tiles".into(), Page("QuickSettings")),
-            ],
-            "Terminal" => vec![
-                cycle("termSize", "Text size"),
-                toggle("termKeys", "Extra keys"),
-                toggle("termColors", "Use theme colours"),
-                toggle("termAuto", "Automatic updates"),
-            ],
-            "About" => vec![
-                Row("smartphone", "Display", format!("{} × {} at {}×", self.w, self.h, self.k), Info),
-                Row("info", "Architecture", std::env::consts::ARCH.into(), Info),
-                Row(
-                    "light_mode",
-                    "Battery",
-                    self.battery
-                        .map(|(n, ch)| format!("{n}%{}", if ch { " · Charging" } else { "" }))
-                        .unwrap_or_else(|| "Unavailable".into()),
-                    Info,
-                ),
-            ],
-            _ => vec![],
-        };
-        rows.push(Row("settings", "More settings", "Open the full page".into(), More(self.panel.page)));
-        rows
+        let query = self.panel.query.trim().to_lowercase();
+        PAGES
+            .iter()
+            .filter(|(page, _, name, sub)| {
+                let tags = match *page {
+                    "StatusBar" => "battery percent number pill seconds time clock notch camera cutout punch hole s10 island",
+                    "Home" => "labels apps rows columns date glance",
+                    "Display" => "font scale dark theme sleep timeout animations motion",
+                    "Colour" => "accent material theme background",
+                    "Notifications" => "volume mute dnd",
+                    "Network" => "wifi cellular internet airplane bluetooth",
+                    "Keys" => "height borders typing",
+                    "Gestures" => "swipe pill edges",
+                    "Security" => "security unlock fingerprint",
+                    "About" => "reset serial kernel version storage memory",
+                    _ => "",
+                };
+                format!("{page} {name} {sub} {tags}").to_lowercase().contains(&query)
+            })
+            .map(|&(p, i, n, s)| Row(i, n, s.into(), Page(p)))
+            .collect()
     }
     fn visit(&mut self, page: &'static str) {
-        if matches!(page, "Language" | "Security" | "Android" | "Users") {
-            self.details(page);
-            return;
-        }
         self.hide_keys(true);
-        if self.panel.page.is_empty() {
-            self.panel.saved = self.panel.roll.x
-        }
-        self.panel.page = page;
-        self.panel.roll = Roll::default();
-        self.draw_settings();
+        let at = self.panel.roll.x;
+        self.show("prefs", page);
+        self.panel.saved = at;
     }
     pub(super) fn settings_back(&mut self) {
         if self.keys.to == Typing::Settings {
             self.hide_keys(false);
             return;
         }
-        if !self.panel.page.is_empty() {
-            self.panel.page = "";
-            self.panel.roll = Roll { x: self.panel.saved, ..Default::default() };
-        } else if self.panel.search {
+        if self.panel.search {
             self.panel.search = false;
             self.panel.query.clear();
             self.panel.roll = Roll::default();
@@ -283,21 +128,13 @@ impl Launcher {
         self.panel.roll = Roll::default();
         self.draw_settings();
     }
-    pub(super) fn details(&mut self, page: &'static str) {
-        // Both a running client and a newly started one consume this one-shot request.
-        self.cfg.all.insert("settingsPage".into(), page.into());
-        self.actions.push(Action::Save(vec!["settingsPage"]));
-        self.open_window("settings", Rect::new(self.w / 2, self.h / 2, 1, 1), false);
-    }
-
     pub(super) fn draw_settings(&mut self) {
         if self.front() != Some(PANEL) {
             return;
         }
         let area = self.app_area();
-        let page = self.panel.page;
-        let search = self.panel.search && page.is_empty();
-        let home = page.is_empty() && !search;
+        let search = self.panel.search;
+        let home = !search;
         let rows = self.rows();
         let k = self.k;
         let dp = |x: f32| (x * k).round() as i32;
@@ -321,7 +158,6 @@ impl Launcher {
             let line = self.text.line(word, size * fs, weight, w as f32);
             self.text.draw(s, &line, x as f32, y as f32, solid(ink));
         };
-        let title = PAGES.iter().find(|p| p.0 == page).map_or("Settings", |p| p.2);
         let mut left = pad;
         if !home {
             let back = Rect::new(pad, top + dp(8.), dp(48.), dp(48.));
@@ -336,13 +172,13 @@ impl Launcher {
                 left,
                 top + dp(42.),
                 area.w - pad - left - if home { if wide { dp(320.) } else { dp(56.) } } else { 0 },
-                if home { 27. } else { 22. },
-                title,
+                27.,
+                "Settings",
                 t.text,
                 Weight::Medium,
             );
         }
-        if home || search {
+        {
             let w = if search {
                 area.w - pad - left
             } else if wide {
@@ -369,15 +205,10 @@ impl Launcher {
             hits.push((r, Find));
         }
         let mut y = top + dp(68.);
-        if home || matches!(page, "Display" | "Notifications") {
-            let both = home;
-            let w = if both { (width - gap) / 2 } else { width };
-            if page != "Notifications" {
-                hits.push((Rect::new(pad, y, w, dp(48.)), Brightness))
-            }
-            if page != "Display" {
-                hits.push((Rect::new(area.w - pad - w, y, w, dp(48.)), Volume))
-            }
+        if home {
+            let w = (width - gap) / 2;
+            hits.push((Rect::new(pad, y, w, dp(48.)), Brightness));
+            hits.push((Rect::new(area.w - pad - w, y, w, dp(48.)), Volume));
             y += dp(60.);
         }
         if home && area.h >= dp(490.) {
@@ -431,20 +262,8 @@ impl Launcher {
             let mid = y + r.h / 2;
             let g = icons::glyph(icon, dp(22.), t.primary);
             canvas.draw(&g, g.bounds(), x + dp(15.), mid - g.h / 2, 1.);
-            let switch = matches!(control, Toggle(_) | Radio(_) | Tile(_));
-            if switch {
-                let on = matches!(sub.as_str(), "On" | "Shown");
-                let track = Rect::new(x + col - dp(58.), mid - dp(13.), dp(44.), dp(26.));
-                canvas.round(track, 13. * k, solid(if on { t.primary } else { t.container_highest }));
-                canvas.round(
-                    Rect::new(track.x + dp(if on { 21. } else { 3. }), track.y + dp(3.), dp(20.), dp(20.)),
-                    10. * k,
-                    solid(if on { t.on_primary } else { t.text_dim }),
-                );
-            } else if control != Info {
-                canvas.draw(&arrow, arrow.bounds(), x + col - dp(33.), mid - arrow.h / 2, 1.)
-            }
-            let room = col - dp(if switch { 118. } else { 94. });
+            canvas.draw(&arrow, arrow.bounds(), x + col - dp(33.), mid - arrow.h / 2, 1.);
+            let room = col - dp(94.);
             label(canvas, x + dp(50.), mid - (2. * fs) as i32, room, 16., name, t.text, Weight::Medium);
             label(canvas, x + dp(50.), mid + (17. * fs) as i32, room, 13., &sub, t.text_dim, Weight::Regular);
             hits.push((Rect::new(viewport.x + x - ox, viewport.y + y - oy, r.w, r.h), control));
@@ -488,11 +307,6 @@ impl Launcher {
         self.drew(Id::App, r);
     }
 
-    pub(super) fn refresh_network_page(&mut self) {
-        if self.panel.page == "Network" {
-            self.draw_settings()
-        }
-    }
     pub(super) fn stamp_list(&mut self) {
         // Keep the visible slice while the whole app shrinks on the way home.
         let Some(p) = self.settings_list() else { return };
@@ -526,7 +340,7 @@ impl Launcher {
         }
         let h = self.list_height();
         let p = &mut self.panel;
-        if p.roll.max > 0. || (p.search && p.page.is_empty()) {
+        if p.roll.max > 0. || p.search {
             p.roll.max = (self.layers[Id::List as usize].s.h - h).max(0) as f32;
             if p.held.is_none() {
                 p.roll.step(dt)
@@ -557,7 +371,7 @@ impl Launcher {
             let dy = if list { p.roll.x.round() as i32 } else { 0 };
             let hit = p.hits.iter().enumerate().find(|(i, (r, _))| (*i >= p.list_at) == list && r.has(x, y + dy as f32));
             p.held =
-                hit.map(|(_, &(r, c))| (id, Rect::new(r.x, r.y - dy, r.w, r.h), c)).or_else(|| list.then_some((id, p.viewport, Info)));
+                hit.map(|(_, &(r, c))| (id, Rect::new(r.x, r.y - dy, r.w, r.h), c)).or_else(|| list.then_some((id, p.viewport, List)));
             p.dragging = false;
             p.start = y;
             p.last = y;
@@ -608,42 +422,6 @@ impl Launcher {
         }
         match c {
             Toggle(key) => self.apply_setting(key, (!self.cfg.on(key)).into()),
-            Tile(key) => {
-                let mut tiles = self.cfg.list("tiles");
-                if tiles.iter().any(|v| v == key) {
-                    tiles.retain(|v| v != key)
-                } else {
-                    tiles.push(key.into())
-                }
-                self.apply_setting("tiles", tiles.into());
-            }
-            Cycle(key) => {
-                let values = choices(key);
-                let next = index(&self.cfg, key).map_or(0, |i| (i + 1) % values.len());
-                let value = values[next].0;
-                self.apply_setting(
-                    key,
-                    if self.cfg.all[key].is_number() { serde_json::from_str(value).unwrap() } else { value.into() },
-                );
-            }
-            Cutout => {
-                let next = cutout::chosen(&self.cfg).map_or(0, |i| (i + 1) % cutout::PHONES.len());
-                cutout::choose(&mut self.cfg, next);
-                self.actions.push(Action::Save(vec!["cutout", "cutX", "cutY", "cutW", "cutH"]));
-                self.reload();
-            }
-            Radio(key) => {
-                let (slot, change): (_, fn(bool) -> Change) = match key {
-                    "wifi" => (&mut self.system.wifi, Change::Wifi),
-                    "bluetooth" => (&mut self.system.bluetooth, Change::Bluetooth),
-                    _ => (&mut self.system.airplane, Change::Airplane),
-                };
-                if let Some(on) = slot {
-                    *on = !*on;
-                    self.actions.push(Action::Change(change(*on)));
-                    self.draw_settings();
-                }
-            }
             Find => {
                 self.panel.search = true;
                 self.panel.roll = Roll::default();
@@ -651,7 +429,6 @@ impl Launcher {
                 self.draw_settings();
             }
             Back => self.settings_back(),
-            More(page) => self.details(page),
             Page(page) => self.visit(page),
             _ => {}
         }

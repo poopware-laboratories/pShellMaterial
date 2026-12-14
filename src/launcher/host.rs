@@ -161,10 +161,16 @@ impl Pen<'_> {
         match it {
             Item::Head(_) => self.px(16.0) + (26.0 * self.f) as i32,
             Item::Text { text, size, .. } => self.text.wrap(text, size * self.f, Weight::Regular, w as f32).len() as i32 * (size * 1.4 * self.f) as i32 + self.px(12.0),
+            Item::Row(r) if r.tall && !r.sub.is_empty() => {
+                let side = if r.glyph.is_empty() { 0.0 } else { 38.0 } + if matches!(r.end, End::None) { 0.0 } else { 60.0 };
+                let n = self.text.wrap(&r.sub, 13.0 * self.f, Weight::Regular, (w - 2 * self.px(PAD) - self.px(side)) as f32).len() as i32;
+                self.px(68.0).max((48.0 * self.f) as i32 + self.px(18.0)) + (n - 1) * (18.0 * self.f) as i32
+            }
             Item::Row(r) => {
                 let lines = if r.sub.is_empty() { 30.0 } else { 48.0 };
                 self.px(if r.sub.is_empty() { 56.0 } else { 68.0 }).max((lines * self.f) as i32 + self.px(18.0))
             }
+            Item::Slide { title, .. } if title.is_empty() => self.px(72.0),
             Item::Slide { .. } => self.px(96.0).max((24.0 * self.f) as i32 + self.px(68.0)),
             Item::Chips { title, list } => if title.is_empty() { self.chips(list, w).1 + self.px(8.0) } else { self.chips(list, w - 2 * self.px(PAD)).1 + self.px(28.0) + (28.0 * self.f) as i32 },
             Item::Field { text, lines, .. } => self.field(w - if *lines > 1 { 0 } else { self.px(104.0) }, text, *lines).2,
@@ -211,7 +217,7 @@ impl Pen<'_> {
                 }
             }
             Item::Row(row) => {
-                let Row { glyph, pic, title, sub, end, msg, on } = row;
+                let Row { glyph, pic, title, sub, end, msg, on, .. } = row;
                 let mid = r.y + r.h / 2;
                 let mut right = r.x + r.w - pad;
                 if paint {
@@ -276,10 +282,13 @@ impl Pen<'_> {
                     x += self.px(38.0);
                 }
                 if paint {
+                    let step = (18.0 * self.f) as i32;
+                    let lines = if row.tall && !sub.is_empty() { self.text.wrap(sub, 13.0 * self.f, Weight::Regular, (right - x) as f32) } else { vec![(0, sub.len())] };
+                    let mid = mid - (lines.len() as i32 - 1) * step / 2;
                     let up = if sub.is_empty() { 5.5 * self.f } else { -3.0 * self.f } as i32;
                     self.say(s, x, mid + up, right - x, 16.0, title, t.text, Weight::Medium, false);
-                    if !sub.is_empty() {
-                        self.say(s, x, mid + (17.0 * self.f) as i32, right - x, 13.0, sub, t.text_dim, Weight::Regular, false);
+                    for (i, (a, b)) in lines.into_iter().enumerate().filter(|_| !sub.is_empty()) {
+                        self.say(s, x, mid + (17.0 * self.f) as i32 + i as i32 * step, right - x, 13.0, sub[a..b].trim_end(), t.text_dim, Weight::Regular, false);
                     }
                 }
             }
@@ -544,7 +553,7 @@ impl Launcher {
         let area = self.app_area();
         let size = (area.w as f32 / self.k, area.h as f32 / self.k);
         let h = &mut self.hosts.all[at];
-        let mut cx = Cx { cfg: &mut self.cfg, line: &mut self.line, wide: size.0 >= 700.0, size, k: self.k, out: vec![], jobs: &self.hosts.send, id: h.id, started: 0 };
+        let mut cx = Cx { cfg: &mut self.cfg, line: &mut self.line, sys: &self.system, apps: &self.apps, wide: size.0 >= 700.0, size, k: self.k, out: vec![], jobs: &self.hosts.send, id: h.id, started: 0 };
         f(h.app.as_mut(), &mut cx);
         h.busy += cx.started;
         let out = cx.out;
@@ -553,7 +562,20 @@ impl Launcher {
             match o {
                 Out::Close => self.window_gone(self.hosts.all[at].id),
                 Out::Save(keys) => self.actions.push(Action::Save(keys)),
-                Out::Change(c) => self.actions.push(Action::Change(c)),
+                Out::Change(c) => {
+                    // As if it had happened: the report takes a moment.
+                    let y = &mut self.system;
+                    match c {
+                        Change::Wifi(v) => y.wifi = Some(v),
+                        Change::Bluetooth(v) => y.bluetooth = Some(v),
+                        Change::Airplane(v) => y.airplane = Some(v),
+                        Change::Brightness(v) => y.brightness = Some(v),
+                        Change::Volume(v) => y.volume = Some(v),
+                        Change::Torch(v) => y.torch = Some(v),
+                        Change::Refresh => {}
+                    }
+                    self.actions.push(Action::Change(c));
+                }
                 Out::Go(id, what) => {
                     let from = Rect::new(self.w / 2, self.h / 2, 1, 1);
                     self.open_with(id, from, &what);
@@ -595,6 +617,7 @@ impl Launcher {
             let name = self.label(app);
             self.local_note(&name, app, &title, &body);
         }
+        self.activity();
         self.draw_host();
     }
     /// Reminders for what is in the calendar.
@@ -646,7 +669,7 @@ impl Launcher {
         let px = |v: f32| (v * k).round() as i32;
         let h = &mut self.hosts.all[at];
         let new = {
-            let cx = Cx { cfg: &mut self.cfg, line: &mut self.line, wide, size, k, out: vec![], jobs: &self.hosts.send, id: h.id, started: 0 };
+            let cx = Cx { cfg: &mut self.cfg, line: &mut self.line, sys: &self.system, apps: &self.apps, wide, size, k, out: vec![], jobs: &self.hosts.send, id: h.id, started: 0 };
             h.app.view(&cx)
         };
         let old = std::mem::replace(&mut h.view, new);

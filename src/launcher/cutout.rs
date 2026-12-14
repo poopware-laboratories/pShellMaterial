@@ -22,6 +22,8 @@ pub const PHONES: [(&str, &str, [f32; 4]); 10] = [
     ("iPhone notch, small", "notch", [0.5, 0.0, 170.0, 34.0]),
     ("iPhone island", "hole", [0.5, 11.0, 126.0, 37.0]),
 ];
+/// For moving it by hand: setting, name, smallest, largest.
+pub const SLIDES: [(&str, &str, f32, f32); 4] = [("cutX", "Position across", 0.0, 1.0), ("cutY", "Distance from the top", 0.0, 60.0), ("cutW", "Width", 8.0, 300.0), ("cutH", "Height", 8.0, 80.0)];
 const KEYS: [&str; 4] = ["cutX", "cutY", "cutW", "cutH"];
 /// What the first version saved for the S10 phones.
 const OLD: [([f64; 4], usize); 2] = [([0.865, 9.0, 62.0, 28.0], 1), ([0.915, 9.0, 28.0, 28.0], 2)];

@@ -1,5 +1,11 @@
 //! How things move. Everything works with the real time between frames, so a late frame doesn't slow it down.
 
+/// How long movements take, in percent of the usual time.
+static SLOWER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+pub fn set_scale(s: f32) {
+    SLOWER.store((s.clamp(0.0, 3.0) * 100.0) as u32, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// A spring that stops without swinging past its target.
 #[derive(Clone, Copy, Debug)]
 pub struct Spring {
@@ -28,6 +34,11 @@ impl Spring {
         if !self.moving() {
             return;
         }
+        let slower = SLOWER.load(std::sync::atomic::Ordering::Relaxed);
+        if slower == 0 {
+            return self.jump(self.to);
+        }
+        let dt = dt * 100.0 / slower as f32;
         let (a, w) = (self.x - self.to, self.speed);
         let b = self.v + w * a;
         let e = (-w * dt).exp();

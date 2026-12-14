@@ -381,6 +381,7 @@ impl Server {
         for (k, v) in [("WAYLAND_DISPLAY", self.name.as_str()), ("QT_QPA_PLATFORM", "wayland"), ("GDK_BACKEND", "wayland"), ("MOZ_ENABLE_WAYLAND", "1"), ("ELECTRON_OZONE_PLATFORM_HINT", "wayland"), ("XDG_SESSION_TYPE", "wayland"), ("XDG_CURRENT_DESKTOP", "pShellMaterial"), ("QT_WAYLAND_TEXT_INPUT_PROTOCOL", "zwp_text_input_v2"), ("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")] {
             c.env(k, v);
         }
+        c.envs(a.env.iter().map(|(k, v)| (*k, v.as_str())));
         for k in ["DISPLAY", "QT_IM_MODULE", "QT_IM_MODULES", "GTK_IM_MODULE"] {
             c.env_remove(k);
         }

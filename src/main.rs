@@ -1,21 +1,31 @@
 #![recursion_limit="256"]
+mod about;
 mod apps;
 mod config;
+mod finger;
 mod icons;
 #[cfg(target_os = "linux")]
 mod kms;
 mod launcher;
 mod line;
+#[cfg(target_os = "linux")]
+mod media;
 mod lock;
 #[cfg(target_os = "linux")]
 mod modem;
 mod motion;
 mod native;
+mod people;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod sounds;
 mod surface;
 #[cfg(target_os = "linux")]
 mod system;
+mod terminal;
 mod text;
 mod theme;
+mod waydroid;
+mod wifi;
 #[cfg(target_os = "linux")]
 mod touch;
 #[cfg(target_os = "linux")]
@@ -133,9 +143,9 @@ fn pictures(l: &mut Launcher, file: &str) -> Result<(), String> {
     l.show_keys(launcher::Typing::Search);
     shot(l, "-search.png", 1.0, &mut t)?;
     l.home();
-    l.set_system(launcher::System { wifi: Some(true), network: "Example".into(), bluetooth: Some(false), airplane: None, brightness: Some(0.6), volume: Some(0.35) });
+    l.set_system(launcher::System { torch: None, can_sleep: true, wifi: Some(true), network: "Example".into(), bluetooth: Some(false), airplane: None, brightness: Some(0.6), volume: Some(0.35) });
     for i in 1..4 {
-        l.note(launcher::Note { id: i, app: "Messages".into(), from: String::new(), title: "Ana".into(), body: "See you at eight?".into(), opens: false });
+        l.note(launcher::Note { id: i, app: "Messages".into(), from: String::new(), title: "Ana".into(), body: "See you at eight?".into(), opens: false, urgent: false });
     }
     l.touch(Touch::Down, w * 0.5, 2.0, t);
     l.touch(Touch::Move, w * 0.5, 60.0, t);
@@ -217,6 +227,9 @@ fn hand(l: &mut Launcher, steps: &str) -> Result<(), String> {
                 let t = wait(l, *s as f64);
                 l.power_button(false, t);
             }
+            ("music", _) => l.set_media(Some(launcher::Media { title: "Clair de lune".into(), artist: "Claude Debussy".into(), playing: true, art: None })),
+            ("note", _) => l.note(launcher::Note { id: 77, app: "Mail".into(), from: String::new(), title: "Anna".into(), body: "The photos from Saturday are here".into(), opens: true, urgent: false }),
+            ("clock", _) => l.set_time("14:35", "Monday", "14 December"),
             ("lock", _) => l.lock_now(),
             // As if a modem said so.
             ("ring", _) => {

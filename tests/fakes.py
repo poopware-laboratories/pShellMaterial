@@ -38,11 +38,13 @@ class Finger(dbus.service.Object):
             raise dbus.DBusException("none", name=FP + ".Error.NoEnrolledPrints")
         return dbus.Array(self.fingers, signature="s")
 
-    @method(FP + ".Device", in_signature="s")
-    def Claim(self, user):
+    @method(FP + ".Device", in_signature="s", sender_keyword="who")
+    def Claim(self, user, who=None):
         if self.claimed:
             raise dbus.DBusException("busy", name=FP + ".Error.AlreadyInUse")
         self.claimed = True
+        # As the real one does: whoever leaves gives the reader back.
+        self.watch = bus.watch_name_owner(who, lambda owner: owner or self.Release())
 
     @method(FP + ".Device")
     def Release(self):

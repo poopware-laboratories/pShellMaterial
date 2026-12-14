@@ -332,7 +332,7 @@ fn shade() {
     for (w, h) in [(1280, 800), (412, 892)] {
         let mut a = launcher(w, h, 0, &[]);
         a.l.set_system(System { wifi: Some(true), brightness: Some(0.5), volume: Some(0.2), ..Default::default() });
-        a.l.note(Note { id: 7, app: "Mail".into(), from: String::new(), title: "Hello".into(), body: "There".into(), opens: false });
+        a.l.note(Note { id: 7, app: "Mail".into(), from: String::new(), title: "Hello".into(), body: "There".into(), opens: false, urgent: false });
         a.wait(0.1);
         a.l.actions();
         // From the status bar, and from the middle of the wallpaper.
@@ -468,15 +468,11 @@ fn native_settings_and_deep_links() {
         assert!(a.l.actions().iter().all(|x|!matches!(x,Action::Launch(_))));
         let (x,y)=a.l.panel.hits.iter().find(|h|h.1==Page(page)).unwrap().0.middle();
         a.press(x,y);
-        if !matches!(page,"Security"|"Users"|"Language"|"Android"){
-            assert_eq!(a.l.front(),Some(settings::PANEL));
-            assert!(a.l.actions().is_empty());
-            let (x,y)=a.l.panel.hits.iter().find(|h|h.1==More(page)).unwrap().0.middle();
-            a.press(x,y);
-        }
-        assert_eq!(a.l.cfg.all["settingsPage"],page);
-        assert!(matches!(a.l.actions()[..],[Action::Save(_),Action::Launch(_)]));
-        assert_eq!(a.l.front(),Some("settings"));
+        a.wait(1.);
+        assert_eq!(a.l.front(),Some("@prefs"),"{page}");
+        a.pull((1.,300.),(200.,300.));
+        a.wait(1.);
+        assert_eq!(a.l.front(),Some(settings::PANEL));
     }
 }
 
@@ -501,10 +497,8 @@ fn settings_phone_scroll_and_search(){
         let (x,y)=a.l.panel.hits.iter().find(|h|h.1==Page("StatusBar")).unwrap().0.middle();
         a.press(x,y);
         assert_eq!(a.l.keys.to,Typing::Nobody);
-        let (x,y)=a.l.panel.hits.iter().find(|h|h.1==Cycle("batteryStyle")).unwrap().0.middle();
-        a.press(x,y);
-        assert_eq!(a.l.cfg.str("batteryStyle"),"icon");
-        assert_eq!(a.l.actions(),[Action::Save(vec!["batteryStyle"])]);
+        a.wait(1.);
+        assert_eq!(a.l.front(),Some("@prefs"));
     }
 }
 
@@ -620,7 +614,7 @@ fn every_notch_stays_clear() {
                     let mut l = Launcher::new(w, h, k, c, crate::apps::all(false)).unwrap();
                     l.set_time("23:58:58", "Wednesday", "23 September");
                     l.set_status(Some((100, true)), true);
-                    l.note(Note { id: 1, app: "A".into(), from: String::new(), title: "B".into(), body: "C".into(), opens: false });
+                    l.note(Note { id: 1, app: "A".into(), from: String::new(), title: "B".into(), body: "C".into(), opens: false, urgent: false });
                     let cut = l.d.cut.unwrap();
                     let r = Rect::new(cut.x as i32, cut.y as i32, cut.w as i32, cut.h as i32).clip(&Rect::new(0, 0, w, h));
                     let mut look = |what: &str, s: &Surface, plain: &dyn Fn(i32, i32) -> u32| {
@@ -820,4 +814,123 @@ fn the_power_button() {
     assert!(a.l.lock.menu && !a.l.actions().contains(&Action::Leave(Leave::Off)), "asks first");
     a.press(at.0, at.1);
     assert!(!a.l.lock.menu && a.l.actions().contains(&Action::Leave(Leave::Off)));
+}
+
+/// Opens every page of Settings at several sizes and taps about everywhere.
+#[test]
+fn every_settings_page() {
+    for (w, h) in [(412, 869), (1280, 800), (800, 360)] {
+        let d = std::env::temp_dir().join(format!("pshell-pages{w}-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for page in crate::native::PREFS {
+            let mut l = Launcher::new(w, h, 1.0, Config::load(&d.join("settings.json")), crate::apps::all(false)).unwrap();
+            l.set_system(System { wifi: Some(true), bluetooth: Some(false), airplane: Some(false), volume: Some(0.5), brightness: Some(0.5), can_sleep: true, ..Default::default() });
+            let mut a = Hand { l, t: 1.0 };
+            a.l.show("prefs", page);
+            a.wait(1.0);
+            assert_eq!(a.l.front(), Some("@prefs"));
+            let mut n = 7u32;
+            for _ in 0..60 {
+                n = n.wrapping_mul(1103515245).wrapping_add(12345);
+                let (x, y) = ((n >> 8) as i32 % w, 80 + (n >> 4) as i32 % (h - 130));
+                if n >> 20 & 7 == 0 { a.pull((x as f32, y as f32), (x as f32, (y - 150).max(60) as f32)) } else { a.press(x as f32, y as f32) }
+                a.wait(0.05);
+                a.l.scene();
+                a.l.actions();
+            }
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}
+
+#[test]
+fn things_that_pop_up() {
+    let mut a = launcher(412, 869, 1, &[]);
+    a.wait(1.0);
+    a.l.actions();
+    let note = |id, title: &str, urgent| Note { id, app: "Mail".into(), from: "x0".into(), title: title.into(), body: "Hello".into(), opens: true, urgent };
+    a.l.note(note(1, "One", false));
+    assert!(a.l.actions().contains(&Action::Sound("message-new-instant", true)));
+    assert_eq!(a.l.cfg.list("notifiers"), ["Mail"]);
+    a.wait(0.2);
+    let seen = |a: &mut Hand| a.l.scene().iter().any(|p| p.id == Id::Level);
+    assert!(seen(&mut a));
+    a.wait(6.0);
+    assert!(!seen(&mut a));
+    a.l.note(note(1, "One", false));
+    assert!(!seen(&mut a), "the same again says nothing new");
+    a.l.note(note(2, "Two", false));
+    a.wait(0.2);
+    a.pull((200.0, 60.0), (350.0, 60.0));
+    assert!(!seen(&mut a) && a.l.shade.notes.len() == 2, "wiped away, but still in the list");
+    a.l.note(note(3, "Three", false));
+    a.wait(0.2);
+    a.press(200.0, 60.0);
+    assert!(a.l.shade.notes.len() == 2 && a.l.front() == Some("x0"), "a tap opens it");
+    a.l.window_gone("x0");
+    a.wait(1.0);
+    assert!(a.l.front().is_none());
+    a.l.cfg.all.insert("dnd".into(), true.into());
+    a.l.actions();
+    a.l.note(note(4, "Four", false));
+    assert!(!seen(&mut a) && !a.l.actions().iter().any(|x| matches!(x, Action::Sound(..))));
+    a.l.note(note(5, "Five", true));
+    a.wait(0.1);
+    assert!(seen(&mut a));
+    a.l.cfg.all.insert("muted".into(), serde_json::json!(["Mail"]));
+    let n = a.l.shade.notes.len();
+    a.l.note(note(6, "Six", true));
+    assert_eq!(a.l.shade.notes.len(), n);
+}
+
+#[test]
+fn music_and_the_battery() {
+    let mut a = launcher(412, 869, 1, &[("cutout", "hole".into()), ("cutX", 0.871.into()), ("cutY", 6.3.into()), ("cutW", 68.0.into()), ("cutH", 28.0.into())]);
+    a.l.set_media(Some(Media { title: "A long song title that goes on".into(), artist: "Somebody".into(), playing: true, art: None }));
+    a.wait(1.0);
+    let c = a.l.pop.chip;
+    let cut = a.l.d.cut.unwrap();
+    assert!(c.w > 40 && ((c.x + c.w) as f32) < cut.x, "{c:?} {cut:?}");
+    a.press((c.x + c.w / 2) as f32, 10.0);
+    a.wait(1.0);
+    assert_eq!(a.l.shade.open.x, 1.0);
+    a.l.actions();
+    let at = a.l.shade_at();
+    let r = a.l.shade.hits.iter().find(|h| h.1 == shade::Item::Media("PlayPause")).unwrap().0;
+    a.press((at.x + r.x + 20) as f32, (at.y + r.y + 20) as f32);
+    assert_eq!(a.l.actions(), [Action::Play("PlayPause")]);
+    a.l.set_status(Some((50, false)), true);
+    a.l.set_status(Some((50, true)), true);
+    assert!(a.l.actions().contains(&Action::Sound("power-plug", true)));
+    a.l.set_status(Some((14, false)), true);
+    a.l.set_status(Some((13, false)), true);
+    assert_eq!(a.l.shade.notes.iter().filter(|n| n.app == "Battery").count(), 1);
+}
+
+#[test]
+fn unlocking_with_a_finger() {
+    use crate::finger::Verdict;
+    let (mut a, d) = pinned("finger", 412, 869);
+    a.l.finger_said(Verdict::Match);
+    a.l.lock_now();
+    a.wait(0.5);
+    assert!(a.l.actions().contains(&Action::Scan(true)));
+    a.l.finger_said(Verdict::No);
+    a.wait(0.2);
+    assert!(a.l.lock.on);
+    a.wait(1.0);
+    assert!(a.l.actions().contains(&Action::Scan(true)));
+    a.l.finger_said(Verdict::Match);
+    a.wait(1.0);
+    assert!(!a.l.lock.on);
+    a.l.lock_now();
+    for _ in 0..5 {
+        a.wait(1.0);
+        a.l.finger_said(Verdict::No);
+    }
+    a.wait(5.0);
+    a.l.finger_said(Verdict::Match);
+    a.wait(1.0);
+    assert!(a.l.lock.on, "after five wrong ones only the PIN helps");
+    std::fs::remove_dir_all(d).unwrap();
 }

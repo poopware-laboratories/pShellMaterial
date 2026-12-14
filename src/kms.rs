@@ -356,9 +356,14 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     let mut screen = Screen::open()?;
     let scale=o.display_scale(screen.w,screen.h);
     let mut l = Launcher::new(screen.w, screen.h, scale, cfg, apps)?;
+    if !o.dry {
+        if let Err(e) = crate::terminal::configure(&l.cfg, l.theme()) {
+            eprintln!("terminal settings: {e}");
+        }
+    }
     l.lock_at_start();
     let mut hands = touch::devices();
-    let device = Device::new().map_err(|e| e.to_string())?;
+    let mut device = Device::new().map_err(|e| e.to_string())?;
     if !o.open_settings || !l.open_settings() {
         device.change(Change::Refresh);
     }
@@ -458,12 +463,26 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 (Action::Change(c), _) => device.change(c),
                 (Action::Open(p), _) => crate::system::open_file(&p),
                 (Action::Run(a), _) => crate::system::start(&a),
+                (Action::Sound(e, loud), _) => drop(device.sounds.send(crate::sounds::Ask::Play(e, loud))),
+                (Action::Quiet(e), _) => drop(device.sounds.send(crate::sounds::Ask::Stop(e))),
+                (Action::Play(what), _) => {
+                    if let Some(p) = device.players.clone() {
+                        std::thread::spawn(move || p.act(what));
+                    }
+                }
+                (Action::Scan(on), _) => device.scan(on),
                 (Action::Screen(on), _) => screen.light(on),
+                // Whoever started the session shows the login screen again.
+                (Action::Leave(crate::launcher::Leave::Out), _) => return Ok(()),
                 (Action::Leave(w), _) => crate::system::leave(w),
                 (Action::Phone(o), _) => drop(device.phone.send(o)),
                 (Action::NoteOpen(n), _) => device.note(n, true),
                 (Action::NoteGone(n), _) => device.note(n, false),
                 (a @ Action::Save(_), _) => {
+                    if let Err(e) = crate::terminal::configure(&l.cfg, l.theme()) {
+                        eprintln!("terminal settings: {e}");
+                    }
+                    crate::motion::set_scale(l.cfg.num("animScale"));
                     act(&l, a, o.dry);
                     saved = written();
                 }
@@ -478,6 +497,8 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 }
                 Report::Note(n) => l.note(n),
                 Report::Phone(h) => l.hear(h),
+                Report::Media(m) => l.set_media(m),
+                Report::Finger(v) => l.finger_said(v),
                 Report::CanSleep(c) => l.set_can_sleep(c),
                 Report::Sleeps(going, button) => l.sleeps(going, button),
                 Report::NoteGone(n) => l.note_gone(n),

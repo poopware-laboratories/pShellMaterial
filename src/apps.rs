@@ -12,6 +12,7 @@ pub struct App {
     /// The plate behind the glyph; none for apps that bring their own icon.
     pub color: Option<u32>,
     pub argv: Vec<String>,
+    pub env: Vec<(&'static str, String)>,
 }
 
 const BUNDLED: [(&str, &str, &str, u32); 9] = [
@@ -92,7 +93,7 @@ pub fn parse(id: &str, text: &str, lang: &str) -> Option<App> {
     let argv = command(get("Exec")).filter(|a| !a.is_empty())?;
     let categories: HashSet<&str> = get("Categories").split(';').collect();
     let glyph = GLYPHS.iter().find(|(c, _)| categories.contains(c)).map_or("apps", |g| g.1);
-    Some(App { id: id.into(), name: name.into(), icon: get("Icon").into(), glyph: glyph.into(), color: None, argv })
+    Some(App { id: id.into(), name: name.into(), icon: get("Icon").into(), glyph: glyph.into(), color: None, argv, env: vec![] })
 }
 
 fn files(dir: &Path, out: &mut Vec<PathBuf>, deep: u8) {
@@ -111,7 +112,7 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>, deep: u8) {
 pub fn all(installed: bool) -> Vec<App> {
     let mut out: Vec<App> = BUNDLED
         .iter()
-        .map(|&(id, name, glyph, c)| App { id: id.into(), name: name.into(), glyph: glyph.into(), color: Some(c), icon: String::new(), argv: vec!["pshellmaterial".into(), "--app".into(), id.into()] })
+        .map(|&(id, name, glyph, c)| App { id: id.into(), name: name.into(), glyph: glyph.into(), color: Some(c), ..App::default() })
         .collect();
     if installed {
         let home = std::env::var("HOME").unwrap_or_default();

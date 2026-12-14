@@ -22,6 +22,9 @@ enum Zone {
 }
 
 impl Launcher {
+    pub fn theme(&self) -> &Theme {
+        &self.theme
+    }
     /// The strip with the pill, where a swipe up goes home.
     pub(super) fn nav(&self) -> i32 {
         self.px(24.0)
@@ -73,9 +76,10 @@ impl Launcher {
     }
 
     pub(super) fn open_window(&mut self, id: &str, from: Rect, native: bool) {
-        // The call screen has no icon anywhere.
-        let call = || App { id: "call".into(), name: "Call".into(), glyph: "call".into(), ..Default::default() };
-        let Some(a) = self.app(id).cloned().or_else(|| (id == "call").then(call)) else { return };
+        // These have no icon anywhere.
+        let part = |name: &str, glyph: &str| Some(App { id: id.into(), name: name.into(), glyph: glyph.into(), ..Default::default() });
+        let made = || match id { "call" => part("Call", "call"), "prefs" => part("Settings", "settings"), _ => None };
+        let Some(mut a) = self.app(id).cloned().or_else(made) else { return };
         self.hide_keys(true);
         self.host_left();
         self.shade.open.jump(0.0);
@@ -90,7 +94,9 @@ impl Launcher {
             let win = self.window.as_mut().unwrap();
             win.id = if id=="clock"{timepiece::ID}else if id == "calculator" { calculator::ID } else { settings::PANEL }.into();
             win.ready = true;
+            let at = std::mem::take(&mut self.panel.saved);
             self.panel = settings::Panel::default();
+            self.panel.roll.x = at;
             self.actions.push(Action::Home);
             if id=="clock"{self.draw_clock();return}
             if id == "calculator" {
@@ -102,7 +108,21 @@ impl Launcher {
             return;
         }
         self.splash(id);
+        a.env = self.app_env(id);
         self.actions.push(Action::Launch(a));
+    }
+
+    /// What a program should know about the settings here.
+    fn app_env(&self, id: &str) -> Vec<(&'static str, String)> {
+        let mut out = vec![];
+        let lang = self.cfg.str("language");
+        if !lang.is_empty() {
+            out.push(("LANG", lang.to_owned()));
+        }
+        if id == "poopterm" {
+            out.push(("POOPTERM_CONFIG", crate::terminal::config(self.cfg.dir()).to_string_lossy().into_owned()));
+        }
+        out
     }
 
     /// What is shown while an app starts: its icon on its background.

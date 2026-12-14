@@ -17,6 +17,8 @@ pub enum Report {
     NoteGone(u32),
     Phone(Heard),
     CanSleep(bool),
+    Media(Option<crate::launcher::Media>),
+    Finger(crate::finger::Verdict),
     /// Going to sleep, or back and whether a button did that.
     Sleeps(bool, bool),
 }
@@ -39,6 +41,10 @@ pub struct Device {
     light: Option<(PathBuf, f32)>,
     bus: Option<zbus::blocking::Connection>,
     pub phone: Sender<Order>,
+    pub sounds: Sender<crate::sounds::Ask>,
+    pub players: Option<std::sync::Arc<crate::media::Players>>,
+    scan: Option<crate::finger::Job>,
+    out: Out,
 }
 
 fn run(argv: &[&str]) -> String {
@@ -73,6 +79,13 @@ fn network(text: &str) -> String {
     text.lines().find_map(|l| l.strip_prefix("*:")).unwrap_or("").replace("\\:", ":").replace("\\\\", "\\")
 }
 
+/// The light beside the camera, where we may switch it.
+fn torch() -> Option<PathBuf> {
+    let all = std::fs::read_dir("/sys/class/leds").ok()?.flatten().map(|e| e.path());
+    let name = |p: &PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().contains("torch") || n.to_string_lossy().contains("flash"));
+    all.filter(name).min().filter(|p| std::fs::File::options().write(true).open(p.join("brightness")).is_ok())
+}
+
 fn look() -> System {
     let has_wifi = std::fs::read_dir("/sys/class/net").into_iter().flatten().flatten().any(|e| e.path().join("phy80211").exists());
     let wifi = has_wifi.then(|| run(&["nmcli", "-t", "-f", "WIFI", "radio"])).filter(|s| !s.is_empty()).map(|s| s.trim() == "enabled");
@@ -83,6 +96,8 @@ fn look() -> System {
         network: if wifi == Some(true) { network(&run(&["nmcli", "-t", "-f", "IN-USE,SSID", "device", "wifi", "list", "--rescan", "no"])) } else { String::new() },
         bluetooth: bt.contains("Controller").then(|| bt.contains("Powered: yes")),
         airplane: (!blocked.trim().is_empty()).then(|| blocked.split_whitespace().all(|b| b == "blocked")),
+        can_sleep: false,
+        torch: torch().map(|t| !matches!(read(&t.join("brightness")).as_str(), "" | "0")),
         brightness: None,
         volume: volume(&run(&["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])),
     }
@@ -116,6 +131,11 @@ impl Device {
                             run(&["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", if v > 0.0 { "0" } else { "1" }]);
                             continue;
                         }
+                        Change::Torch(v) => {
+                            if let Some(t) = torch() {
+                                let _ = std::fs::write(t.join("brightness"), if v { read(&t.join("max_brightness")) } else { "0".into() });
+                            }
+                        }
                         Change::Brightness(_) => continue,
                         Change::Refresh => {}
                     }
@@ -136,8 +156,11 @@ impl Device {
                 eprintln!("no sleep or power button handling: {e}");
             }
         });
-        let bus = listen(out).map_err(|e| eprintln!("notifications from apps are off: {e}")).ok();
-        Ok(Device { changes, reports, wake, light, bus, phone })
+        let mine = out.clone();
+        let players = crate::media::Players::new(move |m| mine.send(Report::Media(m))).map_err(|e| eprintln!("no media controls: {e}")).ok();
+        let sounds = crate::sounds::start();
+        let bus = listen(out.clone()).map_err(|e| eprintln!("notifications from apps are off: {e}")).ok();
+        Ok(Device { changes, reports, wake, light, bus, phone, sounds, players, scan: None, out })
     }
 
     pub fn change(&self, c: Change) {
@@ -149,6 +172,12 @@ impl Device {
             return;
         }
         let _ = self.changes.send(c);
+    }
+
+    /// Waits for a finger, or stops doing so.
+    pub fn scan(&mut self, on: bool) {
+        let out = self.out.clone();
+        self.scan = on.then(|| crate::finger::verify(move |v| out.send(Report::Finger(v))));
     }
 
     pub fn brightness(&self) -> Option<f32> {
@@ -202,7 +231,7 @@ pub fn leave(what: Leave) {
         Leave::Sleep => "Suspend",
         Leave::Restart => "Reboot",
         Leave::Off => "PowerOff",
-        Leave::Lock => return,
+        Leave::Lock | Leave::Out => return,
     };
     std::thread::spawn(move || {
         let r = zbus::blocking::Connection::system().and_then(|b| manager(&b)?.call::<_, _, ()>(name, &false));
@@ -248,7 +277,7 @@ impl Notes {
     fn notify(&self, app_name: &str, replaces_id: u32, _app_icon: &str, summary: &str, body: &str, actions: Vec<String>, hints: HashMap<String, zbus::zvariant::OwnedValue>, _expire_timeout: i32) -> u32 {
         let id = if replaces_id > 0 { replaces_id } else { self.last.fetch_add(1, Ordering::Relaxed) + 1 };
         let from = hints.get("desktop-entry").and_then(|v| <&str>::try_from(v).ok()).unwrap_or("").trim_end_matches(".desktop").to_owned();
-        self.out.send(Report::Note(Note { id, app: plain(app_name), from, title: plain(summary), body: plain(body), opens: actions.iter().step_by(2).any(|a| a == "default") }));
+        self.out.send(Report::Note(Note { id, app: plain(app_name), from, title: plain(summary), body: plain(body), urgent: hints.get("urgency").and_then(|v| u8::try_from(v).ok()) == Some(2), opens: actions.iter().step_by(2).any(|a| a == "default") }));
         id
     }
     fn close_notification(&self, id: u32) {
@@ -275,5 +304,46 @@ mod tests {
         assert_eq!((volume("Volume: 0.40\n"), volume("Volume: 0.40 [MUTED]\n"), volume("")), (Some(0.4), Some(0.0), None));
         assert_eq!(network(" :Other\n*:My\\:Net\n"), "My:Net");
         assert_eq!(plain("<b>3 &lt; 4</b> a < b"), "3 < 4 a < b");
+    }
+
+    /// With the pretend services of tests/fakes.py, as in modem.rs.
+    #[test]
+    #[ignore]
+    fn with_services() {
+        use crate::finger::Verdict;
+        use std::io::BufRead;
+        let mut fakes = Command::new("python3").arg(std::env::var("FAKES").unwrap()).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut say = fakes.stdin.take().unwrap();
+        let mut out = std::io::BufReader::new(fakes.stdout.take().unwrap()).lines().map(|l| l.unwrap());
+        assert!(out.any(|l| l.contains("ready")));
+        let mut d = Device::new().unwrap();
+        let wait = |d: &Device, what: &dyn Fn(&Report) -> bool| {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(6);
+            while let Ok(r) = d.reports.recv_timeout(end.saturating_duration_since(std::time::Instant::now())) {
+                if what(&r) {
+                    return true;
+                }
+            }
+            false
+        };
+        assert!(wait(&d, &|r| matches!(r, Report::CanSleep(true))), "logind");
+        writeln!(say, "play").unwrap();
+        assert!(wait(&d, &|r| matches!(r, Report::Media(Some(m)) if m.title == "Test song" && m.artist == "Band" && m.art.is_none())), "player");
+        d.players.as_ref().unwrap().act("PlayPause");
+        assert!(wait(&d, &|r| matches!(r, Report::Media(Some(m)) if !m.playing) || matches!(r, Report::Media(None))), "pause");
+        assert!(crate::finger::count().is_some());
+        d.scan(true);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        writeln!(say, "no-match").unwrap();
+        assert!(wait(&d, &|r| matches!(r, Report::Finger(Verdict::No))), "wrong finger");
+        d.scan(false);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        d.scan(true);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        writeln!(say, "match").unwrap();
+        assert!(wait(&d, &|r| matches!(r, Report::Finger(Verdict::Match))), "right finger");
+        d.sounds.send(crate::sounds::Ask::Play("power-plug", true)).unwrap();
+        assert!(out.any(|l| l.contains("power-plug")), "feedback");
+        fakes.kill().unwrap();
     }
 }

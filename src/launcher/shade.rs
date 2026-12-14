@@ -11,6 +11,8 @@ pub struct System {
     pub airplane: Option<bool>,
     pub brightness: Option<f32>,
     pub volume: Option<f32>,
+    pub can_sleep: bool,
+    pub torch: Option<bool>,
 }
 
 /// Something to change about the device.
@@ -20,6 +22,7 @@ pub enum Change {
     Wifi(bool),
     Bluetooth(bool),
     Airplane(bool),
+    Torch(bool),
     Brightness(f32),
     Volume(f32),
 }
@@ -33,6 +36,8 @@ pub struct Note {
     pub title: String,
     pub body: String,
     pub opens: bool,
+    /// It may disturb.
+    pub urgent: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,6 +47,9 @@ pub(super) enum Item {
     Airplane,
     Dark,
     Themed,
+    Dnd,
+    Torch,
+    Media(&'static str),
     Light,
     Sound,
     Settings,
@@ -82,7 +90,7 @@ impl Launcher {
         self.w > self.px(700.0)
     }
     /// Where its layer is when it is open.
-    fn shade_at(&self) -> Rect {
+    pub(super) fn shade_at(&self) -> Rect {
         let (w, st) = (self.px(400.0), self.d.status);
         if self.shade_wide() { Rect::new(self.w - w - self.px(10.0), st + self.px(4.0), w, self.h - st - self.px(40.0)) } else { Rect::new(0, 0, self.w, self.h - self.px(60.0)) }
     }
@@ -113,14 +121,17 @@ impl Launcher {
                 ("wifi", Item::Wifi, "Wi-Fi", "wifi", y.wifi, y.network.clone()),
                 ("bluetooth", Item::Bluetooth, "Bluetooth", "bluetooth", y.bluetooth, String::new()),
                 ("airplane", Item::Airplane, "Airplane mode", "flight", y.airplane, String::new()),
+                ("dnd", Item::Dnd, "Do not disturb", "do_not_disturb_on", Some(self.cfg.on("dnd")), String::new()),
+                ("torch", Item::Torch, "Torch", "bolt", y.torch, String::new()),
                 ("dark", Item::Dark, "Dark theme", "dark_mode", Some(t.dark), String::new()),
                 ("themed", Item::Themed, "Themed icons", "palette", Some(self.cfg.on("themedIcons")), String::new()),
             ]
-            .into_iter().filter(|t| wanted(t.0)).map(|(_, i, n, g, on, d)| (i, n, g, on, d)).collect()
+            .into_iter().filter(|t| wanted(t.0) && (t.0 != "torch" || t.4.is_some())).map(|(_, i, n, g, on, d)| (i, n, g, on, d)).collect()
         };
         let sliders: Vec<(Item, &str, f32)> = [(Item::Light, "light_mode", self.system.brightness), (Item::Sound, "volume_up", self.system.volume)].into_iter().filter_map(|(i, g, v)| Some((i, g, v?))).collect();
         let rows = tiles.len().div_ceil(2) as i32;
         let fixed = top + px(60.0) + gap + rows * (px(64.0) + gap) + sliders.len() as i32 * (px(48.0) + gap) + px(34.0) + gap + px(24.0);
+        let fixed = fixed + if self.pop.media.is_some() { px(72.0) + gap } else { 0 };
         let note = px(68.0);
         let room = ((at.h - fixed) / (note + px(2.0))).max(0) as usize;
         let shown = self.shade.notes.len().min(room);
@@ -173,6 +184,27 @@ impl Launcher {
             hits.push((r, item));
             y += px(48.0) + gap;
         }
+        if let Some(m) = &self.pop.media {
+            let r = Rect::new(pad, y, w, px(72.0));
+            s.round(r, 20.0 * k, solid(plain));
+            let mut x = r.x + px(16.0);
+            if let Some(a) = &m.art {
+                let a = a.0.resized(px(52.0), px(52.0));
+                s.draw(&a, a.bounds(), r.x + px(10.0), r.y + px(10.0), 1.0);
+                x = r.x + px(74.0);
+            }
+            let max = (r.x + r.w - px(150.0) - x) as f32;
+            let (a, b) = (self.text.line(&m.title, 14.5 * k, Weight::Medium, max), self.text.line(&m.artist, 13.0 * k, Weight::Regular, max));
+            self.text.draw(&mut s, &a, x as f32, (y + px(if m.artist.is_empty() { 41.0 } else { 32.0 })) as f32, ink);
+            self.text.draw(&mut s, &b, x as f32, (y + px(51.0)) as f32, dim);
+            for (i, (glyph, what)) in [("skip_previous", "Previous"), (if m.playing { "pause" } else { "play_arrow" }, "PlayPause"), ("skip_next", "Next")].into_iter().enumerate() {
+                let b = Rect::new(r.x + r.w - px(144.0) + i as i32 * px(46.0), y + px(13.0), px(46.0), px(46.0));
+                let g = icons::glyph(glyph, px(if i == 1 { 30.0 } else { 24.0 }), t.text);
+                s.draw(&g, g.bounds(), b.x + (b.w - g.w) / 2, b.y + (b.h - g.h) / 2, 1.0);
+                hits.push((b, Item::Media(what)));
+            }
+            y += px(72.0) + gap;
+        }
         let n = self.shade.notes.len();
         let title = if n == 0 { "No notifications".into() } else if n > shown { format!("Notifications ({shown} of {n})") } else { "Notifications".into() };
         let l = self.text.line(&title, 13.5 * k, Weight::Medium, w as f32);
@@ -215,7 +247,8 @@ impl Launcher {
         }
     }
 
-    pub fn set_system(&mut self, s: System) {
+    pub fn set_system(&mut self, mut s: System) {
+        s.can_sleep |= self.system.can_sleep; // said once, by another service
         if s != self.system {
             // The finger knows better than a report that is already old.
             let held = self.shade.hold;
@@ -233,15 +266,32 @@ impl Launcher {
                 }
             }
             self.settings_slider(settings::Control::Brightness);
-            self.refresh_network_page();
             self.settings_slider(settings::Control::Volume);
             self.shade_changed();
+            self.draw_host();
         }
     }
 
     /// A new notification, or a new text for one that is there.
     pub fn note(&mut self, n: Note) {
+        // Other programs' names are kept, so that Settings can offer to silence them.
+        if !n.app.is_empty() && !matches!(n.from.as_str(), "prefs" | "clock" | "call") {
+            let mut known = self.cfg.list("notifiers");
+            if !known.contains(&n.app) && known.len() < 100 {
+                known.push(n.app.clone());
+                known.sort();
+                self.cfg.all.insert("notifiers".into(), known.into());
+                self.actions.push(Action::Save(vec!["notifiers"]));
+            }
+            if self.cfg.list("muted").contains(&n.app) {
+                return self.actions.push(Action::NoteGone(n.id));
+            }
+        }
+        let new = !self.shade.notes.iter().any(|o| (o.id, &o.title, &o.body) == (n.id, &n.title, &n.body));
         self.shade.notes.retain(|o| o.id != n.id);
+        if new {
+            self.announce(&n);
+        }
         self.shade.notes.insert(0, n);
         self.shade.notes.truncate(50);
         self.notes_changed();
@@ -250,9 +300,10 @@ impl Launcher {
     pub(super) fn local_note(&mut self, app: &str, from: &str, title: &str, body: &str) {
         // Counts down from the top, clear of the ids other programs get.
         let id = self.shade.notes.iter().map(|n| n.id).filter(|i| *i > u32::MAX / 2 && *i < u32::MAX).min().unwrap_or(u32::MAX - 1) - 1;
-        self.note(Note { id, app: app.into(), from: from.into(), title: title.into(), body: body.into(), opens: !from.is_empty() });
+        self.note(Note { id, app: app.into(), from: from.into(), title: title.into(), body: body.into(), opens: !from.is_empty(), urgent: from == "phone" });
     }
     pub fn note_gone(&mut self, id: u32) {
+        self.pop_gone(id);
         self.shade.notes.retain(|o| o.id != id);
         self.notes_changed();
     }
@@ -357,6 +408,8 @@ impl Launcher {
         self.settings_slider(settings::Control::Volume);
         self.actions.push(Action::Change(Change::Volume(v)));
         self.shade.level_until = self.clock + 1.6;
+        self.pop.until = 0.0;
+        self.sound("audio-volume-change");
         let (w, h, m) = (self.px(300.0), self.px(48.0), self.px(8.0));
         let mut s = Surface::new(w + 2 * m, h + 2 * m);
         s.round(s.bounds(), self.px(32.0) as f32, 0xff00_0000 | self.theme.container);
@@ -372,11 +425,14 @@ impl Launcher {
             self.shade.again = self.clock + 0.09;
             self.louder(self.shade.held);
         }
-        self.shade.level_until > self.clock
+        self.shade.level_until > self.clock || self.pop.until > self.clock
     }
 
     pub(super) fn level_put(&self) -> Option<Put> {
         let b = self.layers[Id::Level as usize].s.bounds();
+        if let Some(to) = self.popped() {
+            return Some(Put { id: Id::Level, from: b, to });
+        }
         (self.shade.level_until > self.clock).then(|| Put { id: Id::Level, from: b, to: Rect::new((self.w - b.w) / 2, self.d.status + self.px(8.0), b.w, b.h) })
     }
 
@@ -416,6 +472,13 @@ impl Launcher {
             Item::Wifi => flip(|s| &mut s.wifi, Change::Wifi),
             Item::Bluetooth => flip(|s| &mut s.bluetooth, Change::Bluetooth),
             Item::Airplane => flip(|s| &mut s.airplane, Change::Airplane),
+            Item::Torch => flip(|s| &mut s.torch, Change::Torch),
+            Item::Media(what) => self.actions.push(Action::Play(what)),
+            Item::Dnd => {
+                let on = self.cfg.on("dnd");
+                self.cfg.all.insert("dnd".into(), (!on).into());
+                self.actions.push(Action::Save(vec!["dnd"]));
+            }
             Item::Dark | Item::Themed => {
                 let k = if i == Item::Dark { "dark" } else { "themedIcons" };
                 let on = self.cfg.on(k);
@@ -433,7 +496,15 @@ impl Launcher {
                 }
                 return self.notes_changed();
             }
-            Item::Note(id) => {
+            Item::Note(id) => return self.open_note(id),
+            Item::Light | Item::Sound => {}
+        }
+        self.shade_changed();
+    }
+
+    pub(super) fn open_note(&mut self, id: u32) {
+        {
+            {
                 let Some(n) = self.shade.notes.iter().find(|n| n.id == id).cloned() else { return };
                 self.note_gone(id);
                 if n.opens {
@@ -446,7 +517,6 @@ impl Launcher {
                     _ => self.shade.open.go(0.0, 0.0),
                 }
             }
-            Item::Light | Item::Sound => {}
         }
         self.shade_changed();
     }
@@ -463,6 +533,8 @@ pub(super) fn slider(s: &mut Surface, r: Rect, v: f32, glyph: &str, t: &Theme, p
     s.round(r, r.h as f32 / 2.0, 0xff00_0000 | plain);
     let w = r.h + ((r.w - r.h) as f32 * v.clamp(0.0, 1.0)) as i32;
     s.round(Rect::new(r.x, r.y, w, r.h), r.h as f32 / 2.0, 0xff00_0000 | t.primary);
-    let g = icons::glyph(glyph, (22.0 * k) as i32, t.on_primary);
-    s.draw(&g, g.bounds(), r.x + (r.h - g.w) / 2, r.y + (r.h - g.h) / 2, 1.0);
+    if !glyph.is_empty() {
+        let g = icons::glyph(glyph, (22.0 * k) as i32, t.on_primary);
+        s.draw(&g, g.bounds(), r.x + (r.h - g.w) / 2, r.y + (r.h - g.h) / 2, 1.0);
+    }
 }

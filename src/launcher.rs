@@ -24,11 +24,13 @@ mod timepiece;
 mod host;
 mod keys;
 mod locker;
+mod pop;
 mod shade;
 mod settings;
 mod window;
 pub use keys::{Key, Typing};
 pub use locker::Leave;
+pub use pop::Media;
 pub use shade::{Change, Note, System};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -107,6 +109,13 @@ pub enum Action {
     /// On or off.
     Screen(bool),
     Leave(Leave),
+    /// An event that has a sound, and whether it may be heard.
+    Sound(&'static str, bool),
+    Quiet(&'static str),
+    /// To the player: PlayPause, Next or Previous.
+    Play(&'static str),
+    /// Whether the fingerprint reader should wait for a finger.
+    Scan(bool),
     Back,
     /// No app is in front any more.
     Home,
@@ -122,6 +131,7 @@ enum Owner {
     Keys,
     App,
     Lock,
+    Pop,
 }
 
 /// What the shell's own finger is for.
@@ -259,11 +269,31 @@ pub struct Launcher {
     hosts: host::Hosts,
     pub line: Line,
     lock: locker::Locker,
+    pop: pop::Pop,
     /// Until when the calendar was looked at.
     reminded: Option<chrono::NaiveDateTime>,
     actions: Vec<Action>,
     /// How many pixels were drawn. Doesn't grow while something only moves.
     pub redraws: u64,
+}
+
+/// Where the wallpapers that come with the shell are.
+pub fn wallpaper_folders() -> Vec<std::path::PathBuf> {
+    let own = std::env::var_os("PSHELL_WALLPAPERS").map(Into::into);
+    own.into_iter().chain(["/usr/share/pshellmaterial/wallpapers".into()]).collect()
+}
+/// Those, and pictures of the user's own.
+pub fn wallpapers() -> Vec<std::path::PathBuf> {
+    use crate::native::storage::{Kind, kind, xdg};
+    let list = |d: std::path::PathBuf| {
+        let mut l: Vec<_> = std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| kind(&p.to_string_lossy()) == Kind::Picture).collect();
+        l.sort();
+        l
+    };
+    let mut all: Vec<_> = wallpaper_folders().into_iter().flat_map(list).collect();
+    let mine = xdg("XDG_PICTURES_DIR", "Pictures");
+    all.extend(list(mine.join("Wallpapers")).into_iter().chain(list(mine)).take(60));
+    all
 }
 
 fn mix(a: u32, b: u32, t: f32) -> u32 {
@@ -284,7 +314,7 @@ impl Launcher {
             page: Spring::new(0.0, 15.0, 0.5), sheet: Spring::new(0.0, 15.0, 0.5), roll: Roll::default(), letters: vec![], letter: None,
             stamped: false, square: false, flat: None, flat_left: 0, caught: false, over: Over::None, over_at: Rect::default(), over_from: (0.0, 0.0), zoom: Spring::new(1.0, 26.0, 0.004), grip: Grip::None, hit: Hit::Nothing,
             lit: None, down: (0.0, 0.0), last: (0.0, 0.0), from: 0.0, since: 0.0, edge: 0.0, speed: Speed::default(), clock: 0.0, carried: None,
-            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(), line, lock, reminded: None,
+            mode: Mode::Home, owners: vec![], watch: Default::default(), calc: Default::default(), panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None, hosts: Default::default(), line, lock, pop: Default::default(), reminded: None,
             actions: vec![], redraws: 0,
         };
         for id in [Id::Base, Id::App, Id::Keys, Id::List] {
@@ -296,6 +326,7 @@ impl Launcher {
 
     /// Draws everything again: after a change of settings or apps.
     pub fn reload(&mut self) {
+        crate::motion::set_scale(self.cfg.num("animScale"));
         self.theme = Theme::new(self.cfg.seed(), self.cfg.on("dark"), self.cfg.str("style"));
         self.d = Self::dims(self.w, self.h, self.k, &self.cfg);
         self.faces.clear();
@@ -350,13 +381,11 @@ impl Launcher {
         let (w, h) = (self.w, self.h);
         let name = self.cfg.str("wallpaper");
         let file = if let Some(n) = name.strip_prefix("picture:") {
-            let mut dirs: Vec<String> = std::env::var("PSHELL_WALLPAPERS").into_iter().collect();
-            dirs.push("/usr/share/pshellmaterial/qml/Wallpapers".into());
-            dirs.into_iter().map(|d| format!("{d}/{n}.jpg")).find(|f| std::path::Path::new(f).is_file())
+            wallpaper_folders().into_iter().map(|d| d.join(format!("{n}.jpg"))).find(|f| f.is_file())
         } else {
-            name.strip_prefix("file://").map(|f| f.replace("%20", " "))
+            name.strip_prefix("file://").map(|f| f.replace("%20", " ").into())
         };
-        if let Some(s) = file.and_then(|f| Surface::open(std::path::Path::new(&f))) {
+        if let Some(s) = file.and_then(|f| Surface::open(&f)) {
             return s.covering(w, h);
         }
         let t = &self.theme;
@@ -523,10 +552,27 @@ impl Launcher {
             _ => from,
         };
         self.text.draw_shaded(s, &t, x as f32, mid as f32 + 4.8 * self.k, ink, shade);
-        if let Some(g) = bell {
-            let bx = if x == from { x + tw + gap } else { from };
-            if bx + g.w <= to && (x == from || bx + g.w + gap <= x) {
-                s.draw(&g, g.bounds(), bx, mid - g.h / 2, 1.0);
+        // Beside the clock: to its right, or on the left when the clock is elsewhere.
+        let (mut bx, end) = if x == from { (x + tw + gap, to) } else { (from, x - gap) };
+        if let Some(g) = bell
+            && bx + g.w <= end
+        {
+            s.draw(&g, g.bounds(), bx, mid - g.h / 2, 1.0);
+            bx += g.w + gap;
+        }
+        self.pop.chip = Rect::default();
+        if let Some((name, what, _)) = &self.pop.doing {
+            let (pad, side) = ((8.0 * self.k) as i32, (14.0 * self.k) as i32);
+            let room = (end - bx - 2 * pad - side - gap).min((150.0 * self.k) as i32);
+            let l = self.text.line(what, 12.0 * self.k, Weight::Medium, room.max(0) as f32);
+            if room as f32 >= 34.0 * self.k {
+                let high = (20.0 * self.k) as i32;
+                let r = Rect::new(bx, mid - high / 2, l.width.ceil() as i32 + 2 * pad + side + gap / 2, high);
+                s.round(r, high as f32 / 2.0, 0xff00_0000 | self.theme.primary);
+                let g = icons::glyph(name, side, self.theme.on_primary);
+                s.draw(&g, g.bounds(), r.x + pad, mid - g.h / 2, 1.0);
+                self.text.draw(s, &l, (r.x + pad + side + gap / 2) as f32, mid as f32 + 4.3 * self.k, 0xff00_0000 | self.theme.on_primary);
+                self.pop.chip = Rect::new(r.x, 0, r.w, self.d.status);
             }
         }
         if let (Some(c), true) = (self.d.cut, self.cfg.on("cutOutline")) {
@@ -1057,7 +1103,9 @@ impl Launcher {
             let busy = self.owners.iter().any(|o| matches!(o.1, Owner::Shell | Owner::Lock));
             let a = self.app_area();
             let keys = self.keys.to != Typing::Nobody && y >= self.h as f32 - self.keys.up.x && y < (self.h - self.nav()) as f32;
-            let o = if locked {
+            let o = if self.popped().is_some_and(|r| r.has(x, y)) {
+                Owner::Pop
+            } else if locked {
                 if keys { Owner::Keys } else { Owner::Lock }
             } else if self.lock.on && y < self.d.status as f32 {
                 return; // a call in front of the lock: nothing else is open
@@ -1086,6 +1134,7 @@ impl Launcher {
         match owner {
             Owner::Keys => self.keys_touch(what, id, x, y),
             Owner::Lock => self.lock_touch(what, x, y),
+            Owner::Pop => self.pop_touch(what, x, y),
             Owner::App if self.front() == Some(timepiece::ID) => self.clock_touch(what,id,x,y),
             Owner::App if self.front() == Some(calculator::ID) => self.calc_touch(what,id,x,y),
             Owner::App if self.front() == Some(settings::PANEL) => self.settings_touch(what,id,x,y),
@@ -1111,6 +1160,7 @@ impl Launcher {
                     (self.down, self.last) = ((x, y), (x, y));
                     self.speed.start(t, x, y);
                 }
+                Touch::Up if (x - self.down.0).hypot(y - self.down.1) < 16.0 * self.k => self.status_tap(x, y),
                 Touch::Move if y - self.down.1 > 8.0 * self.k && self.window.as_ref().is_none_or(|_| self.settled()) => self.pull_shade(y),
                 _ => {}
             },
@@ -1454,7 +1504,7 @@ impl Launcher {
         self.shade.open.step(dt);
         let others = self.keys_tick(dt) | self.window_tick(dt) | self.shade.open.moving();
         let others = self.settings_tick(dt) | self.host_tick(dt) | self.lock_tick(dt) | self.level_tick() | others;
-        let above = self.over != Over::None || self.shade.open.x > 0.0 || self.shade.level_until > self.clock;
+        let above = self.over != Over::None || self.shade.open.x > 0.0 || self.level_put().is_some();
         let flat = above && !self.page.moving() && self.grip != Grip::Pages && !self.opened();
         match (flat, self.flat.is_some()) {
             (true, false) => self.flatten(),
@@ -1480,6 +1530,7 @@ impl Launcher {
     }
 
     pub fn set_time(&mut self, time: &str, day: &str, date: &str) {
+        self.activity();
         if self.now != time || self.date.0 != day {
             (self.now, self.date) = (time.into(), (day.into(), date.into()));
             self.status_changed();
@@ -1489,6 +1540,7 @@ impl Launcher {
     pub fn set_status(&mut self, battery: Option<(u8, bool)>, wifi: bool) {
         if (self.battery, self.wifi) != (battery, wifi) {
             (self.battery, self.wifi) = (battery, wifi);
+            self.power_changed();
             self.status_changed();
         }
     }
@@ -1601,7 +1653,7 @@ impl Launcher {
             out.push(Put { id: Id::Base, from: Rect::new(0, 0, w, h), to: Rect::new(0, 0, w, h) });
             let x = self.page.x.round() as i32 - self.first as i32 * w;
             let room = (h - up - self.d.pages.y).clamp(0, self.d.pages.h);
-            let from = Rect::new(x, 0, w, if (over || self.shade.open.x > 0.0 || self.shade.level_until > self.clock) && self.flat.is_some() { 0 } else { room });
+            let from = Rect::new(x, 0, w, if (over || self.shade.open.x > 0.0 || self.level_put().is_some()) && self.flat.is_some() { 0 } else { room });
             let seen = from.clip(&self.layers[Id::Pages as usize].s.bounds());
             if !seen.empty() {
                 out.push(Put { id: Id::Pages, from: seen, to: Rect::new(seen.x - x, self.d.pages.y, seen.w, seen.h) });

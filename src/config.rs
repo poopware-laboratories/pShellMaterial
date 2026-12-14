@@ -25,7 +25,7 @@ fn defaults() -> Map<String, Value> {
         "iconTheme": "", "icons": {}, "statusPad": 20, "clockPos": "left", "clockSeconds": false,
         "cutout": "none", "cutX": 0.5, "cutY": 8.0, "cutW": 24.0, "cutH": 24.0, "cutOutline": false, "batteryStyle": "pill", "showNotifIcons": true, "fontScale": 1.0,
         "screenTimeout": 60, "sleepAfter": 0, "powerSleeps": false, "tapToWake": false, "lockOnStart": true, "lockNotes": true,
-        "headsUp": true, "dnd": false, "sounds": true, "soundTheme": "", "muted": [], "themeApps": true, "island": true,
+        "headsUp": true, "dnd": false, "sounds": true, "soundTheme": "", "muted": [], "notifiers": [], "themeApps": true, "island": true,
         "showMobile": true, "showSpeed": false, "language": "", "setupDone": true, "animScale": 1.0,
         "backEdge": "both", "pill": true, "kbdHeight": 1.0, "kbdBorders": true,
         "termSize": 13.0, "termKeys": true, "termColors": true, "termAuto": false,
@@ -76,10 +76,26 @@ impl Config {
         self.file.parent().unwrap_or(Path::new("."))
     }
 
+    /// Whether a setting changes anything that is drawn.
+    pub fn shows(key: &str) -> bool {
+        const UNSEEN: [&str; 18] = [
+            "screenTimeout", "sleepAfter", "powerSleeps", "tapToWake", "lockOnStart", "headsUp", "dnd", "sounds", "soundTheme", "muted", "notifiers", "themeApps", "language", "setupDone", "animScale", "termSize",
+            "termColors", "settingsPage",
+        ];
+        !UNSEEN.contains(&key)
+    }
+    /// Everything as it was at first. Returns what there is to save.
+    pub fn reset(&mut self) -> Vec<&'static str> {
+        static ALL: std::sync::OnceLock<Map<String, Value>> = std::sync::OnceLock::new();
+        let all = ALL.get_or_init(defaults);
+        self.all.extend(all.clone());
+        crate::launcher::cutout::settle(self, false);
+        all.keys().map(String::as_str).collect()
+    }
+
     /// Only changes to painted content invalidate cached home layers.
     pub fn redraw_needed(&self, next: &Self) -> bool {
-        const UNSEEN: [&str; 14] = ["screenTimeout", "sleepAfter", "powerSleeps", "tapToWake", "lockOnStart", "headsUp", "dnd", "sounds", "soundTheme", "muted", "themeApps", "language", "setupDone", "animScale"];
-        defaults().keys().filter(|k| !UNSEEN.contains(&k.as_str())).any(|key| self.all.get(key) != next.all.get(key))
+        defaults().keys().filter(|k| Config::shows(k)).any(|key| self.all.get(key) != next.all.get(key))
             || self.all.get("fontScale") != next.all.get("fontScale")
             || self.all.get("tiles") != next.all.get("tiles")
     }

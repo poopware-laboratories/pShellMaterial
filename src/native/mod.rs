@@ -58,6 +58,8 @@ pub struct Row {
     pub end: End,
     pub msg: Option<Msg>,
     pub on: bool,
+    /// The text below wraps instead of ending in dots.
+    pub tall: bool,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -97,10 +99,10 @@ impl Item {
         Item::Row(Row { glyph, title: title.into(), sub: sub.into(), msg: Some(msg), end: End::More, ..Default::default() })
     }
     pub fn switch(glyph: &'static str, title: impl Into<String>, sub: impl Into<String>, on: bool, msg: Msg) -> Item {
-        Item::Row(Row { glyph, title: title.into(), sub: sub.into(), msg: Some(msg), end: End::Switch(on), ..Default::default() })
+        Item::Row(Row { glyph, title: title.into(), sub: sub.into(), msg: Some(msg), end: End::Switch(on), tall: true, ..Default::default() })
     }
     pub fn info(glyph: &'static str, title: impl Into<String>, sub: impl Into<String>) -> Item {
-        Item::Row(Row { glyph, title: title.into(), sub: sub.into(), ..Default::default() })
+        Item::Row(Row { glyph, title: title.into(), sub: sub.into(), tall: true, ..Default::default() })
     }
 }
 
@@ -153,6 +155,8 @@ pub type Done = Box<dyn Any + Send>;
 pub struct Cx<'a> {
     pub cfg: &'a mut Config,
     pub line: &'a mut Line,
+    pub sys: &'a crate::launcher::System,
+    pub apps: &'a [crate::apps::App],
     /// Room for an app next to another: a tablet, or a phone on its side.
     pub wide: bool,
     /// The app's size in dp, and how many pixels one is.
@@ -258,8 +262,12 @@ mod files;
 mod gallery;
 mod notes;
 mod phone;
-mod pictures;
-mod storage;
+pub mod pictures;
+mod prefs;
+pub mod storage;
+
+#[cfg(test)]
+pub const PREFS: [&str; 18] = prefs::PAGES;
 
 /// The app with this id, if it is one of ours.
 pub fn make(id: &str) -> Option<(&'static str, Box<dyn App>)> {
@@ -270,6 +278,7 @@ pub fn make(id: &str) -> Option<(&'static str, Box<dyn App>)> {
         "gallery" => ("@gallery", Box::<gallery::Gallery>::default()),
         "messages" => ("@messages", Box::<phone::Messages>::default()),
         "phone" => ("@phone", Box::<phone::Phone>::default()),
+        "prefs" => ("@prefs", Box::<prefs::Prefs>::default()),
         "notes" => ("@notes", Box::<notes::Notes>::default()),
         _ => return None,
     })

@@ -179,6 +179,14 @@ impl Theme {
     }
 }
 
+/// The hue of a colour, and a colour from hue, chroma and tone.
+pub fn hue(rgb: u32) -> f64 {
+    Cam::new().hct(rgb)[0]
+}
+pub fn colour(hue: f64, chroma: f64, tone: f64) -> u32 {
+    Cam::new().rgb(hue, chroma, tone)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
