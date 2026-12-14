@@ -25,11 +25,10 @@ draws without a GPU, and gives GTK and Qt apps the same colours.
 
 %install
 cd %{here}
-DESTDIR=%{buildroot} PREFIX=%{_prefix} SYSCONFDIR=%{_sysconfdir} PAM=system-auth packaging/install.sh
-install -Dm644 LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE
+DESTDIR=%{buildroot} PREFIX=%{_prefix} SYSCONFDIR=%{_sysconfdir} PAM=system-auth LICENCES=share/licenses/%{name} packaging/install.sh
 
 %files
-%license %{_licensedir}/%{name}/LICENSE
+%license %{_licensedir}/%{name}
 %{_bindir}/%{name}
 %{_bindir}/%{name}-session
 %{_datadir}/%{name}

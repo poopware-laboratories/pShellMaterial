@@ -178,4 +178,4 @@ uses Apache-2.0 and the Fossify Notes icon uses GPL-3.0-only. The
 See [copyright](packaging/copyright), [licence texts](LICENSES/) and
 [library and Wayland notices](packaging/licences.txt). Run `tools/licences.py` after
 dependency changes and commit the updated notices. Packages install these files under
-`share/doc/pshellmaterial/` in the installation prefix.
+`share/doc/pshellmaterial/`, or `share/licenses/pshellmaterial/` on Arch and Fedora.

@@ -4,10 +4,13 @@
 #   BIN=target/release/pshell DESTDIR=/tmp/pkg PREFIX=/usr PAM=common-auth packaging/install.sh
 # PAM names the system's own login stack: common-auth (Debian), system-auth (Arch, Fedora),
 # base-auth (Alpine). Left out, it is picked from /etc/pam.d.
+# LICENCES is the folder under PREFIX for the licences and credits. Systems that can leave out share/doc
+# (Arch, Fedora) have share/licenses for them.
 set -eu
 src=$(cd "$(dirname "$0")/.." && pwd)
 prefix=${PREFIX:-/usr/local} etc=${SYSCONFDIR:-/etc} dest=${DESTDIR:-} bin=${BIN:-$src/target/release/pshell}
 share=$prefix/share
+lic=$prefix/${LICENCES:-share/doc/pshellmaterial}
 if [ -z "${PAM:-}" ]; then
 	for PAM in common-auth system-auth base-auth; do [ -e "/etc/pam.d/$PAM" ] && break; done
 fi
@@ -24,9 +27,9 @@ put 644 session/pam "$etc/pam.d/pshellmaterial"
 put 644 session/90-pshellmaterial.rules "$prefix/lib/udev/rules.d/90-pshellmaterial.rules"
 put 644 session/greetd.toml "$share/doc/pshellmaterial/greetd.toml"
 put 644 README.md "$share/doc/pshellmaterial/README.md"
-put 644 data/wallpapers/README.md "$share/doc/pshellmaterial/wallpapers.md"
-put 644 packaging/copyright "$share/doc/pshellmaterial/copyright"
-put 644 packaging/licences.txt "$share/doc/pshellmaterial/licences.txt"
-put 644 LICENSE "$share/doc/pshellmaterial/licences/AGPL-3.0-or-later.txt"
-for l in "$src"/LICENSES/*; do put 644 "LICENSES/$(basename "$l")" "$share/doc/pshellmaterial/licences/$(basename "$l")"; done
+put 644 data/wallpapers/README.md "$lic/wallpapers.md"
+put 644 packaging/copyright "$lic/copyright"
+put 644 packaging/licences.txt "$lic/licences.txt"
+put 644 LICENSE "$lic/licences/AGPL-3.0-or-later.txt"
+for l in "$src"/LICENSES/*; do put 644 "LICENSES/$(basename "$l")" "$lic/licences/$(basename "$l")"; done
 put 644 data/logos/phone.svg "$share/icons/hicolor/scalable/apps/pshellmaterial.svg"

@@ -29,6 +29,5 @@ build() {
 
 package() {
 	cd "pShellMaterial-$pkgver"
-	BIN=target/release/pshell DESTDIR="$pkgdir" PREFIX=/usr PAM=system-auth packaging/install.sh
-	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+	BIN=target/release/pshell DESTDIR="$pkgdir" PREFIX=/usr PAM=system-auth LICENCES=share/licenses/$pkgname packaging/install.sh
 }
