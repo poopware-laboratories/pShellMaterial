@@ -1,0 +1,224 @@
+//! The app in front of the home screen: how it comes, how it goes, and the strips above and below it.
+
+use super::*;
+
+pub struct Window {
+    pub id: String,
+    /// It has drawn something itself. Until then the shell shows its icon.
+    pub ready: bool,
+    from: Rect,
+    /// 0: as small as its icon, 1: the whole screen.
+    open: Spring,
+    /// How far a finger pushed it up, to go home.
+    lift: Spring,
+    zone: Zone,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Zone {
+    Nothing,
+    Bottom,
+    Edge,
+}
+
+impl Launcher {
+    /// The strip with the pill, where a swipe up goes home.
+    pub(super) fn nav(&self) -> i32 {
+        self.px(24.0)
+    }
+
+    /// Where apps are, which is less while the keyboard is up.
+    pub fn app_area(&self) -> Rect {
+        let keys = if self.keys.to == Typing::App { self.keys_height() } else { 0 };
+        Rect::new(0, self.d.status, self.w, self.h - self.d.status - keys.max(self.nav()))
+    }
+
+    /// The app that is drawn in front, when it is there at all.
+    pub fn front(&self) -> Option<&str> {
+        self.window.as_ref().map(|w| w.id.as_str())
+    }
+    /// It fills the screen and nothing moves it.
+    pub(super) fn settled(&self) -> bool {
+        self.window.as_ref().is_some_and(|w| w.open.x >= 1.0 && w.open.to >= 1.0 && w.lift.x <= 0.0)
+    }
+
+    pub(super) fn launch_from(&mut self, id: &str, from: Rect) {
+        self.open_window(id, from, id == "settings" && self.tablet_settings());
+    }
+
+    pub(super) fn open_window(&mut self, id: &str, from: Rect, native: bool) {
+        let Some(a) = self.app(id).cloned() else { return };
+        self.hide_keys(true);
+        self.shade.open.jump(0.0);
+        let (cx, cy) = from.middle();
+        let i = self.d.icon;
+        let from = Rect::new(cx as i32 - i / 2, (cy as i32 - i / 2).max(0), i, i).clip(&Rect::new(0, 0, self.w, self.h));
+        let mut open = Spring::new(0.0, 16.0, 0.002);
+        open.go(1.0, 0.0);
+        self.window = Some(Window { id: id.into(), ready: false, from, open, lift: Spring::new(0.0, 16.0, 0.5), zone: Zone::Nothing });
+        if native {
+            let win = self.window.as_mut().unwrap();
+            win.id = settings::PANEL.into();
+            win.ready = true;
+            self.panel = settings::Panel::default();
+            self.actions.push(Action::Home);
+            self.actions.push(Action::Change(Change::Refresh));
+            self.draw_settings();
+            return;
+        }
+        self.splash(id);
+        self.actions.push(Action::Launch(a));
+    }
+
+    /// What is shown while an app starts: its icon on its background.
+    fn splash(&mut self, id: &str) {
+        let (w, h) = (self.w, self.h);
+        let back = 0xff00_0000 | self.theme.surface;
+        if self.layers[Id::App as usize].s.w != w {
+            self.layers[Id::App as usize].s = Surface::new(w, h);
+        }
+        let f = self.face(id);
+        let big = f.resized(f.w * 3 / 2, f.h * 3 / 2);
+        let s = &mut self.layers[Id::App as usize].s;
+        s.clear(Rect::new(0, 0, w, h), back);
+        s.draw(&big, big.bounds(), (w - big.w) / 2, (h - big.h) / 2, 1.0);
+        self.draw_frame();
+        self.drew(Id::App, Rect::new(0, 0, w, h));
+    }
+
+    /// The status bar above the app and the strip below it.
+    pub(super) fn draw_frame(&mut self) {
+        if self.layers[Id::App as usize].s.w != self.w {
+            return;
+        }
+        let (w, h, nav, st) = (self.w, self.h, self.nav(), self.d.status);
+        let (back, ink) = (0xff00_0000 | self.theme.surface, 0xff00_0000 | self.theme.text);
+        let g = icons::glyph("keyboard", self.px(18.0), self.theme.text_dim);
+        let s = &mut self.layers[Id::App as usize].s;
+        s.clear(Rect::new(0, 0, w, st), back);
+        s.clear(Rect::new(0, h - nav, w, nav), back);
+        if !self.window.as_ref().is_some_and(|w| w.id == settings::PANEL) { s.draw(&g, g.bounds(), w - (40.0 * self.k) as i32, h - nav + (nav - g.h) / 2, 0.8); }
+        self.draw_pill(Id::App, h - nav, ink);
+        self.status_on(Id::App, 0, ink, false);
+        self.drew(Id::App, Rect::new(0, 0, w, st));
+        self.drew(Id::App, Rect::new(0, h - nav, w, nav));
+    }
+
+    pub(super) fn draw_pill(&mut self, on: Id, top: i32, ink: u32) {
+        let (w, h) = (self.px(108.0), self.px(4.0));
+        let r = Rect::new((self.w - w) / 2, top + (self.nav() - h) / 2, w, h);
+        self.layers[on as usize].s.round(r, h as f32 / 2.0, color(ink, 0.8));
+    }
+
+    /// Behind apps that don't fill their place.
+    pub fn background(&self) -> u32 {
+        0xff00_0000 | self.theme.surface
+    }
+    /// A text field lost the keyboard. Not our search field.
+    pub fn hide_app_keys(&mut self) {
+        if self.keys.to == Typing::App {
+            self.hide_keys(false);
+        }
+    }
+
+    pub fn window_ready(&mut self, id: &str) {
+        if let Some(w) = self.window.as_mut().filter(|w| w.id == id) {
+            w.ready = true;
+        }
+    }
+    /// The app ended by itself.
+    pub fn window_gone(&mut self, id: &str) {
+        if let Some(w) = self.window.as_mut().filter(|w| w.id == id) {
+            w.ready = false;
+            w.open.go(0.0, 0.0);
+            self.hide_keys(true);
+        }
+    }
+
+    pub(super) fn window_touch(&mut self, what: Touch, x: f32, y: f32, t: f64) {
+        let (h, nav, edge) = (self.h as f32, self.nav() as f32, self.edge_width());
+        let (w, slop) = (self.w as f32, 12.0 * self.k);
+        let Some(win) = self.window.as_mut() else { return };
+        match what {
+            Touch::Down => {
+                (self.down, self.last) = ((x, y), (x, y));
+                self.speed.start(t, x, y);
+                win.zone = if y >= h - nav - 4.0 * self.k || win.lift.x > 0.0 { Zone::Bottom } else if x < edge || x >= w - edge { Zone::Edge } else { Zone::Nothing };
+            }
+            Touch::Move => {
+                self.speed.add(t, x, y);
+                let up = self.down.1 - y;
+                if win.zone == Zone::Bottom && (up > slop || win.lift.x > 0.0) {
+                    win.lift.jump((up - slop).max(0.0));
+                    self.hide_keys(true);
+                }
+            }
+            Touch::Up | Touch::Cancel => {
+                let (_, vy) = if what == Touch::Cancel { (0.0, 0.0) } else { self.speed.get(t) };
+                let dx = x - self.down.0;
+                match std::mem::replace(&mut win.zone, Zone::Nothing) {
+                    Zone::Bottom if win.lift.x > 0.0 => {
+                        let go = if vy.abs() > 450.0 * self.k { vy < 0.0 } else { win.lift.x > h * 0.3 };
+                        win.lift.go(if go { h } else { 0.0 }, -vy);
+                    }
+                    Zone::Bottom if win.id != settings::PANEL && what == Touch::Up && x > w - 64.0 * self.k => {
+                        if self.keys.to == Typing::App { self.hide_keys(false) } else { self.show_keys(Typing::App) }
+                    }
+                    Zone::Edge if dx.abs() > 40.0 * self.k => {
+                        if win.id == settings::PANEL { win.open.go(0.0, 0.0) } else if self.keys.to == Typing::App { self.hide_keys(false) } else { self.actions.push(Action::Back) }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    pub(super) fn edge_width(&self) -> f32 {
+        14.0 * self.k
+    }
+
+    /// An app on its way out is out as soon as the next finger comes: that one is for home.
+    pub(super) fn window_leaves(&mut self) {
+        let h = self.h as f32;
+        if self.window.as_ref().is_some_and(|w| w.open.to == 0.0 || w.lift.to == h && w.lift.moving()) {
+            self.window = None;
+            self.hide_keys(true);
+            self.actions.push(Action::Home);
+        }
+    }
+
+    pub(super) fn window_tick(&mut self, dt: f32) -> bool {
+        let h = self.h as f32;
+        let Some(w) = self.window.as_mut() else { return false };
+        let was = w.open.x;
+        w.open.step(dt);
+        w.lift.step(dt);
+        let moving = w.open.moving() || w.lift.moving();
+        if w.open.to == 0.0 && !w.open.moving() || w.lift.to == h && !w.lift.moving() {
+            self.window = None;
+            self.hide_keys(true);
+            self.actions.push(Action::Home);
+        } else if was < 1.0 && w.open.x == 1.0 {
+            // Below the app, everything is as home should be when it comes back.
+            self.sheet.jump(0.0);
+            self.close_over();
+            self.clear_query();
+            (self.roll.x, self.roll.v, self.roll.to) = (0.0, 0.0, None);
+            if self.stamped {
+                self.draw_sheet();
+            }
+        }
+        moving
+    }
+
+    /// The app on its way in or out, over at most two layers of home.
+    pub(super) fn window_put(&self) -> Option<Put> {
+        let w = self.window.as_ref()?;
+        let up = w.lift.x.round().clamp(0.0, self.h as f32) as i32;
+        let p = w.open.x.clamp(0.0, 1.0);
+        let mid = |a: i32, b: i32| (a as f32 + (b - a) as f32 * p).round() as i32;
+        let r = Rect::new(mid(w.from.x, 0), mid(w.from.y, 0), mid(w.from.w, self.w), mid(w.from.h, self.h - up));
+        let r = Rect::new(r.x, r.y, r.w, r.h.min(self.h - up - r.y));
+        (!r.empty()).then_some(Put { id: Id::App, from: Rect::new(r.x, r.y + up, r.w, r.h), to: r })
+    }
+}

@@ -78,5 +78,24 @@ class TestPowerButton(unittest.TestCase):
         self.assertFalse(p._on)
 
 
+class TestSettingsAudio(unittest.TestCase):
+    def test_audio_without_sleep_control(self):
+        from unittest.mock import patch
+        self.app = QCoreApplication.instance() or QCoreApplication([])
+        backend = Backend()
+        p = Power(backend, True, audio_client=True)
+        self.assertFalse(p._idle.isActive())
+        self.assertLess(p.volume, 0)
+        with patch("pshellmaterial.services.shutil.which", return_value="/usr/bin/wpctl"), \
+             patch("pshellmaterial.services.subprocess.Popen") as spawn:
+            p.setVolume(0.42)
+            self.assertEqual([c.args[0] for c in spawn.call_args_list], [
+                ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"],
+                ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "0.420"]])
+            spawn.reset_mock()
+            Power(backend, True).setVolume(0.3)
+            spawn.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

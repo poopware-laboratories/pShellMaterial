@@ -294,15 +294,19 @@ class Power(QObject):
     sleepChanged = Signal()
     _volume_in = Signal(float, bool)
 
-    def __init__(self, backend, preview):
+    def __init__(self, backend, preview, audio_client=False):
         super().__init__()
         self._backend, self._preview = backend, preview
+        # Standalone Settings may control PipeWire without managing sleep or buttons.
+        self._audio = audio_client or not preview
         self._on, self._volume, self._mute, self._seen, self._inhibited = True, 0.5 if preview else -1.0, False, time.monotonic(), False
         self._hold = QTimer(self, singleShot=True, interval=550)
         self._hold.timeout.connect(self._held)
         self._idle = QTimer(self, interval=1000)
         self._idle.timeout.connect(self._check_idle)
         self._volume_in.connect(self._got_volume)
+        if audio_client:
+            self._volume = -1.0
         self._light = None
         self._held_lock = None
         self._player, self._plugged, self._low = sounds.Player(), None, False
@@ -416,7 +420,7 @@ class Power(QObject):
     # --- volume
     @Slot()
     def refreshVolume(self):
-        if self._preview:
+        if not self._audio:
             return
 
         def work():
@@ -451,7 +455,7 @@ class Power(QObject):
         self._wpctl("set-mute", "1" if on else "0")
 
     def _wpctl(self, what, value):
-        if not self._preview and shutil.which("wpctl"):
+        if self._audio and shutil.which("wpctl"):
             subprocess.Popen(["wpctl", what, "@DEFAULT_AUDIO_SINK@", value], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     # --- logind

@@ -16,6 +16,13 @@ use crate::text::{Text, Weight};
 use crate::theme::Theme;
 use std::collections::HashMap;
 
+mod keys;
+mod shade;
+mod settings;
+mod window;
+pub use keys::{Key, Typing};
+pub use shade::{Change, Note, System};
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Id {
     Base,
@@ -23,8 +30,12 @@ pub enum Id {
     Sheet,
     Over,
     Thumb,
+    App,
+    Keys,
+    Shade,
+    Level,
 }
-pub const LAYERS: usize = 5;
+pub const LAYERS: usize = 9;
 
 /// A picture, and which part of it changed since the screen last took it.
 #[derive(Default)]
@@ -35,7 +46,7 @@ pub struct Layer {
 }
 
 impl Layer {
-    fn touch(&mut self, r: Rect) {
+    pub fn touch(&mut self, r: Rect) {
         let r = r.clip(&self.s.bounds());
         if r.empty() {
             return;
@@ -72,8 +83,34 @@ pub enum Touch {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Launch(App),
-    Settings(&'static str),
     Save(Vec<&'static str>),
+    /// For the app in front.
+    Finger(Touch, i32, f32, f32),
+    Type(Key),
+    Back,
+    /// No app is in front any more.
+    Home,
+    Change(Change),
+    NoteOpen(u32),
+    NoteGone(u32),
+}
+
+/// Who follows a finger until it is lifted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Owner {
+    Shell,
+    Keys,
+    App,
+}
+
+/// What the shell's own finger is for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mode {
+    Home,
+    /// On the status bar: from there the shade can be pulled down.
+    Status,
+    Shade,
+    Window,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -183,6 +220,17 @@ pub struct Launcher {
     speed: Speed,
     clock: f64,
     carried: Option<String>,
+    mode: Mode,
+    panel: settings::Panel,
+    owners: Vec<(i32, Owner)>,
+    /// What was typed into the search field, and which apps that leaves in the list.
+    query: String,
+    listed: Vec<usize>,
+    want_keys: bool,
+    keys: keys::Keys,
+    shade: shade::Shade,
+    system: System,
+    window: Option<window::Window>,
     actions: Vec<Action>,
     /// How many pixels were drawn. Doesn't grow while something only moves.
     pub redraws: u64,
@@ -204,9 +252,12 @@ impl Launcher {
             page: Spring::new(0.0, 15.0, 0.5), sheet: Spring::new(0.0, 15.0, 0.5), roll: Roll::default(), letters: vec![], letter: None,
             stamped: false, square: false, flat: None, flat_left: 0, caught: false, over: Over::None, over_at: Rect::default(), over_from: (0.0, 0.0), zoom: Spring::new(1.0, 26.0, 0.004), grip: Grip::None, hit: Hit::Nothing,
             lit: None, down: (0.0, 0.0), last: (0.0, 0.0), from: 0.0, since: 0.0, edge: 0.0, speed: Speed::default(), clock: 0.0, carried: None,
+            mode: Mode::Home, owners: vec![], panel: settings::Panel::default(), query: String::new(), listed: vec![], want_keys: false, keys: keys::Keys::new(), shade: shade::Shade::new(), system: System::default(), window: None,
             actions: vec![], redraws: 0,
         };
-        l.layers[Id::Base as usize].opaque = true;
+        for id in [Id::Base, Id::App, Id::Keys] {
+            l.layers[id as usize].opaque = true;
+        }
         l.reload();
         Ok(l)
     }
@@ -217,11 +268,14 @@ impl Launcher {
         self.d = Self::dims(self.w, self.h, self.k, &self.cfg);
         self.faces.clear();
         self.wall = self.wallpaper();
+        (self.flat, self.lit) = (None, None);
         self.arrange();
         self.draw_base();
         self.draw_pages();
-        self.draw_sheet();
+        self.search();
         self.draw_thumb();
+        self.draw_frame();
+        self.draw_settings();
     }
 
     fn dims(w: i32, h: i32, k: f32, cfg: &Config) -> Dims {
@@ -398,10 +452,14 @@ impl Launcher {
         let pad = self.px(22.0);
         let y = at as f32 + self.d.status as f32 * 0.5 + 4.8 * self.k;
         let glyph = |name: &str, px: i32| icons::glyph(name, px, ink & 0xff_ffff);
+        let bell = (!self.shade.notes.is_empty()).then(|| glyph("notifications", self.px(15.0)));
         let (wifi, bolt) = (self.wifi.then(|| glyph("wifi", self.px(16.0))), glyph("bolt", self.px(15.0)));
         let s = &mut self.layers[on as usize].s;
         let t = self.text.line(&self.now, 13.5 * self.k, Weight::Medium, 200.0 * self.k);
         self.text.draw_shaded(s, &t, pad as f32, y, ink, shade);
+        if let Some(g) = bell {
+            s.draw(&g, g.bounds(), pad + t.width as i32 + (8.0 * self.k) as i32, at + (self.d.status - g.h) / 2, 1.0);
+        }
         let mut x = self.w - pad;
         if let Some((n, charging)) = self.battery {
             let t = self.text.line(&format!("{n}%"), 13.0 * self.k, Weight::Medium, 99.0 * self.k);
@@ -540,19 +598,27 @@ impl Launcher {
     fn draw_sheet(&mut self) {
         // More apps than fit in one layer: smaller steps between them instead of losing some.
         let most = ((MAX_SIDE - self.d.head - self.px(24.0)) / self.d.cell).max(1);
-        self.d.dcols = self.d.dcols.max((self.apps.len() as i32 + most - 1) / most);
-        let rows = (self.apps.len() as i32 + self.d.dcols - 1) / self.d.dcols;
+        self.d.dcols = self.d.dcols.max((self.listed.len() as i32 + most - 1) / most);
+        let rows = (self.listed.len() as i32 + self.d.dcols - 1) / self.d.dcols;
         let h = (self.d.head + rows * self.d.cell + self.px(24.0)).max(self.h);
-        self.layers[Id::Sheet as usize].s = Surface::new(self.w, h);
+        if (self.layers[Id::Sheet as usize].s.w, self.layers[Id::Sheet as usize].s.h) != (self.w, h) {
+            self.layers[Id::Sheet as usize].s = Surface::new(self.w, h);
+        }
         self.draw_head(0);
         let back = 0xff00_0000 | self.theme.container;
         self.layers[Id::Sheet as usize].s.clear(Rect::new(0, self.d.head, self.w, h), back);
         let ink = self.cfg.on("labels").then_some((0xff00_0000 | self.theme.text, false));
         self.letters.clear();
-        for i in 0..self.apps.len() {
-            let (id, r) = (self.apps[i].id.clone(), self.slot(i));
+        if self.listed.is_empty() {
+            let l = self.text.line("No apps found", 15.0 * self.k, Weight::Regular, self.w as f32);
+            let (x, y) = ((self.w as f32 - l.width) / 2.0, self.d.head as f32 + 48.0 * self.k);
+            self.text.draw(&mut self.layers[Id::Sheet as usize].s, &l, x, y, 0xff00_0000 | self.theme.text_dim);
+        }
+        for i in 0..self.listed.len() {
+            let a = self.listed[i];
+            let (id, r) = (self.apps[a].id.clone(), self.slot(i));
             self.draw_app(Id::Sheet, &id, r.x + r.w / 2, r.y + self.px(10.0), r.w, ink);
-            let c = self.apps[i].name.chars().next().map_or('#', |c| if c.is_alphabetic() { c.to_uppercase().next().unwrap_or(c) } else { '#' });
+            let c = self.apps[a].name.chars().next().map_or('#', |c| if c.is_alphabetic() { c.to_uppercase().next().unwrap_or(c) } else { '#' });
             if self.letters.last().is_none_or(|l| l.0 != c) {
                 self.letters.push((c, r.y - self.d.head));
             }
@@ -571,7 +637,11 @@ impl Launcher {
         let top = at + self.d.status;
         let bar = Rect::new((w - wide) / 2, top + self.px(18.0), wide, self.px(48.0));
         let g = icons::glyph("search", self.px(22.0), ic);
-        let hint = self.text.line("Search apps", 15.5 * self.k, Weight::Regular, bar.w as f32);
+        let (typing, asked) = (self.keys.to == Typing::Search, !self.query.is_empty());
+        let words = if asked { self.query.as_str() } else if typing { "" } else { "Search apps" };
+        let hint = self.text.line(words, 15.5 * self.k, Weight::Regular, (bar.w - self.px(110.0)) as f32);
+        let (caret, bright) = (0xff00_0000 | t.primary, 0xff00_0000 | t.text);
+        let clear = asked.then(|| icons::glyph("close", self.px(20.0), ic));
         let grip = Rect::new((w - self.px(32.0)) / 2, top + self.px(5.0), self.px(32.0), self.px(4.0));
         let (gx, tx, ty) = (bar.x + self.px(18.0), (bar.x + self.px(52.0)) as f32, bar.y as f32 + bar.h as f32 / 2.0 + 5.6 * self.k);
         let s = &mut self.layers[Id::Sheet as usize].s;
@@ -581,7 +651,14 @@ impl Launcher {
         s.round(grip, grip.h as f32 / 2.0, color(dim, 0.5));
         s.round(bar, bar.h as f32 / 2.0, field);
         s.draw(&g, g.bounds(), gx, bar.y + (bar.h - g.h) / 2, 1.0);
-        self.text.draw(s, &hint, tx, ty, dim);
+        self.text.draw(s, &hint, tx, ty, if asked { bright } else { dim });
+        if typing {
+            let (cw, ch) = (((1.5 * self.k) as i32).max(2), (20.0 * self.k) as i32);
+            s.fill(Rect::new((tx + hint.width) as i32 + 2, bar.y + (bar.h - ch) / 2, cw, ch), caret);
+        }
+        if let Some(g) = clear {
+            s.draw(&g, g.bounds(), bar.x + bar.w - bar.h / 2 - g.w / 2, bar.y + (bar.h - g.h) / 2, 1.0);
+        }
         if self.square || at > 0 {
             self.status_on(Id::Sheet, at, 0xff00_0000 | self.theme.text, false);
         }
@@ -741,7 +818,8 @@ impl Launcher {
     fn run(&mut self, what: Do) {
         self.close_over();
         match what {
-            Do::Settings(p) => self.actions.push(Action::Settings(p)),
+            // Which page it should open on isn't passed on yet: the app can't be told.
+            Do::Settings(page) => self.details(page),
             Do::AllApps => self.sheet.go(self.h as f32, 0.0),
             Do::Open(id) => self.launch(&id),
             Do::AddHome(id) => {
@@ -783,9 +861,8 @@ impl Launcher {
     }
 
     fn launch(&mut self, id: &str) {
-        if let Some(a) = self.app(id).cloned() {
-            self.actions.push(Action::Launch(a));
-        }
+        let (x, y) = self.down;
+        self.launch_from(id, Rect::new(x as i32, y as i32, 1, 1));
     }
 
     // --- touch -----------------------------------------------------------
@@ -817,7 +894,7 @@ impl Launcher {
             if y < self.d.head as f32 {
                 return (Hit::Search, Rect::new(0, 0, self.w, self.d.head));
             }
-            for (i, a) in self.apps.iter().enumerate() {
+            for (i, a) in self.listed.iter().map(|a| &self.apps[*a]).enumerate() {
                 let r = self.slot(i);
                 let r = Rect::new(r.x, r.y - self.roll.x as i32, r.w, r.h);
                 if r.has(x, y) {
@@ -896,9 +973,66 @@ impl Launcher {
         }
     }
 
-    /// `t` is in seconds and only ever grows.
+    /// Any finger on the screen. Typing and apps use them all, the shell itself only the first.
+    pub fn finger(&mut self, what: Touch, id: i32, x: f32, y: f32, t: f64) {
+        self.clock = t;
+        let owner = if what == Touch::Down {
+            let busy = self.owners.iter().any(|o| o.1 == Owner::Shell);
+            let a = self.app_area();
+            let edge = self.edge_width();
+            let o = if self.shade.open.x > 0.0 {
+                Owner::Shell
+            } else if self.keys.to != Typing::Nobody && y >= self.h as f32 - self.keys.up.x && y < (self.h - self.nav()) as f32 {
+                Owner::Keys
+            } else if self.settled() && a.has(x, y) && x >= edge && x < self.w as f32 - edge {
+                Owner::App
+            } else {
+                Owner::Shell
+            };
+            if o == Owner::Shell && busy {
+                return;
+            }
+            self.owners.retain(|o| o.0 != id);
+            self.owners.push((id, o));
+            o
+        } else {
+            let Some(&(_, o)) = self.owners.iter().find(|o| o.0 == id) else { return };
+            if what != Touch::Move {
+                self.owners.retain(|o| o.0 != id);
+            }
+            o
+        };
+        match owner {
+            Owner::Keys => self.keys_touch(what, id, x, y),
+            Owner::App if self.front() == Some(settings::PANEL) => self.settings_touch(what,id,x,y),
+            Owner::App => self.actions.push(Action::Finger(what, id, x, y)),
+            Owner::Shell => self.touch(what, x, y, t),
+        }
+    }
+
+    /// The shell's own finger. `t` is in seconds and only ever grows.
     pub fn touch(&mut self, what: Touch, x: f32, y: f32, t: f64) {
         self.clock = t;
+        if what == Touch::Down {
+            self.window_leaves();
+            self.mode = if self.shade.open.x > 0.0 { Mode::Shade } else if y < self.d.status as f32 { Mode::Status } else if self.window.is_some() { Mode::Window } else { Mode::Home };
+        }
+        match self.mode {
+            Mode::Home => self.home_touch(what, x, y, t),
+            Mode::Shade => self.shade_touch(what, x, y, t),
+            Mode::Window => self.window_touch(what, x, y, t),
+            Mode::Status => match what {
+                Touch::Down => {
+                    (self.down, self.last) = ((x, y), (x, y));
+                    self.speed.start(t, x, y);
+                }
+                Touch::Move if y - self.down.1 > 8.0 * self.k && self.window.as_ref().is_none_or(|_| self.settled()) => self.pull_shade(y),
+                _ => {}
+            },
+        }
+    }
+
+    fn home_touch(&mut self, what: Touch, x: f32, y: f32, t: f64) {
         match what {
             Touch::Down => {
                 (self.down, self.last, self.since) = ((x, y), (x, y), t);
@@ -1010,8 +1144,10 @@ impl Launcher {
         if self.opened() {
             if dy > 0.0 && dy.abs() > dx.abs() && (self.roll.x <= 0.5 || self.down.1 < self.d.head as f32) {
                 self.from = self.sheet.x + y;
+                self.hide_keys(true);
                 return Grip::Sheet;
             }
+            self.hide_keys(false);
             return if self.down.1 < self.d.head as f32 { Grip::Dead } else { Grip::List };
         }
         if dx.abs() > dy.abs() {
@@ -1022,7 +1158,8 @@ impl Launcher {
             self.from = self.sheet.x + y;
             return Grip::Sheet;
         }
-        Grip::Dead // later: the notification shade
+        self.pull_shade(y);
+        Grip::None
     }
 
     fn released(&mut self, cancel: bool, x: f32, y: f32, t: f64) {
@@ -1067,12 +1204,23 @@ impl Launcher {
                 self.open_folder(&id, r);
             }
             (_, Hit::Home(id) | Hit::Dock(id) | Hit::Drawer(id)) => self.launch(&id),
-            (_, Hit::Search) if !self.opened() => self.sheet.go(self.h as f32, 0.0),
+            (_, Hit::Search) if !self.opened() => {
+                self.sheet.go(self.h as f32, 0.0);
+                self.want_keys = true;
+            }
+            (_, Hit::Search) => {
+                let wide = (self.w - 2 * self.d.margin - self.px(12.0)).min(self.px(640.0));
+                if self.down.0 > ((self.w + wide) / 2 - self.px(48.0)) as f32 {
+                    self.clear_query();
+                }
+                self.show_keys(Typing::Search);
+            }
             _ => {}
         }
     }
 
     fn held(&mut self) {
+        self.hide_keys(true);
         self.unlight();
         let (_, r) = self.find(self.down.0, self.down.1);
         match (self.over.clone(), self.hit.clone()) {
@@ -1207,20 +1355,36 @@ impl Launcher {
         if self.sheet.x == self.h as f32 {
             self.corners(true);
         }
-        let flat = self.over != Over::None && !self.page.moving() && self.grip != Grip::Pages && !self.opened();
+        if std::mem::take(&mut self.want_keys) {
+            if self.sheet.x == self.h as f32 {
+                self.show_keys(Typing::Search);
+            } else {
+                self.want_keys = self.sheet.to > 0.0;
+            }
+        }
+        if self.sheet.x == 0.0 && !self.sheet.moving() {
+            self.clear_query();
+        }
+        self.shade.open.step(dt);
+        let others = self.keys_tick(dt) | self.window_tick(dt) | self.shade.open.moving();
+        let others = self.level_tick() | others;
+        let above = self.over != Over::None || self.shade.open.x > 0.0 || self.shade.level_until > self.clock;
+        let flat = above && !self.page.moving() && self.grip != Grip::Pages && !self.opened();
         match (flat, self.flat.is_some()) {
             (true, false) => self.flatten(),
-            (false, true) if self.over != Over::None => self.unflatten(),
+            (false, true) if above => self.unflatten(),
             // The pages layer comes back first, so that the icons never blink.
             (false, true) if self.flat_left > 0 => self.flat_left -= 1,
             (false, true) => self.unflatten(),
             _ => {}
         }
-        self.flat.is_some() && !flat || self.page.moving() || self.sheet.moving() || self.zoom.moving() || self.roll.moving() || matches!(self.grip, Grip::Pressed | Grip::Carry)
+        others || self.flat.is_some() && !flat || self.page.moving() || self.sheet.moving() || self.zoom.moving() || self.roll.moving() || matches!(self.grip, Grip::Pressed | Grip::Carry)
     }
 
     pub fn home(&mut self) {
         self.close_over();
+        self.hide_keys(true);
+        self.shade.open.jump(0.0);
         if self.opened() {
             self.sheet.go(0.0, 0.0);
         } else {
@@ -1247,10 +1411,12 @@ impl Launcher {
             self.draw_head(0);
             self.drew(Id::Sheet, Rect::new(0, 0, self.w, self.d.head));
         }
+        self.draw_frame();
+        self.shade_changed();
     }
     /// For finding faults.
     pub fn state(&self) -> String {
-        format!("{:?} {:?} page {} sheet {} over {}", self.grip, self.hit, self.page.x, self.sheet.x, self.over != Over::None)
+        format!("{:?} {:?} {:?} page {} sheet {} over {} shade {} keys {} app {:?}", self.mode, self.grip, self.hit, self.page.x, self.sheet.x, self.over != Over::None, self.shade.open.x, self.keys.up.x, self.front())
     }
     pub fn actions(&mut self) -> Vec<Action> {
         std::mem::take(&mut self.actions)
@@ -1260,6 +1426,38 @@ impl Launcher {
 
     /// What is on the screen now, bottom to top, never more than three.
     pub fn scene(&mut self) -> Vec<Put> {
+        let (w, h) = (self.w, self.h);
+        let up = self.keys.up.x.round() as i32;
+        let keys = (up > 0).then_some(Put { id: Id::Keys, from: Rect::new(0, 0, w, up), to: Rect::new(0, h - up, w, up) });
+        let shade = self.shade_put();
+        let level = if shade.is_none() { self.level_put() } else { None };
+        if self.settled() {
+            let all = Rect::new(0, 0, w, h);
+            return [Some(Put { id: Id::App, from: all, to: all }), keys, shade.or(level)].into_iter().flatten().collect();
+        }
+        let mut out = self.home_scene();
+        if let Some(top) = self.window_put().or(shade).or(keys) {
+            out.retain(|p| !matches!(p.id, Id::Thumb | Id::Over));
+            out.truncate(2);
+            out.push(top);
+        }
+        if let Some(l) = level
+            && !out.iter().any(|p| matches!(p.id, Id::Pages | Id::Over))
+        {
+            out.retain(|p| p.id != Id::Thumb);
+            if out.len() < 3 {
+                out.push(l);
+            }
+        }
+        out
+    }
+
+    /// Whether nothing shines through this layer. The display must know: see the top of this file.
+    pub fn solid(&self, id: Id) -> bool {
+        self.layers[id as usize].opaque || id == Id::Sheet && self.square && self.sheet.x >= self.h as f32
+    }
+
+    fn home_scene(&mut self) -> Vec<Put> {
         let (w, h) = (self.w, self.h);
         let up = self.sheet.x.round() as i32;
         let mut out = Vec::with_capacity(3);
@@ -1274,7 +1472,8 @@ impl Launcher {
             } else {
                 // Pulled past an end: the picture stays and the edge shows the list's own colour.
                 let y0 = y.clamp(0, self.roll.max as i32);
-                let shift = y0 - y;
+                let far = (h - head) / 3;
+                let shift = (y0 - y).clamp(-far, far);
                 let (a, b) = (shift.max(0), shift.min(0));
                 out.push(Put { id: Id::Sheet, from: Rect::new(0, y0 + head - b.min(0), w, h - head - a + b), to: Rect::new(0, head + a, w, h - head - a + b) });
                 out.push(Put { id: Id::Sheet, from: Rect::new(0, 0, w, head), to: Rect::new(0, 0, w, head) });
@@ -1289,7 +1488,7 @@ impl Launcher {
             out.push(Put { id: Id::Base, from: Rect::new(0, 0, w, h), to: Rect::new(0, 0, w, h) });
             let x = self.page.x.round() as i32 - self.first as i32 * w;
             let room = (h - up - self.d.pages.y).clamp(0, self.d.pages.h);
-            let from = Rect::new(x, 0, w, if over && self.flat.is_some() { 0 } else { room });
+            let from = Rect::new(x, 0, w, if (over || self.shade.open.x > 0.0 || self.shade.level_until > self.clock) && self.flat.is_some() { 0 } else { room });
             let seen = from.clip(&self.layers[Id::Pages as usize].s.bounds());
             if !seen.empty() {
                 out.push(Put { id: Id::Pages, from: seen, to: Rect::new(seen.x - x, self.d.pages.y, seen.w, seen.h) });

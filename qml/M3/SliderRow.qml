@@ -23,7 +23,7 @@ Rectangle {
         value: (root.value - root.from) / (root.to - root.from)
         onMoved: v => {
             root.draft = Math.max(root.from, Math.min(root.to, Math.round((root.from + v * (root.to - root.from)) / root.step) * root.step))
-            if (root.live) root.commit(root.draft)
+            if (root.live && !Theme.lite) root.commit(root.draft)
         }
         onReleased: { if (!isNaN(root.draft)) root.commit(root.draft); root.draft = NaN }
     }

@@ -11,7 +11,13 @@ Page {
     readonly property string asked: Theme.cfg.settingsPage
     onAskedChanged: goAsked()
     Component.onCompleted: goAsked()
-    function goAsked() { if (asked && pages.some(p => p.id === asked)) { page = asked; Qt.callLater(() => Backend.set("settingsPage", "")) } }
+    function goAsked() {
+        if (!asked || (asked !== "Search" && !pages.some(p => p.id === asked))) return
+        if (picker.item) picker.item.shown = false
+        page = asked === "Search" ? "" : asked
+        if (asked === "Search") Qt.callLater(() => { field.forceActiveFocus(); Qt.inputMethod.show() })
+        Qt.callLater(() => Backend.set("settingsPage", ""))
+    }
     readonly property var pages: [
         { id: "Network", icon: "wifi", name: "Network", about: "Wi-Fi, mobile data, Bluetooth, data usage", words: "cellular sim signal airplane internet lte 5g" },
         { id: "Colour", icon: "palette", name: "Wallpaper and colour", about: "Accent, style, dark theme, other apps", words: "theme gtk qt material accent background picture" },
@@ -45,13 +51,19 @@ Page {
                 Label { visible: !field.text; text: "Search settings"; size: 16; color: Theme.textDim }
             }
         }
-        Section {
+        Grid {
             id: results
+            width: parent.width
+            columns: width >= 940 ? 2 : 1
+            columnSpacing: 16
+            rowSpacing: 2
             readonly property var shown: root.pages.filter(p => (p.name + " " + p.about + " " + p.words).toLowerCase().includes(field.text.trim().toLowerCase()))
             Repeater {
                 model: results.shown
                 ListRow {
                     required property var modelData
+                    width: (results.width - (results.columns - 1) * results.columnSpacing) / results.columns
+                    height: Math.max(60, implicitHeight)
                     icon: modelData.icon; title: modelData.name; subtitle: modelData.about
                     onClicked: root.page = modelData.id
                 }
@@ -64,7 +76,7 @@ Page {
         anchors.fill: parent
         active: root.page !== ""
         source: active ? "settings/" + root.page + ".qml" : ""
-        onLoaded: if (Theme.fx) enter.restart()
+        onLoaded: if (Theme.fx && !Theme.lite) enter.restart()
         ParallelAnimation {
             id: enter
             NumberAnimation { target: sub; property: "opacity"; from: 0; to: 1; duration: Theme.fast }
@@ -72,10 +84,10 @@ Page {
         }
         transform: Translate { id: slide }
     }
-    Connections { target: sub.item; ignoreUnknownSignals: true; function onPickIcon(id) { picker.open(id) } }
-    IconPicker { id: picker }
+    Connections { target: sub.item; ignoreUnknownSignals: true; function onPickIcon(id) { picker.active = true; if (picker.item) picker.item.open(id) } }
+    Loader { id: picker; anchors.fill: parent; active: false; sourceComponent: IconPicker {} }
     function back() {
-        if (picker.shown) { picker.shown = false; return true }
+        if (picker.item && picker.item.shown) { picker.item.shown = false; return true }
         if (page !== "") { page = ""; return true }
         return false
     }

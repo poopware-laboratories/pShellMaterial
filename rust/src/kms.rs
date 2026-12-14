@@ -1,9 +1,11 @@
 //! The real screen. Each layer of the launcher becomes a plane of the display controller where that is
 //! possible; where it isn't, the processor puts them together.
 
-use crate::launcher::{LAYERS, Launcher, Put, Touch};
+use crate::launcher::{Action, Change, Id, LAYERS, Launcher, Put, Touch, Typing};
 use crate::surface::{Rect, Surface};
 use crate::touch::{self, Event};
+use crate::system::{Device, Report};
+use crate::wl::{News, Server};
 use crate::{Options, act, apps::App, clock, config::Config};
 use drm::buffer::{Buffer, DrmFourcc};
 use drm::control::{AtomicCommitFlags as Flags, Device as _, Event as Flip, PlaneType, atomic::AtomicModeReq, connector, crtc, dumbbuffer::DumbBuffer, framebuffer, plane, property};
@@ -33,6 +35,8 @@ struct Plane {
 struct Picture {
     buffer: DumbBuffer,
     fb: framebuffer::Handle,
+    /// The same memory, with the opacity ignored.
+    solid: framebuffer::Handle,
 }
 
 struct Screen {
@@ -126,7 +130,8 @@ impl Screen {
     fn picture(&self, w: i32, h: i32, opaque: bool) -> Result<Picture, String> {
         let buffer = self.card.create_dumb_buffer((w as u32, h as u32), DrmFourcc::Argb8888, 32).map_err(|e| format!("no memory for a {w}x{h} layer: {e}"))?;
         let fb = self.card.add_framebuffer(&buffer, if opaque { 24 } else { 32 }, 32).map_err(text)?;
-        Ok(Picture { buffer, fb })
+        let solid = if opaque { fb } else { self.card.add_framebuffer(&buffer, 24, 32).map_err(text)? };
+        Ok(Picture { buffer, fb, solid })
     }
 
     fn plane(&self, r: &mut AtomicModeReq, i: usize, show: Option<(framebuffer::Handle, Rect, Rect)>) -> Result<(), String> {
@@ -158,6 +163,9 @@ impl Screen {
         if self.pictures[i].as_ref().is_some_and(|p| p.buffer.size() != size) {
             // Not freed while it may still be on the screen: the kernel keeps it until then.
             if let Some(p) = self.pictures[i].take() {
+                if p.solid != p.fb {
+                    self.card.destroy_framebuffer(p.solid).map_err(text)?;
+                }
                 self.card.destroy_framebuffer(p.fb).map_err(text)?;
                 self.card.destroy_dumb_buffer(p.buffer).map_err(text)?;
             }
@@ -181,7 +189,7 @@ impl Screen {
             for p in &scene {
                 self.upload(l, p.id as usize).map_err(bad)?;
             }
-            let r = self.request(&scene).map_err(bad)?;
+            let r = self.request(l, &scene).map_err(bad)?;
             match self.card.atomic_commit(flags, r) {
                 Err(e) if e.raw_os_error() == Some(libc::EBUSY) => return Err(e),
                 Err(e) => {
@@ -204,10 +212,10 @@ impl Screen {
         self.card.atomic_commit(flags, r)
     }
 
-    fn request(&self, scene: &[Put]) -> Result<AtomicModeReq, String> {
+    fn request(&self, l: &Launcher, scene: &[Put]) -> Result<AtomicModeReq, String> {
         let mut r = AtomicModeReq::new();
         for i in 0..self.planes.len() {
-            let show = scene.get(i).and_then(|p| Some((self.pictures[p.id as usize].as_ref()?.fb, p.from, p.to)));
+            let show = scene.get(i).and_then(|p| self.pictures[p.id as usize].as_ref().map(|i| (if l.solid(p.id) { i.solid } else { i.fb }, p.from, p.to)));
             self.plane(&mut r, i, show)?;
         }
         Ok(r)
@@ -217,6 +225,25 @@ impl Screen {
 fn copy(card: &Card, p: &mut Picture, s: &Surface, r: Rect, straight: bool) -> io::Result<()> {
     let pitch = p.buffer.pitch() as usize;
     let mut map = card.map_dumb_buffer(&mut p.buffer)?;
+    // The opaque app layer is already in scanout format. Avoid a scratch row
+    // and a second copy for every row of every client frame.
+    if cfg!(target_endian = "little") && !straight {
+        let src: &[u8] = bytemuck::cast_slice(&s.px);
+        let stride = s.w as usize * 4;
+        let len = r.w as usize * 4;
+        if len == stride && stride == pitch {
+            let start = r.y as usize * stride;
+            let end = start + r.h as usize * stride;
+            map[start..end].copy_from_slice(&src[start..end]);
+        } else {
+            for y in r.y as usize..(r.y + r.h) as usize {
+                let x = r.x as usize * 4;
+                let (from, to) = (y * stride + x, y * pitch + x);
+                map[to..to+len].copy_from_slice(&src[from..from+len]);
+            }
+        }
+        return Ok(());
+    }
     let mut line = vec![0u8; r.w as usize * 4];
     for y in r.y..r.y + r.h {
         let i = (y * s.w + r.x) as usize;
@@ -289,10 +316,30 @@ impl Demo {
     }
 }
 
+static SHOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+extern "C" fn shot(_: libc::c_int) {
+    SHOT.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     let mut screen = Screen::open()?;
     let mut l = Launcher::new(screen.w, screen.h, o.scale, cfg, apps)?;
     let mut hands = touch::devices();
+    let device = Device::new().map_err(|e| e.to_string())?;
+    if !o.open_settings || !l.open_settings() {
+        device.change(Change::Refresh);
+    }
+    let mut apps = match Server::new(screen.w, screen.h, o.scale, l.app_area()) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            eprintln!("apps can't open: {e}");
+            None
+        }
+    };
+    let file = o.state.join("settings.json");
+    let written = || std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    let mut saved = written();
+    let mut drawn = 0.0;
     let start = Instant::now();
     let now = || start.elapsed().as_secs_f64() + 1.0;
     let mut demo = o.demo.then(|| Demo::new(screen.w as f32, screen.h as f32));
@@ -303,8 +350,19 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     // For the demo: the number of the screen's refresh at every frame while something moved.
     let (mut seen, mut steps, mut moving): (Option<u32>, Vec<u32>, bool) = (None, vec![], false);
     let mut work = vec![];
+    // SIGUSR1 saves what is on the screen.
+    // SAFETY: the handler only sets a flag.
+    unsafe { libc::signal(libc::SIGUSR1, shot as *const () as libc::sighandler_t) };
     loop {
         let t = now();
+        if SHOT.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            let mut s = Surface::new(screen.w, screen.h);
+            l.compose(&mut s);
+            let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or("/tmp".into());
+            if let Err(e) = s.save(&format!("{dir}/pshell.png")) {
+                eprintln!("screenshot: {e}");
+            }
+        }
         if t >= minute {
             let (time, day, date) = clock(l.cfg.on("clock24"));
             l.set_time(&time, &day, &date);
@@ -314,6 +372,19 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 }
                 slow = t + 10.0;
             }
+            if written() != saved {
+                // The Settings app changed something.
+                saved = written();
+                let new = Config::load(&file);
+                let repaint = l.cfg.redraw_needed(&new);
+                l.cfg = new;
+                if repaint {
+                    l.reload();
+                    if let Some(a) = &mut apps {
+                        a.s.all_again();
+                    }
+                }
+            }
             (minute, dirty) = (t + 1.0, true);
         }
         if o.seconds.is_some_and(|s| t - 1.0 > s) || demo.as_ref().is_some_and(|d| d.next >= d.steps.len() && !moving) {
@@ -321,12 +392,13 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
         }
         for e in events.drain(..) {
             match e {
-                Event::Touch(what, x, y) => {
+                Event::Touch(what, id, x, y) => {
                     if talk && what != Touch::Move {
-                        eprintln!("{t:.2} {what:?} {x:.0},{y:.0} {}", l.state());
+                        eprintln!("{t:.2} {what:?} {id} {x:.0},{y:.0} {}", l.state());
                     }
-                    l.touch(what, x, y, t);
+                    l.finger(what, id, x, y, t);
                 }
+                Event::Volume(by) => l.volume_button(by, t),
                 Event::Power => return Ok(()), // until there is a lock screen, this is the way out
             }
             dirty = true;
@@ -338,7 +410,65 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             }
         }
         for a in l.actions() {
-            act(&l, a, o.dry);
+            match (a, &mut apps) {
+                (Action::Launch(a), Some(s)) => {
+                    if let Err(e) = s.open(&a) {
+                        eprintln!("{}: {e}", a.argv[0]);
+                        l.window_gone(&a.id);
+                    }
+                }
+                (Action::Launch(a), None) => l.window_gone(&a.id),
+                (Action::Finger(what, id, x, y), Some(s)) => s.s.finger(what, id, x, y),
+                (Action::Type(k), Some(s)) => s.s.typed(k),
+                (Action::Back, Some(s)) => s.s.back(),
+                (Action::Home, Some(s)) => s.s.go_home(),
+                (Action::Change(c), _) => device.change(c),
+                (Action::NoteOpen(n), _) => device.note(n, true),
+                (Action::NoteGone(n), _) => device.note(n, false),
+                (a @ Action::Save(_), _) => {
+                    act(&l, a, o.dry);
+                    saved = written();
+                }
+                _ => {}
+            }
+        }
+        for r in device.reports.try_iter() {
+            match r {
+                Report::System(mut s) => {
+                    s.brightness = device.brightness();
+                    l.set_system(s);
+                }
+                Report::Note(n) => l.note(n),
+                Report::NoteGone(n) => l.note_gone(n),
+            }
+        }
+        if let Some(s) = &mut apps {
+            for n in s.s.news() {
+                if talk {
+                    eprintln!("{t:.2} {n:?}");
+                }
+                match n {
+                    News::Ready(a) => l.window_ready(&a),
+                    News::Gone(a) => l.window_gone(&a),
+                    News::Keys(true) => l.show_keys(Typing::App),
+                    News::Keys(false) => l.hide_app_keys(),
+                }
+            }
+            s.s.set_area(l.app_area());
+            if !waiting {
+                if s.s.dirty() && s.s.front_app() == l.front() {
+                    let back = l.background();
+                    let layer = &mut l.layers[Id::App as usize];
+                    for r in s.s.draw(&mut layer.s, back) {
+                        layer.touch(r);
+                    }
+                } else if s.s.waiting() && t - drawn > 0.015 {
+                    // Nothing to show for it, but it may go on.
+                    s.s.frames_done();
+                    drawn = t;
+                }
+            }
+            s.flush();
         }
         if !waiting {
             let begin = Instant::now();
@@ -367,15 +497,19 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 }
             }
         }
-        let mut fds: Vec<libc::pollfd> = std::iter::once(screen.card.0.as_raw_fd()).chain(hands.iter().map(|d| d.file.as_raw_fd())).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+        let mut fds: Vec<libc::pollfd> = std::iter::once(screen.card.0.as_raw_fd()).chain(hands.iter().map(|d| d.file.as_raw_fd())).chain([device.wake.as_raw_fd()]).chain(apps.iter_mut().flat_map(|a| a.fds())).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
         let next = demo.as_ref().and_then(|d| d.steps.get(d.next)).map_or(f64::MAX, |s| s.0);
-        let rest = if waiting { 100.0 } else if moving { 4.0 } else { ((minute.min(next) - now()) * 1000.0).clamp(1.0, 1000.0) };
+        let rest = if waiting { 100.0 } else if moving { 4.0 } else if apps.as_ref().is_some_and(|a| a.s.waiting()) { 16.0 } else { ((minute.min(next) - now()) * 1000.0).clamp(1.0, 1000.0) };
         // SAFETY: the list outlives the call and its length is right.
         unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, rest as i32) };
         if fds[0].revents & libc::POLLIN != 0 {
             for e in screen.card.receive_events().map_err(text)? {
                 if let Flip::PageFlip(f) = e {
                     waiting = false;
+                    if let Some(a) = &mut apps {
+                        a.s.frames_done();
+                        drawn = now();
+                    }
                     if moving {
                         if let Some(s) = seen {
                             steps.push(f.frame.wrapping_sub(s));
@@ -384,6 +518,15 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                     }
                 }
             }
+        }
+        let rest = &fds[1 + hands.len()..];
+        if rest[0].revents != 0 {
+            use std::io::Read;
+            let mut b = [0; 64];
+            while (&device.wake).read(&mut b).is_ok_and(|n| n == b.len()) {}
+        }
+        if let Some(a) = apps.as_mut().filter(|_| rest[1..].iter().any(|p| p.revents != 0)) {
+            a.read();
         }
         for (d, p) in hands.iter_mut().zip(&fds[1..]) {
             if p.revents & libc::POLLIN != 0 {

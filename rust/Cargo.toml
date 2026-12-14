@@ -13,8 +13,15 @@ serde_json = "1"
 swash = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+bitflags = "2"
+bytemuck = "1"
 drm = "0.15"
 libc = "0.2"
+wayland-protocols = { version = "0.32", features = ["server", "unstable"] }
+wayland-backend = "0.3"
+wayland-scanner = "0.31"
+wayland-server = "0.31"
+zbus = "5"
 
 [profile.release]
 opt-level = 3

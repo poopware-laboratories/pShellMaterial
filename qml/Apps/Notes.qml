@@ -4,6 +4,7 @@ Page {
     id: root
     property var notes: JSON.parse(Backend.load("notes") || "[]")
     property int current: -1
+    onCurrentChanged: if (current < 0) { Qt.inputMethod.hide(); editor.focus = false }
     title: current < 0 ? "Notes" : ""
     canGoBack: current >= 0
     onBackRequested: finish()

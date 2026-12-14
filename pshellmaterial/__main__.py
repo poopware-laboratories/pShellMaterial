@@ -75,7 +75,7 @@ def make(args):
     parts = {"Lock": services.Lock(state, preview, fingerprints=shell or args.app == "settings"),
              "Tel": services.Phone(state, preview, watch=shell), "Media": services.Media(preview or not shell),
              "Nets": services.Nets(backend, preview), "Droid": services.Android(backend, preview),
-             "Power": services.Power(backend, preview or not shell), "Term": services.Term(backend, preview, daily=shell)}
+             "Power": services.Power(backend, preview or not shell, audio_client=args.app == "settings"), "Term": services.Term(backend, preview, daily=shell)}
     backend.parts = parts                     # keeps them alive as long as the Backend
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(QML))

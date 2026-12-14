@@ -60,6 +60,13 @@ impl Config {
         std::fs::rename(tmp, &self.file)
     }
 
+    /// Only changes to painted content invalidate cached home layers.
+    pub fn redraw_needed(&self, next: &Self) -> bool {
+        defaults().keys().any(|key| self.all.get(key) != next.all.get(key))
+            || self.all.get("fontScale") != next.all.get("fontScale")
+            || self.all.get("tiles") != next.all.get("tiles")
+    }
+
     pub fn on(&self, k: &str) -> bool {
         self.all[k].as_bool().unwrap_or(false)
     }
@@ -194,4 +201,15 @@ mod tests {
         assert_eq!(std::fs::read(&f).unwrap(), b"broken");
         std::fs::remove_file(f).unwrap();
     }
+}
+
+#[test]
+fn page_navigation_preserves_home_cache() {
+    let old = Config::load(Path::new("/nonexistent"));
+    let mut new = Config::load(Path::new("/nonexistent"));
+    new.all.insert("settingsPage".into(), "Icons".into());
+    new.all.insert("screenTimeout".into(), 60.into());
+    assert!(!old.redraw_needed(&new));
+    new.all.insert("labels".into(), false.into());
+    assert!(old.redraw_needed(&new));
 }

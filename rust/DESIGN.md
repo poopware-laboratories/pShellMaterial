@@ -42,3 +42,24 @@ The program needs no C library besides the kernel: one file that can be copied t
 5. The bundled apps, one at a time. Until then the Python ones run as ordinary apps.
 
 The Python shell stays the one that gets installed until step 4 is done.
+
+## Tablet Settings
+
+The Settings icon and shade gear use a native overview at 960 dp wide or more,
+with 660 dp of app height and text scale up to 1.2. Other sizes use the complete
+QML app, as do detailed pages and search. Deploy the QML and Python changes with
+the Rust build. The two clients must use the same state directory. The existing
+settingsPage request is consumed by the QML client. In --dry mode it cannot be
+saved, so a category will only launch or resume the full app.
+
+The overview shares the opaque app layer and uses the shell's existing sound
+and backlight controls. A slider changes a 600 by 48 pixel region on the Xoom.
+No app process starts until a category or search is selected. Changing a shortcut
+can still rebuild home layers. The QML fallback opens the icon picker lazily and
+commits expensive slider changes on release with software rendering.
+
+From rust/ run cargo test and ./build-armv7.sh on the build host. Run the resulting
+pshell with --settings-picture /tmp/settings.png to time the in-memory draw using
+simulated hardware values. From the project root run PYTHONPATH=. python3
+tests/drive_settings.py to exercise the QML page requests with temporary state.
+The desktop tests do not measure display latency, sound or touchscreen behaviour.

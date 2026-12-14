@@ -1,10 +1,20 @@
 import QtQuick
 import M3
 SettingsPage {
+    Component.onCompleted: Power.refreshVolume()
     Section {
         title: "Volume"
         visible: Power.volume >= 0
-        Rectangle { width: parent.width; height: 76; color: Theme.containerLow; MSlider { x: 18; y: 14; width: parent.width - 36; icon: Power.muted ? "volume_off" : "volume_up"; value: Power.muted ? 0 : Math.max(0, Power.volume); onMoved: v => Power.setVolume(v) } }
+        Rectangle { width: parent.width; height: 76; color: Theme.containerLow; MSlider {
+            id: volume
+            property real draft: -1
+            x: 18; y: 14; width: parent.width - 36
+            icon: value === 0 ? "volume_off" : "volume_up"
+            value: draft >= 0 ? draft : Power.muted ? 0 : Math.max(0, Power.volume)
+            // Never spawn two wpctl processes per motion event.
+            onMoved: v => draft = v
+            onReleased: { if (draft >= 0) Power.setVolume(draft); draft = -1 }
+        } }
     }
     Section {
         title: "Sounds"

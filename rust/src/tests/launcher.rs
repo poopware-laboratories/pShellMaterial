@@ -29,7 +29,7 @@ impl Hand {
             assert!(scene.len() <= 3, "{scene:?}");
             // The first Tegras add up the upper two layers where both are. Allowed only while an icon is carried.
             if let [_, a, b] = scene[..] {
-                assert!(a.to.clip(&b.to).empty() || self.l.carried.is_some(), "{scene:?}");
+                assert!(a.to.clip(&b.to).empty() || self.l.solid(a.id) || self.l.solid(b.id) || self.l.carried.is_some(), "{scene:?}");
             }
             let screen = Rect::new(0, 0, self.l.w, self.l.h);
             for p in &scene {
@@ -72,7 +72,9 @@ impl Hand {
         let c = self.l.cell(p);
         (c.x as f32 + c.w as f32 / 2.0, (self.l.d.pages.y + self.l.icon_top(c) + self.l.d.icon / 2) as f32)
     }
+    /// What was opened. The app is gone again right away.
     fn launched(&mut self) -> Vec<String> {
+        self.l.window = None;
         self.l.actions().into_iter().filter_map(|a| if let Action::Launch(a) = a { Some(a.id) } else { None }).collect()
     }
     fn two_pages(&mut self) {
@@ -122,7 +124,8 @@ fn taps_open_apps() {
     a.tap(r.middle().0, r.middle().1);
     assert_eq!(a.launched(), ["phone"]);
     // A finger that slides off the icon opens nothing.
-    a.swipe((x, y), (x, y + 60.0));
+    a.swipe((x, y), (x + 60.0, y));
+    a.wait(0.8);
     assert!(a.launched().is_empty());
     let r = a.l.d.search;
     a.tap(r.middle().0, r.middle().1);
@@ -262,4 +265,243 @@ fn swiping_up_right_after_sideways() {
     a.swipe((900.0, 780.0), (900.0, 200.0));
     a.wait(1.5);
     assert!(a.l.opened() && a.l.page.x % 1280.0 == 0.0);
+}
+
+impl Hand {
+    fn press(&mut self, x: f32, y: f32) {
+        self.l.finger(Touch::Down, 0, x, y, self.t);
+        self.wait(0.05);
+        self.l.finger(Touch::Up, 0, x, y, self.t);
+        self.wait(0.02);
+    }
+    fn pull(&mut self, a: (f32, f32), b: (f32, f32)) {
+        self.l.finger(Touch::Down, 0, a.0, a.1, self.t);
+        for i in 1..=10 {
+            self.wait(1.01 / 60.0);
+            let k = i as f32 / 10.0;
+            self.l.finger(Touch::Move, 0, a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k, self.t);
+        }
+        self.l.finger(Touch::Up, 0, b.0, b.1, self.t);
+    }
+    fn write(&mut self, text: &str) {
+        for c in text.chars() {
+            let r = self.l.keys.list.iter().find(|k| k.1 == Key::Char(c)).unwrap().0;
+            let (x, y) = r.middle();
+            self.press(x, y + self.l.h as f32 - self.l.keys.up.x);
+        }
+    }
+}
+
+#[test]
+fn searching() {
+    for (w, h) in [(1280, 800), (412, 892)] {
+        let mut a = launcher(w, h, 0, &[]);
+        a.wait(0.1);
+        let (x, y) = a.l.d.search.middle();
+        a.press(x, y);
+        a.wait(1.5);
+        assert!(a.l.opened() && a.l.keys.to == Typing::Search);
+        let all = a.l.listed.len();
+        a.write("cal");
+        assert_eq!(a.l.query, "cal");
+        let found: Vec<_> = a.l.listed.iter().map(|i| a.l.apps[*i].id.clone()).collect();
+        assert_eq!(found, ["calculator", "calendar"]);
+        // The second one is where it is drawn.
+        let r = a.l.slot(1);
+        a.press(r.middle().0, r.middle().1);
+        a.wait(1.5);
+        assert_eq!(a.launched(), ["calendar"]);
+        a.wait(0.1);
+        assert!(a.l.query.is_empty() && a.l.listed.len() == all && !a.l.opened());
+        // Enter takes the first, and backspace takes a letter back.
+        a.press(x, y);
+        a.wait(1.5);
+        a.write("calx");
+        assert!(a.l.listed.is_empty());
+        for k in [Key::Back, Key::Enter] {
+            let (x, y) = a.l.keys.list.iter().find(|i| i.1 == k).unwrap().0.middle();
+            a.press(x, y + a.l.h as f32 - a.l.keys.up.x);
+        }
+        assert_eq!(a.launched(), ["calculator"]);
+    }
+}
+
+#[test]
+fn shade() {
+    for (w, h) in [(1280, 800), (412, 892)] {
+        let mut a = launcher(w, h, 0, &[]);
+        a.l.set_system(System { wifi: Some(true), brightness: Some(0.5), volume: Some(0.2), ..Default::default() });
+        a.l.note(Note { id: 7, app: "Mail".into(), from: String::new(), title: "Hello".into(), body: "There".into(), opens: false });
+        a.wait(0.1);
+        a.l.actions();
+        // From the status bar, and from the middle of the wallpaper.
+        for y in [5.0, 250.0] {
+            a.pull((w as f32 * 0.6, y), (w as f32 * 0.6, y + 400.0));
+            a.wait(1.0);
+            assert_eq!(a.l.shade.open.x, 1.0);
+            a.pull((w as f32 * 0.7, 500.0), (w as f32 * 0.7, 100.0));
+            a.wait(1.0);
+            assert_eq!(a.l.shade.open.x, 0.0);
+        }
+        a.pull((200.0, 5.0), (200.0, 500.0));
+        a.wait(1.0);
+        let at = a.l.shade_put().unwrap().to;
+        let hit = |a: &Hand, i: usize| { let m = a.l.shade.hits[i].0.middle(); (m.0 + at.x as f32, m.1 + at.y as f32) };
+        let wifi = hit(&a, 1);
+        a.press(wifi.0, wifi.1);
+        assert!(a.l.actions().contains(&Action::Change(Change::Wifi(false))));
+        assert_eq!(a.l.system.wifi, Some(false));
+        let note = hit(&a, a.l.shade.hits.len() - 1);
+        a.pull(note, (note.0 - 150.0, note.1));
+        assert!(a.l.shade.notes.is_empty() && a.l.actions().contains(&Action::NoteGone(7)));
+    }
+}
+
+#[test]
+fn an_app_comes_and_goes() {
+    let mut a = launcher(1280, 800, 0, &[]);
+    let (x, y) = a.icon("clock");
+    a.press(x, y);
+    assert!(matches!(a.l.actions()[..], [Action::Launch(_)]));
+    a.l.window_ready("clock");
+    a.wait(1.0);
+    assert!(a.l.settled());
+    // Two fingers reach it, the edges and the bars don't.
+    a.l.finger(Touch::Down, 0, 600.0, 300.0, a.t);
+    a.l.finger(Touch::Down, 1, 700.0, 300.0, a.t);
+    a.l.finger(Touch::Up, 1, 700.0, 300.0, a.t);
+    a.l.finger(Touch::Up, 0, 600.0, 300.0, a.t);
+    assert_eq!(a.l.actions().len(), 4);
+    a.pull((3.0, 300.0), (120.0, 300.0));
+    assert_eq!(a.l.actions(), [Action::Back]);
+    let full = a.l.app_area();
+    a.press(1250.0, 790.0);
+    a.wait(1.0);
+    assert!(a.l.app_area().h < full.h);
+    a.write("a");
+    assert_eq!(a.l.actions(), [Action::Type(Key::Char('a'))]);
+    a.pull((600.0, 798.0), (600.0, 400.0));
+    a.wait(1.0);
+    assert!(a.l.front().is_none() && a.l.actions() == [Action::Home]);
+    assert_eq!(a.l.scene().len(), 2);
+}
+
+#[test]
+fn random_fingers() {
+    let mut seed = 12345u64;
+    let mut rnd = |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    let mut a = launcher(1280, 800, 40, &[]);
+    let (mut opened, mut pulled, mut typed) = (0, 0, 0);
+    for i in 0..4000 {
+        let id = rnd(3) as i32;
+        let what = [Touch::Down, Touch::Move, Touch::Move, Touch::Up, Touch::Cancel][rnd(5) as usize];
+        let y = if rnd(4) == 0 { [2.0, 795.0][rnd(2) as usize] } else { rnd(800) as f32 };
+        if rnd(3) == 0 {
+            a.press(rnd(1280) as f32, y);
+        }
+        a.l.finger(what, id, rnd(1280) as f32, y, a.t);
+        a.wait(rnd(8) as f64 * 0.05);
+        if i % 97 == 0
+            && let Some(id) = a.l.front().map(String::from)
+        {
+            a.l.window_gone(&id);
+        }
+        for x in a.l.actions() {
+            match x {
+                Action::Launch(_) => opened += 1,
+                Action::Type(_) => typed += 1,
+                Action::Change(_) => pulled += 1,
+                _ => {}
+            }
+        }
+    }
+    assert!(opened > 5 && pulled > 5 && typed > 0, "{opened} {pulled} {typed}");
+}
+
+#[test]
+fn volume_buttons() {
+    let mut a = launcher(1280, 800, 0, &[]);
+    a.l.set_system(System { volume: Some(0.5), ..Default::default() });
+    a.wait(0.1);
+    a.l.volume_button(1, a.t);
+    a.wait(0.1);
+    a.l.volume_button(0, a.t);
+    a.wait(0.2);
+    assert_eq!(a.l.system.volume, Some(9.0 / 15.0));
+    assert_eq!(a.l.scene().last().unwrap().id, Id::Level);
+    // Held down it goes on to silence.
+    a.l.volume_button(-1, a.t);
+    a.wait(3.0);
+    a.l.volume_button(0, a.t);
+    assert_eq!(a.l.system.volume, Some(0.0));
+    a.wait(2.0);
+    assert_eq!(a.l.scene().last().unwrap().id, Id::Pages);
+}
+
+#[test]
+fn two_quick_swipes_home() {
+    let mut a = launcher(1280, 800, 0, &[]);
+    let (x, y) = a.icon("clock");
+    a.press(x, y);
+    a.l.window_ready("clock");
+    a.wait(1.0);
+    for _ in 0..2 {
+        a.pull((600.0, 790.0), (560.0, 500.0));
+        a.wait(0.15);
+    }
+    assert!(a.l.front().is_none());
+}
+
+#[test]
+fn native_settings_and_deep_links() {
+    use settings::Control::*;
+    let mut a = launcher(1280, 800, 0, &[]);
+    a.l.set_system(System { brightness: Some(0.6), volume: Some(0.5), ..Default::default() });
+    for page in ["Network","Colour","Icons","Home","Display","StatusBar","Notifications","Security","QuickSettings","About","Users","Language","Keys","Android","Terminal","Gestures","Search"] {
+        a.l.launch("settings");
+        a.wait(1.0);
+        assert_eq!(a.l.front(), Some(settings::PANEL));
+        assert!(a.l.actions().iter().all(|x| !matches!(x, Action::Launch(_))));
+        let &(r,_) = a.l.panel.hits.iter().find(|h|h.1 == Page(page)).unwrap();
+        let (x,y)=r.middle();
+        for event in [Touch::Down,Touch::Up] {a.l.finger(event,1,x,y,a.t);}
+        assert_eq!(a.l.cfg.all["settingsPage"],page);
+        assert!(matches!(a.l.actions()[..],[Action::Save(_),Action::Launch(_)]));
+        assert_eq!(a.l.front(),Some("settings"));
+    }
+    let mut phone = launcher(412,892,0,&[]);
+    phone.l.launch("settings");
+    assert_eq!(phone.launched(),["settings"]);
+}
+
+#[test]
+fn panel_damage_and_cancel() {
+    use settings::Control::*;
+    let mut a = launcher(1280,800,0,&[]);
+    a.l.set_system(System {volume:Some(0.3),..Default::default()});
+    a.l.launch("settings");
+    a.wait(1.);
+    a.l.actions();
+    a.l.layers[Id::App as usize].damage.clear();
+    let &(r,_) = a.l.panel.hits.iter().find(|h|h.1==Volume).unwrap();
+    let (x,y)=r.middle();
+    a.l.finger(Touch::Down,1,x,y,a.t);
+    a.l.finger(Touch::Up,1,x,y,a.t);
+    assert_eq!(a.l.actions(),[Action::Change(Change::Volume(0.5))]);
+    assert_eq!(a.l.layers[Id::App as usize].damage,[r]);
+    let &(r,_) = a.l.panel.hits.iter().find(|h|h.1==Toggle("dark")).unwrap();
+    let (x,y)=r.middle();
+    for event in [Touch::Down,Touch::Cancel] {a.l.finger(event,1,x,y,a.t);}
+    assert!(!a.l.cfg.on("dark"));
+    for event in [Touch::Down,Touch::Up] {a.l.finger(event,1,x,y,a.t);}
+    assert!(a.l.cfg.on("dark"));
+    assert_eq!(a.l.actions(),[Action::Save(vec!["dark"])]);
+    a.pull((1.,300.),(100.,300.));
+    a.wait(1.);
+    assert_eq!(a.l.front(),None);
 }
