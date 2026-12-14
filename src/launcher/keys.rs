@@ -299,6 +299,9 @@ impl Launcher {
         }
         let app = self.window.as_ref().is_some_and(|w| !w.id.starts_with('@')) && !self.locked() && self.shade.open.x == 0.0 && !self.recents.on;
         if app {
+            if v == 1 {
+                self.hide_app_keys(); // no need for two
+            }
             return self.actions.push(Action::Key(code, v));
         }
         if !down {

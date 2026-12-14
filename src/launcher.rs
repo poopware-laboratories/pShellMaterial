@@ -1530,6 +1530,7 @@ impl Launcher {
     }
 
     pub fn home(&mut self) {
+        self.close_recents();
         self.close_over();
         self.hide_keys(true);
         self.shade.open.jump(0.0);

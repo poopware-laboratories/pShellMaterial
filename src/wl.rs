@@ -176,12 +176,16 @@ impl Surf {
     }
 }
 
+/// The variable that tells which app a program belongs to.
+const MARK: &str = "PSHELL_APP";
+
 /// One running app, with all its windows.
 struct Task {
     id: u32,
     app: String,
     pid: i32,
     child: Option<Child>,
+    ours: bool, // we started it
     shown: bool, // has drawn something
 }
 
@@ -371,6 +375,7 @@ impl Server {
         for (k, v) in [("WAYLAND_DISPLAY", self.name.as_str()), ("QT_QPA_PLATFORM", "wayland"), ("GDK_BACKEND", "wayland"), ("MOZ_ENABLE_WAYLAND", "1"), ("ELECTRON_OZONE_PLATFORM_HINT", "wayland"), ("XDG_SESSION_TYPE", "wayland"), ("XDG_CURRENT_DESKTOP", "pShellMaterial"), ("QT_WAYLAND_TEXT_INPUT_PROTOCOL", "zwp_text_input_v2"), ("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")] {
             c.env(k, v);
         }
+        c.env(MARK, &a.id);
         c.envs(a.env.iter().map(|(k, v)| (*k, v.as_str())));
         for k in ["DISPLAY", "QT_IM_MODULE", "QT_IM_MODULES", "GTK_IM_MODULE"] {
             c.env_remove(k);
@@ -385,7 +390,7 @@ impl Server {
         let child = c.spawn()?;
         let id = self.s.next;
         self.s.next += 1;
-        self.s.tasks.push(Task { id, app: a.id.clone(), pid: child.id() as i32, child: Some(child), shown: false });
+        self.s.tasks.push(Task { id, app: a.id.clone(), pid: child.id() as i32, child: Some(child), ours: true, shown: false });
         self.s.set_front(Some(id));
         Ok(())
     }
@@ -400,9 +405,11 @@ impl State {
                 && let Ok(Some(_)) = c.try_wait()
             {
                 t.child = None;
-                if !t.shown {
-                    gone.push(t.id);
-                }
+            }
+            // Some, such as Firefox on its first start, go on in a new process.
+            // SAFETY: signal 0 only asks whether the group has anybody in it.
+            if t.child.is_none() && !t.shown && t.ours && unsafe { libc::kill(-t.pid, 0) } != 0 {
+                gone.push(t.id);
             }
         }
         for id in gone {
@@ -798,10 +805,18 @@ impl State {
             }
             at = parent_of(p);
         }
+        // Or it lost its parents: what we start carries a mark, and passes it on.
+        let app = std::fs::read(format!("/proc/{pid}/environ")).ok().and_then(|e| {
+            let mark = e.split(|b| *b == 0).find_map(|v| v.strip_prefix(MARK.as_bytes())?.strip_prefix(b"="))?;
+            String::from_utf8(mark.to_vec()).ok()
+        });
+        if let Some(t) = self.tasks.iter().find(|t| Some(&t.app) == app.as_ref()) {
+            return t.id;
+        }
         // Started by something else. It gets a place of its own, but doesn't push itself to the front.
         let id = self.next;
         self.next += 1;
-        self.tasks.insert(0, Task { id, app: format!("pid-{pid}"), pid, child: None, shown: false });
+        self.tasks.insert(0, Task { id, app: app.unwrap_or_else(|| format!("pid-{pid}")), pid, child: None, ours: false, shown: false });
         id
     }
 

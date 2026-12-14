@@ -961,6 +961,10 @@ fn recent_apps() {
         }
         a.l.actions();
         up_and_hold(&mut a);
+        a.l.hard_key(1, 1);
+        assert!(!a.l.recents.on);
+        a.wait(0.3);
+        up_and_hold(&mut a);
         let ids = |a: &Hand| a.l.recents.list.iter().map(|r| r.0.clone()).collect::<Vec<_>>();
         assert_eq!(ids(&a), ["@notes", "x0", "x1"]);
         assert!(a.l.front().is_none() && a.l.scene().iter().all(|p| matches!(p.id, Id::Cover | Id::List)));

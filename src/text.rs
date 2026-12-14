@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use swash::scale::{Render, ScaleContext, Source, image::Image};
 use swash::shape::ShapeContext;
 use swash::zeno::{Format, Vector};
-use swash::{CacheKey, FontRef};
+use swash::{CacheKey, FontDataRef, FontRef, StringId};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Weight {
@@ -15,6 +15,8 @@ pub enum Weight {
 
 struct Font {
     data: Vec<u8>,
+    /// Which one, in a file with several.
+    index: usize,
     key: CacheKey,
 }
 
@@ -37,7 +39,7 @@ fn find(name: &str) -> Option<Vec<u8>> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let mut dirs: Vec<PathBuf> = std::env::var_os("PSHELL_FONTS").map(PathBuf::from).into_iter().collect();
     dirs.extend([home.join(".local/share/fonts"), "/usr/share/fonts".into(), "/usr/local/share/fonts".into(), "/run/current-system/sw/share/X11/fonts".into(), "/System/Library/Fonts/Supplemental".into()]);
-    let wanted = [format!("Inter-{name}.otf"), format!("Inter-{name}.ttf"), format!("NotoSans-{name}.ttf"), format!("NotoSans-{name}.otf"), "NotoSans-Regular.ttf".into(), "DejaVuSans.ttf".into(), "LiberationSans-Regular.ttf".into(), "Arial.ttf".into()];
+    let wanted = [format!("Inter-{name}.otf"), format!("Inter-{name}.ttf"), "Inter.ttc".into(), format!("NotoSans-{name}.ttf"), format!("NotoSans-{name}.otf"), "NotoSans-Regular.ttf".into(), "DejaVuSans.ttf".into(), "LiberationSans-Regular.ttf".into(), "Arial.ttf".into()];
     let mut best: Option<(usize, PathBuf)> = None;
     while let Some(d) = dirs.pop() {
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
@@ -56,15 +58,17 @@ impl Text {
     pub fn new() -> Result<Text, String> {
         let load = |name: &str| {
             let data = find(name).ok_or("no font found: install Inter, Noto Sans or DejaVu Sans")?;
-            let key = FontRef::from_index(&data, 0).ok_or("the font can't be read")?.key;
-            Ok::<_, String>(Font { data, key })
+            let named = |f: &FontRef| f.localized_strings().find_by_id(StringId::Full, None).is_some_and(|s| s.chars().eq(format!("Inter {name}").chars()));
+            let index = FontDataRef::new(&data).and_then(|d| d.fonts().position(|f| named(&f))).unwrap_or(0);
+            let key = FontRef::from_index(&data, index).ok_or("the font can't be read")?.key;
+            Ok::<_, String>(Font { data, index, key })
         };
         Ok(Text { fonts: [load("Regular")?, load("Medium")?], shape: ShapeContext::new(), scale: ScaleContext::new() })
     }
 
     fn font(fonts: &[Font; 2], w: Weight) -> FontRef<'_> {
         let f = &fonts[w as usize];
-        let mut r = FontRef::from_index(&f.data, 0).expect("read once already");
+        let mut r = FontRef::from_index(&f.data, f.index).expect("read once already");
         r.key = f.key;
         r
     }
