@@ -12,6 +12,10 @@ and floating windows.
 **This is an early version. It has run on a Motorola Xoom tablet and in virtual machines, not on a phone yet:** see
 [what is untested](#not-tested-yet).
 
+> **Releases from 26.12.1 on, and the APT repository, are the new shell, written in Rust:** its
+> README is on the [rust-shell](../../tree/rust-shell) branch. This page is the Python and QML
+> version, last released as [26.12.0](https://github.com/poopware-laboratories/pShellMaterial/releases/tag/v26.12.0).
+
 ## Install
 
 It is all Python and QML, so one package serves every processor your distribution builds
@@ -22,10 +26,13 @@ Qt for: 64-bit ARM, x86-64, and 32-bit ARM, including chips without NEON such as
     echo 'deb [trusted=yes] https://poopware-laboratories.github.io/pooplabs-apt-repo/ ./' | sudo tee /etc/apt/sources.list.d/pooplabs.list
     sudo apt update && sudo apt install pshellmaterial
 
+The repository now has the Rust shell. For this version, install the .deb from release 26.12.0
+with `sudo apt install ./pshellmaterial_26.12.0_all.deb` instead.
+
 `trusted=yes` is there because the repository is not signed yet. Its
 [page](https://poopware-laboratories.github.io/pooplabs-apt-repo/) shows the signed line once it is.
 
-**Others**, with the files from [Releases](https://github.com/poopware-laboratories/pShellMaterial/releases):
+**Others**, with the files from [release 26.12.0](https://github.com/poopware-laboratories/pShellMaterial/releases/tag/v26.12.0):
 
 | System | Command |
 | --- | --- |
@@ -233,8 +240,7 @@ phone. These have only met stand-ins:
 - The blurred glass on a phone's graphics chip.
 - A real modem, fingerprint reader, vibration motor and suspend.
 - Creating users.
-- Poopterm from a release package on ARM. Poopterm publishes no ARM packages yet, so
-  Settings > Terminal builds it on the device there.
+- Poopterm from a release package on ARM. Its ARM packages are new, from Poopterm 26.12.2.
 
 32-bit ARM without NEON was tested on the Xoom itself, running Debian, and in emulation on
 Debian and Alpine.
@@ -246,10 +252,8 @@ Debian and Alpine.
 
 ## Release
 
-    packaging/bump.sh 26.12.1      # year, month, patch; then commit, and push a tag named v26.12.1
-
-The tag builds every package, installs and starts each one on its own system, and
-publishes them. The APT repository picks the new .deb up within the hour.
+Releases now come from the rust-shell branch. This version's last was 26.12.0, made with
+`packaging/bump.sh`, a commit and a tag.
 
 ## Licence
 
