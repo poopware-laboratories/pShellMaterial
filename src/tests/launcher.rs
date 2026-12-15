@@ -1929,3 +1929,27 @@ fn the_status_bar_shows_what_is_chosen() {
     assert_eq!(super::speed(356_000.0), ("348".into(), "KB/s".into()));
     assert_eq!(super::speed(5.5 * 1048576.0), ("5.5".into(), "MB/s".into()));
 }
+
+#[test]
+fn lock_screen_shortcuts_want_a_hold() {
+    let mut a = launcher(412, 892, 0, &[("lockRight", "dnd".into())]);
+    a.l.lock_now();
+    a.wait(1.);
+    let r =
+        a.l.lock
+            .hits
+            .iter()
+            .find(|h| h.1 == super::locker::Press::Corner(1))
+            .expect("the shortcut is shown")
+            .0;
+    let (x, y) = (r.x as f32 + r.w as f32 / 2.0, r.y as f32 + r.h as f32 / 2.0);
+    // Brushed: nothing, but a word on how.
+    a.press(x, y);
+    assert!(!a.l.cfg.on("dnd"));
+    assert_eq!(a.l.lock.hint, "Hold to use");
+    a.l.finger(Touch::Down, 3, x, y, a.t);
+    a.wait(0.5);
+    a.l.finger(Touch::Up, 3, x, y, a.t);
+    a.wait(0.1);
+    assert!(a.l.cfg.on("dnd"));
+}

@@ -95,6 +95,10 @@ pulled up.
 **The status bar** can show the date beside the clock and the network's speed, and hide the
 Wi-Fi icon or the battery (Settings > Status bar), as QuickStar does on Samsung phones.
 
+**The lock screen** can have its clock on the left and bigger or smaller, show notifications as
+cards, as how many, or not at all, and put the torch or Do not disturb in its corners, held to use
+without unlocking (Settings > Lock screen), as LockStar does.
+
 **Each app's volume.** Settings > Sound and notifications lists the apps playing sound, each with
 its own slider, as Sound Assistant does on Samsung phones. It needs `pactl`, which works with
 PipeWire and PulseAudio.

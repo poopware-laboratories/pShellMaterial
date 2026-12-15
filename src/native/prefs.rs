@@ -367,7 +367,47 @@ fn page(name: &str) -> (&'static str, &'static [P]) {
             ],
         ),
         "Network" => ("Network", &[]),
-        "Security" => ("Lock screen", &[]),
+        "Security" => (
+            "Lock screen",
+            &[
+                Head("Look"),
+                Pick(
+                    "lockClockPos",
+                    "Clock",
+                    &[("center", "In the middle"), ("left", "On the left")],
+                ),
+                Range("lockClockSize", "Clock size", 0.7, 1.4, 0.05, Percent),
+                Pick(
+                    "lockNotesShow",
+                    "Notifications",
+                    &[
+                        ("cards", "Cards"),
+                        ("count", "How many"),
+                        ("none", "Hidden"),
+                    ],
+                ),
+                Head("Shortcuts"),
+                Say("Hold a shortcut to use it, without unlocking."),
+                Pick(
+                    "lockLeft",
+                    "Left corner",
+                    &[
+                        ("none", "None"),
+                        ("torch", "Torch"),
+                        ("dnd", "Do not disturb"),
+                    ],
+                ),
+                Pick(
+                    "lockRight",
+                    "Right corner",
+                    &[
+                        ("none", "None"),
+                        ("torch", "Torch"),
+                        ("dnd", "Do not disturb"),
+                    ],
+                ),
+            ],
+        ),
         "Users" => ("Users", &[]),
         "Language" => ("Language", &[]),
         "Terminal" => (
@@ -1395,7 +1435,12 @@ impl App for Prefs {
         };
         match self.page {
             "Network" => self.network(&mut body, cx),
-            "Security" => self.security(&mut body, cx),
+            "Security" => {
+                // The PIN and the like first, then how the lock screen looks.
+                let look = std::mem::take(&mut body);
+                self.security(&mut body, cx);
+                body.extend(look);
+            }
             "Android" => self.android(&mut body),
             "About" => self.about(&mut body, cx),
             "Users" => {

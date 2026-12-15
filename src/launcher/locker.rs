@@ -15,6 +15,8 @@ pub(super) enum Press {
     /// The next person, on the login screen.
     Who,
     Field,
+    /// A shortcut in a corner: 0 left, 1 right.
+    Corner(u8),
 }
 
 /// What the power button's menu offers.
@@ -45,6 +47,8 @@ pub(super) struct Locker {
     up: Spring,
     from: Option<(f32, f32)>,
     lit: Option<Press>,
+    /// When the finger came down, to hold a shortcut rather than brush it.
+    down_at: f64,
     /// The reader waits for a finger, and the earliest time to ask it again.
     scan: bool,
     again: f64,
@@ -88,6 +92,7 @@ impl Locker {
             up: Spring::new(0.0, 16.0, 0.5),
             from: None,
             lit: None,
+            down_at: 0.0,
             scan: false,
             again: 0.0,
             misses: 0,
@@ -222,21 +227,31 @@ impl Launcher {
             } else {
                 (h as f32 * if asking { 0.1 } else { 0.14 }) as i32
             };
-        let big = if asking && !wide { 52.0 } else { 76.0 };
+        let big = if asking && !wide { 52.0 } else { 76.0 }
+            * if asking {
+                1.0
+            } else {
+                self.cfg.num("lockClockSize").clamp(0.6, 1.5)
+            };
+        // In the middle, or on the left as some lock screens have it.
+        let left = self.cfg.str("lockClockPos") == "left" && !asking;
+        let place = |width: f32| {
+            if left {
+                24.0 * k
+            } else {
+                (room as f32 - width) / 2.0
+            }
+        };
         let l = self.text.line(
             &self.now,
             big * k * if self.now.len() > 5 { 0.7 } else { 1.0 },
             Weight::Regular,
             room as f32,
         );
-        self.text.draw_shaded(
-            &mut s,
-            &l,
-            (room as f32 - l.width) / 2.0,
-            y as f32,
-            ink,
-            shade,
-        );
+        // A bigger clock pushes what is below it down.
+        y += px((big - 76.0).max(0.0) * 0.7);
+        self.text
+            .draw_shaded(&mut s, &l, place(l.width), y as f32, ink, shade);
         y += px(34.0);
         let l = self.text.line(
             &format!("{}, {}", self.date.0, self.date.1),
@@ -244,17 +259,32 @@ impl Launcher {
             Weight::Regular,
             room as f32,
         );
-        self.text.draw_shaded(
-            &mut s,
-            &l,
-            (room as f32 - l.width) / 2.0,
-            y as f32,
-            dim,
-            shade,
-        );
+        self.text
+            .draw_shaded(&mut s, &l, place(l.width), y as f32, dim, shade);
         y += px(34.0);
 
-        if !asking || wide {
+        let shown = self.cfg.str("lockNotesShow").to_owned();
+        if (!asking || wide) && shown == "count" && !self.shade.notes.is_empty() {
+            // Only how many, for a lock screen others may see.
+            let n = self.shade.notes.len();
+            let l = self.text.line(
+                &format!("{n} notification{}", if n == 1 { "" } else { "s" }),
+                14.0 * k,
+                Weight::Medium,
+                room as f32,
+            );
+            let (pw, ph) = (l.width.ceil() as i32 + px(32.0), px(32.0));
+            let r = Rect::new(place(pw as f32) as i32, y, pw, ph);
+            s.round(r, ph as f32 / 2.0, color(self.theme.container, 0.85));
+            self.text.draw(
+                &mut s,
+                &l,
+                (r.x + px(16.0)) as f32,
+                (y + px(21.0)) as f32,
+                0xff00_0000 | self.theme.text,
+            );
+        }
+        if (!asking || wide) && !matches!(shown.as_str(), "count" | "none") {
             let hide = self.lock.vault.secure() && !self.cfg.on("lockNotes");
             let cw = (room - px(32.0)).min(px(420.0));
             let (high, t) = (px(64.0), &self.theme);
@@ -313,6 +343,7 @@ impl Launcher {
                 Weight::Regular,
                 w as f32,
             );
+            self.draw_corners(&mut s);
             let y = (h - px(34.0)) as f32;
             let g = icons::glyph("lock", px(16.0), ink & 0xff_ffff);
             let x = (w as f32 - l.width) / 2.0;
@@ -516,6 +547,7 @@ impl Launcher {
             Touch::Down => {
                 self.speed.start(self.clock, x, y);
                 self.lock.from = Some((x, y));
+                self.lock.down_at = self.clock;
                 let press = self.lock.hits.iter().find(|h| h.0.has(x, y)).map(|h| h.1);
                 if press.is_some() {
                     self.lock.lit = press;
@@ -571,7 +603,77 @@ impl Launcher {
         }
     }
 
+    /// What a corner of the lock screen does: nothing, the torch or Do not disturb.
+    fn corner(&self, n: u8) -> &str {
+        self.cfg.str(if n == 0 { "lockLeft" } else { "lockRight" })
+    }
+
+    fn draw_corners(&mut self, s: &mut Surface) {
+        let k = self.k;
+        let px = |v: f32| (v * k).round() as i32;
+        let size = px(52.0);
+        for n in 0..2u8 {
+            let (glyph, on) = match self.corner(n) {
+                "torch" => ("bolt", self.system.torch == Some(true)),
+                "dnd" => ("do_not_disturb_on", self.cfg.on("dnd")),
+                _ => continue,
+            };
+            let x = if n == 0 {
+                px(28.0)
+            } else {
+                self.w - px(28.0) - size
+            };
+            let r = Rect::new(x, self.h - px(52.0) - size, size, size);
+            let lit = self.lock.lit == Some(Press::Corner(n));
+            let t = &self.theme;
+            let (back, ink) = if on {
+                (0xff00_0000 | t.primary, t.on_primary)
+            } else {
+                (color(t.container, if lit { 1.0 } else { 0.7 }), t.text)
+            };
+            // Held, it grows a little, to say it heard.
+            let r = if lit {
+                Rect::new(r.x - px(4.0), r.y - px(4.0), r.w + px(8.0), r.h + px(8.0))
+            } else {
+                r
+            };
+            s.round(r, r.w as f32 / 2.0, back);
+            let g = icons::glyph(glyph, px(24.0), ink);
+            s.draw(
+                &g,
+                g.bounds(),
+                r.x + (r.w - g.w) / 2,
+                r.y + (r.h - g.h) / 2,
+                1.0,
+            );
+            self.lock.hits.push((r, Press::Corner(n)));
+        }
+    }
+
     fn lock_press(&mut self, p: Press) {
+        if let Press::Corner(n) = p {
+            // Held, not brushed: a pocket should not light the torch.
+            if self.clock - self.lock.down_at < 0.35 {
+                self.lock.hint = "Hold to use".into();
+                return self.draw_lock();
+            }
+            match self.corner(n) {
+                "torch" => {
+                    if let Some(on) = self.system.torch {
+                        self.system.torch = Some(!on);
+                        self.actions.push(Action::Change(Change::Torch(!on)));
+                    }
+                }
+                "dnd" => {
+                    let on = self.cfg.on("dnd");
+                    self.cfg.all.insert("dnd".into(), (!on).into());
+                    self.actions.push(Action::Save(vec!["dnd"]));
+                }
+                _ => {}
+            }
+            self.lock.hint.clear();
+            return self.draw_lock();
+        }
         match p {
             Press::Who => {
                 self.lock.who = (self.lock.who + 1) % self.lock.people.len();
