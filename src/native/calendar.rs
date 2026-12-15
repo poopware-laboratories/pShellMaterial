@@ -149,6 +149,7 @@ impl Calendar {
                 text: e.title.clone(),
                 secret: false,
                 lines: 1,
+                digits: false,
             },
             steps(
                 "event",

@@ -519,7 +519,9 @@ impl Launcher {
     fn dims(w: i32, h: i32, k: f32, cfg: &Config, turn: u8) -> Dims {
         let px = |v: f32| (v * k).round() as i32;
         let wide = w > px(700.0);
-        let icon = px(cfg.int("iconSize", 40, 76) as f32);
+        // A tablet: room both ways, so larger icons in fewer, wider columns.
+        let roomy = wide && h >= px(600.0);
+        let icon = px(cfg.int("iconSize", 40, 76) as f32 * if roomy { 1.3 } else { 1.0 });
         let margin = px(if wide { 32.0 } else { 12.0 });
         let searching = cfg.on("showSearch") && h >= px(480.0);
         let sw = if wide {
@@ -556,11 +558,15 @@ impl Launcher {
         let top = status
             + px(if !cfg.on("showGlance") || low {
                 12.0
+            } else if roomy {
+                170.0
             } else {
                 122.0
             });
         let dots = dock.y - px(30.0);
-        let cols = if wide {
+        let cols = if roomy {
+            ((w - 2 * margin) / px(170.0)).clamp(4, 7)
+        } else if wide {
             (w - px(24.0)) / px(112.0)
         } else {
             cfg.int("columns", 3, 6)
@@ -732,7 +738,12 @@ impl Launcher {
     fn draw_app(&mut self, on: Id, id: &str, cx: i32, top: i32, w: i32, ink: Option<(u32, bool)>) {
         let f = self.face(id);
         let icon = self.d.icon;
-        let (size, base) = (12.0 * self.k, top + icon + self.px(19.0));
+        // Larger icons, as on a tablet, have larger names.
+        let (size, base) = if icon > self.px(64.0) {
+            (14.0 * self.k, top + icon + self.px(22.0))
+        } else {
+            (12.0 * self.k, top + icon + self.px(19.0))
+        };
         let name = self.label(id);
         let s = &mut self.layers[on as usize].s;
         s.draw(&f, f.bounds(), cx - icon / 2, top, 1.0);
@@ -946,25 +957,35 @@ impl Launcher {
         self.wipe(area);
         self.status_on(Id::Base, 0, ink, shade);
         if self.cfg.on("showGlance") && self.h >= self.px(480.0) && !self.date.0.is_empty() {
-            // The day, large, and the date under it.
+            // The day, large, and the date under it; larger on a tablet.
             let max = self.w as f32 * 0.8;
+            let big = self.w > self.px(700.0) && self.h >= self.px(600.0);
+            let (a, b, gap, down) = if big {
+                (56.0, 22.0, 36.0, 96.0)
+            } else {
+                (34.0, 16.0, 24.0, 64.0)
+            };
             let day = self
                 .text
-                .line(&self.date.0, 34.0 * self.k, Weight::Regular, max);
+                .line(&self.date.0, a * self.k, Weight::Regular, max);
             let date = self
                 .text
-                .line(&self.date.1, 16.0 * self.k, Weight::Regular, max);
+                .line(&self.date.1, b * self.k, Weight::Regular, max);
             let dim = if shade {
                 ink
             } else {
                 0xff00_0000 | self.theme.text_dim
             };
-            let x = self.px(28.0).max(pad) as f32;
-            let y = self.d.status as f32 + 64.0 * self.k;
+            let x = if big {
+                self.d.margin + self.px(12.0)
+            } else {
+                self.px(28.0).max(pad)
+            } as f32;
+            let y = self.d.status as f32 + down * self.k;
             let s = &mut self.layers[0].s;
             self.text.draw_shaded(s, &day, x, y, ink, shade);
             self.text
-                .draw_shaded(s, &date, x, y + 24.0 * self.k, dim, shade);
+                .draw_shaded(s, &date, x, y + gap * self.k, dim, shade);
         }
         self.drew(Id::Base, area);
     }
@@ -1086,7 +1107,12 @@ impl Launcher {
     }
 
     fn cell(&self, p: Place) -> Rect {
-        let side = self.px(12.0);
+        // In line with the dock on a tablet.
+        let side = if self.w > self.px(700.0) && self.h >= self.px(600.0) {
+            self.d.margin
+        } else {
+            self.px(12.0)
+        };
         let (cw, ch) = (
             (self.w - 2 * side) as f32 / self.d.cols as f32,
             self.d.pages.h as f32 / self.d.rows as f32,

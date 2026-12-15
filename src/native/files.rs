@@ -287,6 +287,7 @@ impl Files {
                     text: self.reply.clone(),
                     secret: false,
                     lines: 1,
+                    digits: false,
                 }];
                 if !self.wrong.is_empty() {
                     body.push(Item::text(self.wrong.clone()));
@@ -439,6 +440,7 @@ impl App for Files {
                 text: w.clone(),
                 secret: false,
                 lines: 1,
+                digits: false,
             });
         }
         if self.look.1 {

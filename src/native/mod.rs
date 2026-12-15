@@ -104,6 +104,8 @@ pub enum Item {
         text: String,
         secret: bool,
         lines: u16,
+        /// Only numbers, such as a PIN: the keyboard shows a number pad.
+        digits: bool,
     },
     /// `high` in dp; 0 makes them square.
     Cells {

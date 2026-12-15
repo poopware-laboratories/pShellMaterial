@@ -75,6 +75,28 @@ pub const PAGES: [(&str, &str, &str, &str); 16] = [
 /// Where a new card starts.
 pub const GROUPS: [&str; 6] = ["Display", "Home", "Security", "Keys", "Terminal", "About"];
 
+/// Whether a search, in lower case, finds a page: by its name, what it holds, or words for what is on it.
+pub fn finds(page: &str, name: &str, sub: &str, query: &str) -> bool {
+    let tags = match page {
+        "StatusBar" => {
+            "battery percent number pill seconds time clock notch camera cutout punch hole s10 island"
+        }
+        "Home" => "labels apps rows columns date glance",
+        "Display" => "font scale dark theme sleep timeout animations motion",
+        "Colour" => "accent material theme background",
+        "Notifications" => "volume mute dnd",
+        "Network" => "wifi cellular internet airplane bluetooth",
+        "Keys" => "height borders typing",
+        "Gestures" => "swipe pill edges",
+        "Security" => "security unlock fingerprint",
+        "About" => "reset serial kernel version storage memory",
+        _ => "",
+    };
+    format!("{page} {name} {sub} {tags}")
+        .to_lowercase()
+        .contains(&query)
+}
+
 /// Each page's own colour, as One UI gives them.
 pub fn page_colour(page: &str, dark: bool) -> u32 {
     let c = match page {
@@ -147,22 +169,7 @@ impl Launcher {
         let query = self.panel.query.trim().to_lowercase();
         PAGES
             .iter()
-            .filter(|(page, _, name, sub)| {
-                let tags = match *page {
-                    "StatusBar" => "battery percent number pill seconds time clock notch camera cutout punch hole s10 island",
-                    "Home" => "labels apps rows columns date glance",
-                    "Display" => "font scale dark theme sleep timeout animations motion",
-                    "Colour" => "accent material theme background",
-                    "Notifications" => "volume mute dnd",
-                    "Network" => "wifi cellular internet airplane bluetooth",
-                    "Keys" => "height borders typing",
-                    "Gestures" => "swipe pill edges",
-                    "Security" => "security unlock fingerprint",
-                    "About" => "reset serial kernel version storage memory",
-                    _ => "",
-                };
-                format!("{page} {name} {sub} {tags}").to_lowercase().contains(&query)
-            })
+            .filter(|(page, _, name, sub)| finds(page, name, sub, &query))
             .map(|&(p, i, n, s)| Row(i, n, s.into(), Page(p)))
             .collect()
     }

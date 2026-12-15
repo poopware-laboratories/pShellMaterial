@@ -70,6 +70,7 @@ impl App for Notes {
                     text: text(&self.all[i]).into(),
                     secret: false,
                     lines: 12,
+                    digits: false,
                 }],
                 ..Default::default()
             };

@@ -1736,7 +1736,13 @@ fn tablet_settings_show_the_list_beside_the_page() {
     let r = h.side_hits.last().unwrap().r;
     let y = (r.y + v.y) as f32 - h.side_y + r.h as f32 / 2.0;
     a.press(x, y);
+    // The new page slides in from the right, and only moves to get there.
+    let n = a.l.redraws;
+    let put = a.l.host_list().unwrap();
+    assert!(put.to.x > a.l.hosts.all[at].viewport.x, "{put:?}");
     a.wait(1.);
+    assert!(a.l.redraws - n < 1000, "{}", a.l.redraws - n);
+    assert_eq!(a.l.host_list().unwrap().to.x, a.l.hosts.all[at].viewport.x);
     let h = &a.l.hosts.all[at];
     assert_eq!(h.view.title, "Settings");
     assert!(

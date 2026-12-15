@@ -76,6 +76,7 @@ impl App for Phone {
                 text: text.clone(),
                 secret: false,
                 lines: 1,
+                digits: false,
             };
             let mut v = View {
                 back: true,
@@ -354,6 +355,7 @@ impl App for Messages {
                 text: self.draft.clone(),
                 secret: false,
                 lines: 1,
+                digits: false,
             });
             if !self.draft.trim().is_empty() {
                 v.body
@@ -380,6 +382,7 @@ impl App for Messages {
                     text: to.clone(),
                     secret: false,
                     lines: 1,
+                    digits: false,
                 }],
                 ..Default::default()
             };

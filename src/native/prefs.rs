@@ -420,6 +420,8 @@ const TEST: u16 = 24;
 const TERM: u16 = 25;
 const FINGER: u16 = 26;
 const SIDE: u16 = 27; // a page in the list beside it
+/// The search field above that list.
+const FIND: u16 = 9;
 const SETUP: u16 = 60;
 
 #[derive(Default)]
@@ -466,6 +468,11 @@ pub struct Prefs {
     fingers: crate::services::finger::Fingers,
     /// The name on the account card beside the page.
     me: String,
+    /// What the list beside the page is searched for.
+    query: String,
+    /// Each page's round coloured badge, and for which size and theme they were made.
+    badges: Vec<Pic>,
+    badges_for: (i32, bool),
 }
 
 pub const PAGES: [&str; 18] = [
@@ -499,7 +506,16 @@ fn field(id: u16, hint: &str, text: &str, secret: bool) -> Item {
         text: text.into(),
         secret,
         lines: 1,
+        digits: false,
     }
+}
+
+/// A field for a PIN, typed on a number pad.
+fn pin(mut f: Item) -> Item {
+    if let Item::Field { digits, .. } = &mut f {
+        *digits = true;
+    }
+    f
 }
 
 impl Prefs {
@@ -515,6 +531,9 @@ impl Prefs {
             small: std::mem::take(&mut self.small),
             app: std::mem::take(&mut self.app),
             me: std::mem::take(&mut self.me),
+            query: std::mem::take(&mut self.query),
+            badges: std::mem::take(&mut self.badges),
+            badges_for: self.badges_for,
             page,
             ..Default::default()
         };
@@ -538,14 +557,58 @@ impl Prefs {
     fn two_panes(cx: &Cx) -> bool {
         cx.wide && cx.size.1 >= 520.0
     }
+    /// Badges as One UI has them: a white symbol on the page's own colour.
+    fn badges(&mut self, cx: &Cx) {
+        use crate::launcher::settings::{PAGES as LIST, page_colour};
+        let (d, dark) = ((44.0 * cx.k).round() as i32, cx.cfg.on("dark"));
+        if self.badges_for == (d, dark) && self.badges.len() == LIST.len() {
+            return;
+        }
+        let r = (32.0 * cx.k).round() as i32;
+        let at = crate::draw::surface::Rect::new((d - r) / 2, (d - r) / 2, r, r);
+        self.badges = LIST
+            .iter()
+            .map(|(p, glyph, _, _)| {
+                let mut s = Surface::new(d, d);
+                s.round(at, r as f32 / 2.0, 0xff00_0000 | page_colour(p, dark));
+                let g = crate::draw::icons::glyph(glyph, (18.0 * cx.k).round() as i32, 0xffffff);
+                s.draw(&g, g.bounds(), (d - g.w) / 2, (d - g.h) / 2, 1.0);
+                Pic(std::sync::Arc::new(s))
+            })
+            .collect();
+        self.badges_for = (d, dark);
+    }
     fn side(&self) -> Vec<Item> {
-        use crate::launcher::settings::{GROUPS, PAGES as LIST};
+        use crate::launcher::settings::{GROUPS, PAGES as LIST, finds};
         let now = match self.page {
             "IconPicker" | "Icon" => "Icons",
             p => p,
         };
         let users = LIST.iter().position(|p| p.0 == "Users").unwrap_or(0);
-        let mut out = vec![
+        let query = self.query.trim().to_lowercase();
+        let mut out = vec![field(FIND, "Search", &self.query, false)];
+        if !query.is_empty() {
+            let found: Vec<_> = LIST
+                .iter()
+                .enumerate()
+                .filter(|(_, (p, _, n, s))| finds(p, n, s, &query))
+                .map(|(i, (p, _, title, _))| {
+                    Item::Row(Row {
+                        pic: self.badges.get(i).cloned(),
+                        title: (*title).into(),
+                        msg: Some((SIDE, i as i64)),
+                        on: now == *p,
+                        ..Default::default()
+                    })
+                })
+                .collect();
+            if found.is_empty() {
+                out.push(Item::text("Nothing found"));
+            }
+            out.extend(found);
+            return out;
+        }
+        out.extend([
             Item::Row(Row {
                 glyph: "person",
                 title: self.me.clone(),
@@ -555,7 +618,7 @@ impl Prefs {
                 ..Default::default()
             }),
             Item::Gap(4.0),
-        ];
+        ]);
         for (i, (p, glyph, title, _)) in LIST.iter().enumerate() {
             if *p == "Users" {
                 continue;
@@ -564,7 +627,8 @@ impl Prefs {
                 out.push(Item::Gap(4.0));
             }
             out.push(Item::Row(Row {
-                glyph,
+                pic: self.badges.get(i).cloned(),
+                glyph: if self.badges.is_empty() { glyph } else { "" },
                 title: (*title).into(),
                 msg: Some((SIDE, i as i64)),
                 on: now == *p,
@@ -846,7 +910,7 @@ impl Prefs {
                 let now = self.secure(cx);
                 let mut b = vec![];
                 if now != Method::Swipe {
-                    b.push(field(
+                    b.push((if now == Method::Pin { pin } else { |f| f })(field(
                         0,
                         if now == Method::Pin {
                             "Your PIN now"
@@ -855,13 +919,13 @@ impl Prefs {
                         },
                         f(0),
                         true,
-                    ));
+                    )));
                 }
                 match to {
                     Method::Swipe => {}
                     Method::Pin => b.extend([
-                        field(1, "New PIN, 4 to 16 digits", f(1), true),
-                        field(2, "The same again", f(2), true),
+                        pin(field(1, "New PIN, 4 to 16 digits", f(1), true)),
+                        pin(field(2, "The same again", f(2), true)),
                     ]),
                     Method::Password => b.push(field(1, "Password of your account", f(1), true)),
                 }
@@ -1379,6 +1443,9 @@ impl App for Prefs {
             _ => {}
         }
         let two = Self::two_panes(cx);
+        if two {
+            self.badges(cx);
+        }
         if two && self.from.is_empty() {
             // The bar is over the list; the page has its name on top.
             body.insert(
@@ -1642,6 +1709,10 @@ impl App for Prefs {
     }
 
     fn text(&mut self, id: u16, t: String, _: &mut Cx) {
+        if id == FIND {
+            self.query = t;
+            return;
+        }
         let i = id as usize;
         if matches!(self.ask, Ask::Add)
             && i == 0
@@ -1654,6 +1725,16 @@ impl App for Prefs {
         }
     }
     fn enter(&mut self, id: u16, cx: &mut Cx) {
+        if id == FIND {
+            // The first page found.
+            use crate::launcher::settings::{PAGES as LIST, finds};
+            let q = self.query.trim().to_lowercase();
+            if let Some(p) = LIST.iter().find(|(p, _, n, s)| finds(p, n, s, &q)) {
+                self.go(p.0, cx);
+            }
+            cx.focus(None);
+            return;
+        }
         let order: &[u16] = match self.ask {
             Ask::Lock(Method::Pin) => &[0, 1, 2],
             Ask::Lock(Method::Password) => &[0, 1],

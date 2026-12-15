@@ -70,6 +70,8 @@ pub struct Keys {
     /// Shift and Caps Lock of a real keyboard.
     hard: (bool, bool),
     down: Vec<(i32, usize, f64)>, // finger, key, when it does its thing again
+    /// A number pad instead of letters, for a PIN.
+    pub digits: bool,
 }
 
 impl Keys {
@@ -83,6 +85,7 @@ impl Keys {
             page: 0,
             hard: (false, false),
             down: vec![],
+            digits: false,
         }
     }
 }
@@ -109,7 +112,14 @@ impl Launcher {
 
     /// Draws all keys: when it comes up and when they change.
     fn draw_keys(&mut self) {
-        let (w, h, row, side) = (self.w, self.keys_height(), self.key_row(), self.px(4.0));
+        let (w, h, row) = (self.w, self.keys_height(), self.key_row());
+        let digits = self.keys.digits;
+        // A number pad is no wider than a phone.
+        let side = if digits {
+            (w - self.px(420.0)).max(0) / 2 + self.px(4.0)
+        } else {
+            self.px(4.0)
+        };
         let unit = (w - 2 * side) as f32 / 10.0;
         self.keys.list.clear();
         let mut put = |line: i32, at: &mut f32, wide: f32, k: Key| {
@@ -125,7 +135,21 @@ impl Launcher {
                 k,
             ));
         };
-        for (i, l) in PAGES[self.keys.page].iter().enumerate() {
+        if digits {
+            for (i, l) in ["123", "456", "789"].iter().enumerate() {
+                let mut at = 0.0;
+                for c in l.chars() {
+                    put(i as i32, &mut at, 2.5, Key::Char(c));
+                }
+                if i == 0 {
+                    put(0, &mut at, 2.5, Key::Back);
+                }
+            }
+            put(3, &mut 0.0, 2.5, Key::Hide);
+            put(3, &mut 2.5, 2.5, Key::Char('0'));
+            put(3, &mut 7.5, 2.5, Key::Enter);
+        }
+        for (i, l) in PAGES[self.keys.page].iter().enumerate().filter(|_| !digits) {
             let mut at = [0.0, 0.5, 1.5][i];
             if i == 2 {
                 put(2, &mut 0.0, 1.5, Key::Shift);
@@ -138,14 +162,18 @@ impl Launcher {
             }
         }
         let mut at = 0.0;
-        for (wide, k) in [
-            (1.5, Key::Symbols),
-            (1.0, Key::Hide),
-            (1.0, Key::Char(',')),
-            (4.0, Key::Char(' ')),
-            (1.0, Key::Char('.')),
-            (1.5, Key::Enter),
-        ] {
+        for (wide, k) in if digits {
+            vec![]
+        } else {
+            vec![
+                (1.5, Key::Symbols),
+                (1.0, Key::Hide),
+                (1.0, Key::Char(',')),
+                (4.0, Key::Char(' ')),
+                (1.0, Key::Char('.')),
+                (1.5, Key::Enter),
+            ]
+        } {
             put(3, &mut at, wide, k);
         }
         let back = 0xff00_0000 | self.theme.container;
@@ -297,7 +325,22 @@ impl Launcher {
         }
     }
 
+    /// Letters or a number pad; drawn again at once if it is showing.
+    pub(super) fn set_digits(&mut self, digits: bool) {
+        if self.keys.digits != digits {
+            self.keys.digits = digits;
+            self.keys.page = 0;
+            if self.keys.up.to > 0.0 {
+                self.draw_keys();
+            }
+        }
+    }
+
     pub fn show_keys(&mut self, to: Typing) {
+        if to != Typing::Native {
+            // Only our own apps' fields ask for numbers.
+            self.keys.digits = false;
+        }
         let was = std::mem::replace(&mut self.keys.to, to);
         if was != to || self.keys.up.to == 0.0 {
             (self.keys.page, self.keys.shift) = (0, 0);

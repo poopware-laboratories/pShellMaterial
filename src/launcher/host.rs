@@ -48,7 +48,7 @@ pub(super) struct Host {
     pub(super) view: View,
     drawn: bool,
     hits: Vec<Hit>,
-    viewport: Rect,
+    pub(super) viewport: Rect,
     /// Where each item is in the whole body, and how tall that is.
     places: Vec<Rect>,
     total: i32,
@@ -75,6 +75,8 @@ pub(super) struct Host {
     pub(super) side_view: Rect,
     pub(super) side_y: f32,
     pub(super) side_hits: Vec<Hit>,
+    /// How far right a new page beside the side still is, as it slides in.
+    pub(super) enter: Spring,
 }
 
 /// All of them: those that were opened stay as they were.
@@ -769,6 +771,7 @@ impl Pen<'_> {
                 text,
                 secret,
                 lines,
+                ..
             } => {
                 hit(
                     r,
@@ -1278,6 +1281,7 @@ impl Launcher {
                     side_view: Rect::default(),
                     side_y: 0.0,
                     side_hits: vec![],
+                    enter: Spring::new(0.0, 16.0, 0.5).bouncy(0.8),
                 });
                 self.hosts.all.len() - 1
             }
@@ -1339,10 +1343,17 @@ impl Launcher {
                 Out::Focus(Some(f)) => {
                     let h = &mut self.hosts.all[at];
                     (h.focus, h.cursor) = (Some(f), usize::MAX);
+                    self.keys_for_field();
                     self.show_keys(Typing::Native);
                 }
                 Out::Top => {
+                    let d = self.px(48.0) as f32;
                     let h = &mut self.hosts.all[at];
+                    if !h.side_hits.is_empty() {
+                        // Another page beside the list: it slides in.
+                        h.enter.jump(d);
+                        h.enter.go(0.0, 0.0);
+                    }
                     h.roll = Roll::default();
                     (h.zoom, h.centre) = (1.0, (0.5, 0.5));
                 }
@@ -1969,6 +1980,10 @@ impl Launcher {
         }
         h.hits = hits;
         h.drawn = true;
+        // A field may have asked for the keyboard before it was there to look at.
+        if self.keys.to == Typing::Native {
+            self.keys_for_field();
+        }
         if !self.settled() {
             self.stamp_host();
         }
@@ -2050,10 +2065,12 @@ impl Launcher {
         let high = self.host_room(v);
         let y = (h.roll.x.round() as i32 - h.first)
             .clamp(0, (self.layers[Id::List as usize].s.h - high).max(0));
-        (high > 0).then_some(Put {
+        let x = v.x + h.enter.x.round() as i32;
+        let w = v.w.min(self.w - x);
+        (high > 0 && w > 0).then_some(Put {
             id: Id::List,
-            from: Rect::new(0, y, v.w, high),
-            to: Rect::new(v.x, v.y, v.w, high),
+            from: Rect::new(0, y, w, high),
+            to: Rect::new(x, v.y, w, high),
         })
     }
     pub(super) fn host_fab(&self) -> Option<Put> {
@@ -2141,8 +2158,9 @@ impl Launcher {
             h.shown = shown;
             self.with_app(at, |app, cx| app.seen(a..b.max(a), cx));
         }
-        let h = &self.hosts.all[at];
-        h.roll.moving() || h.hold.as_ref().is_some_and(|o| o.way == 0)
+        let h = &mut self.hosts.all[at];
+        h.enter.step(dt);
+        h.roll.moving() || h.enter.moving() || h.hold.as_ref().is_some_and(|o| o.way == 0)
     }
     /// How long nothing can happen by itself.
     pub(super) fn host_wait(&self) -> f64 {
@@ -2151,6 +2169,19 @@ impl Launcher {
             .host()
             .and_then(|h| h.app.every().map(|n| (h.beat + n - self.clock).max(0.01)));
         beat.unwrap_or(1.0).min(if busy { 0.04 } else { 1.0 })
+    }
+
+    /// A number pad for a field that only takes numbers, letters for the rest.
+    fn keys_for_field(&mut self) {
+        let digits = self.host().is_some_and(|h| {
+            h.view
+                .body
+                .iter()
+                .chain(h.view.dialog.iter().flat_map(|d| &d.body))
+                .chain(&h.view.side)
+                .any(|i| matches!(i, Item::Field { id, digits: true, .. } if Some(*id) == h.focus))
+        });
+        self.set_digits(digits);
     }
 
     /// Shows the side as far as it is scrolled.
@@ -2499,6 +2530,7 @@ impl Launcher {
             }
         }
         h.focus = Some(id);
+        self.keys_for_field();
         self.show_keys(Typing::Native);
         self.draw_host();
         self.host_follow(at);
