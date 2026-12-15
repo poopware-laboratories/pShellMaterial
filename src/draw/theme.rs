@@ -322,3 +322,53 @@ mod tests {
         }
     }
 }
+
+/// The colour a picture is mostly made of, leaving out greys, for the theme to start from.
+pub fn seed_of(path: &std::path::Path) -> Option<u32> {
+    let s = crate::draw::surface::Surface::open(path)?;
+    let s = s.shrunk(48, (48 * s.h / s.w.max(1)).max(1));
+    // Hue in 24 parts, each weighed by how colourful its pixels are.
+    let mut parts = [(0.0f32, [0.0f32; 3]); 24];
+    for &p in &s.px {
+        let [r, g, b] = [(p >> 16) & 255, (p >> 8) & 255, p & 255].map(|c| c as f32 / 255.0);
+        let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+        let chroma = hi - lo;
+        if chroma < 0.12 {
+            continue;
+        }
+        let hue = if hi == r {
+            ((g - b) / chroma).rem_euclid(6.0)
+        } else if hi == g {
+            (b - r) / chroma + 2.0
+        } else {
+            (r - g) / chroma + 4.0
+        };
+        let part = &mut parts[((hue / 6.0 * 24.0) as usize).min(23)];
+        part.0 += chroma;
+        for (sum, c) in part.1.iter_mut().zip([r, g, b]) {
+            *sum += c * chroma;
+        }
+    }
+    let (weight, [r, g, b]) = parts
+        .into_iter()
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .filter(|p| p.0 > 1.0)?;
+    let c = |v: f32| ((v / weight * 255.0).round() as u32).min(255);
+    Some(c(r) << 16 | c(g) << 8 | c(b))
+}
+
+#[cfg(test)]
+mod seed_tests {
+    #[test]
+    fn pictures_give_their_main_colour() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/wallpapers");
+        let rgb = |name| {
+            let c = super::seed_of(&dir.join(name)).unwrap();
+            (c >> 16 & 255, c >> 8 & 255, c & 255)
+        };
+        let (r, g, b) = rgb("canyon.jpg");
+        assert!(r > g && r > b, "a red canyon");
+        let (r, _, b) = rgb("aurora.jpg");
+        assert!(b > r, "a blue night sky");
+    }
+}

@@ -1358,6 +1358,15 @@ impl App for Prefs {
                 } else {
                     self.papers.get(at).map(|p| paper(p)).unwrap_or_default()
                 };
+                // The colours follow a picture, as on Android.
+                if let Some(c) = self
+                    .papers
+                    .get(at)
+                    .filter(|_| n >= 0)
+                    .and_then(|p| crate::draw::theme::seed_of(p))
+                {
+                    cx.set("seed", format!("#{c:06x}"));
+                }
                 self.set("wallpaper", v, cx);
             }
             TILE => {

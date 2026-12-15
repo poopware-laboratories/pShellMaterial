@@ -68,7 +68,7 @@ is missing:
 | Swipe up from the dock on home or the bottom of an app and pause | Recent apps. Swipe a card up to close it |
 | Pull down from the top, or on home | Quick settings and notifications |
 | Swipe in from an edge, or Esc | Back |
-| Hold an icon or the wallpaper | Menu |
+| Hold an icon or the wallpaper | Menu: add the app to the dock or home screen, remove it, or change the wallpaper |
 | Hold an icon on the home screen, then move | Move it; drop it on another for a folder |
 | Press the power button | Screen off. Settings > Display can make it sleep too |
 | Hold the power button | Lock, sleep, switch user, restart, power off |
@@ -78,6 +78,14 @@ Keyboards work too, with the American layout for now. The key with the logo goes
 **First start.** A short setup asks about Wi-Fi, colours, gestures and the lock. Every step can be
 passed, and it is in Settings > About this device to run again. For ready-made images, set
 `PSHELLMATERIAL_SKIP_SETUP=1` in `/etc/environment`.
+
+**Wallpaper.** Settings > Wallpaper and colour lists the pictures in `~/Pictures` and
+`~/Pictures/Wallpapers`. "From Gallery" opens Gallery, where any picture can be set as the wallpaper.
+A picture also gives the theme its main colour; choose a seed colour after it to change that.
+
+**Motion.** Apps return to their icons and cards to recent apps on springs that swing slightly past
+and settle, as in Material 3 Expressive. The arrow above the dock flattens as the app drawer is
+pulled up.
 
 **Size.** High-density screens get a fitting scale by themselves. `PSHELLMATERIAL_SCALE=2` in
 `/etc/environment` sets another one.

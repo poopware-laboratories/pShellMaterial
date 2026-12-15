@@ -168,6 +168,9 @@ impl App for Gallery {
             }
             (DO, WALL) => {
                 if let Some(p) = self.path() {
+                    if let Some(c) = crate::draw::theme::seed_of(&p) {
+                        cx.set("seed", format!("#{c:06x}"));
+                    }
                     cx.set(
                         "wallpaper",
                         format!("file://{}", p.to_string_lossy().replace(' ', "%20")),
