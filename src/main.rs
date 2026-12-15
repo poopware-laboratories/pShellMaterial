@@ -221,6 +221,8 @@ fn run() -> Result<(), String> {
         let (t, d, m) = clock(l.cfg.on("clock24"), l.cfg.on("clockSeconds"));
         l.set_time(&t, &d, &m);
         l.set_status(Some((76, true)), true);
+        // Shown only where the status bar is set to show it.
+        l.set_speed(356_000.0);
         if o.settings_picture {
             l.set_system(launcher::System {
                 wifi: Some(true),

@@ -92,6 +92,9 @@ A picture also gives the theme its main colour; choose a seed colour after it to
 and settle, as in Material 3 Expressive. The arrow above the dock flattens as the app drawer is
 pulled up.
 
+**The status bar** can show the date beside the clock and the network's speed, and hide the
+Wi-Fi icon or the battery (Settings > Status bar), as QuickStar does on Samsung phones.
+
 **Each app's volume.** Settings > Sound and notifications lists the apps playing sound, each with
 its own slider, as Sound Assistant does on Samsung phones. It needs `pactl`, which works with
 PipeWire and PulseAudio.

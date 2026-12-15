@@ -1911,3 +1911,21 @@ fn keyboard_layouts_and_kinds_of_emoji() {
     tap(&mut a, Key::Char('🐶'));
     assert_eq!(a.l.query, "1🐶");
 }
+
+#[test]
+fn the_status_bar_shows_what_is_chosen() {
+    let mut a = launcher(412, 892, 0, &[("netSpeed", true.into())]);
+    a.l.set_time("14:35", "Tuesday", "15 December");
+    a.wait(0.2);
+    let before = a.l.redraws;
+    // The speed shown changes only when its rounded number does.
+    a.l.set_speed(356_000.0);
+    a.wait(0.2);
+    let drawn = a.l.redraws;
+    assert!(drawn > before);
+    a.l.set_speed(356_100.0);
+    a.wait(0.2);
+    assert_eq!(a.l.redraws, drawn);
+    assert_eq!(super::speed(356_000.0), ("348".into(), "KB/s".into()));
+    assert_eq!(super::speed(5.5 * 1048576.0), ("5.5".into(), "MB/s".into()));
+}

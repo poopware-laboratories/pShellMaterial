@@ -23,7 +23,7 @@ fn defaults() -> Map<String, Value> {
         "home": ["calculator", "clock", "files", "notes", "settings"],
         "dock": ["phone", "messages", "firefox-esr", "org.mozilla.firefox", "firefox", "poopterm"],
         "homeAt": {}, "folders": {}, "themedIcons": true, "iconSize": 56, "iconShape": "circle", "cropIcons": true,
-        "iconTheme": "", "icons": {}, "statusPad": 20, "clockPos": "left", "clockSeconds": false,
+        "iconTheme": "", "icons": {}, "statusPad": 20, "clockPos": "left", "clockSeconds": false, "clockDate": false, "showWifi": true, "netSpeed": false,
         "cutout": "none", "cutX": 0.5, "cutY": 8.0, "cutW": 24.0, "cutH": 24.0, "cutOutline": false, "batteryStyle": "pill", "showNotifIcons": true, "fontScale": 1.0,
         "screenTimeout": 60, "sleepAfter": 0, "powerSleeps": false, "tapToWake": false, "lockOnStart": true, "lockNotes": true,
         "headsUp": true, "dnd": false, "sounds": true, "soundTheme": "", "muted": [], "notifiers": [], "themeApps": true, "island": true,

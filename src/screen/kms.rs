@@ -682,6 +682,24 @@ fn battery() -> Option<(u8, bool)> {
 }
 
 /// Whether a wireless card is connected.
+/// Bytes gone in and out of every network but the loopback, since the start.
+fn net_bytes() -> u64 {
+    std::fs::read_to_string("/proc/net/dev")
+        .unwrap_or_default()
+        .lines()
+        .skip(2)
+        .filter_map(|l| l.split_once(':'))
+        .filter(|(name, _)| name.trim() != "lo")
+        .map(|(_, n)| {
+            let n: Vec<u64> = n
+                .split_whitespace()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            n.first().copied().unwrap_or(0) + n.get(8).copied().unwrap_or(0)
+        })
+        .sum()
+}
+
 fn wifi() -> bool {
     let read = |p: std::path::PathBuf| std::fs::read_to_string(p).unwrap_or_default();
     std::fs::read_dir("/sys/class/net")
@@ -799,6 +817,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     let mut demo = o.demo.then(|| Demo::new(screen.w as f32, screen.h as f32));
     let (mut waiting, mut last, mut dirty) = (false, now(), true);
     let (mut minute, mut slow) = (0.0, 0.0);
+    let mut net: Option<(u64, f64)> = None;
     let mut events = vec![];
     let talk = std::env::var_os("PSHELL_TALK").is_some();
     // For the demo: the number of the screen's refresh at every frame while something moved.
@@ -838,6 +857,14 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                         a.s.all_again();
                     }
                 }
+            }
+            if l.cfg.on("netSpeed") {
+                let now = net_bytes();
+                if let Some((was, at)) = net.replace((now, t)) {
+                    l.set_speed(now.saturating_sub(was) as f64 / (t - at).max(0.5));
+                }
+            } else {
+                net = None;
             }
             minute = t + 1.;
         }

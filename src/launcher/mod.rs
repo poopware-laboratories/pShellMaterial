@@ -250,6 +250,8 @@ pub struct Launcher {
     pages: usize,
     first: usize, // the page at the left edge of the pages layer
     now: String,
+    /// The network's speed, in bytes a second, while the status bar shows it.
+    net_speed: Option<f64>,
     date: (String, String),
     battery: Option<(u8, bool)>,
     wifi: bool,
@@ -380,6 +382,7 @@ impl Launcher {
             pages: 1,
             first: 0,
             now: String::new(),
+            net_speed: None,
             date: Default::default(),
             battery: None,
             wifi: false,
@@ -848,16 +851,34 @@ impl Launcher {
         let glyph = |name: &str, px: i32| icons::glyph(name, px, ink & 0xff_ffff);
         let bell = (self.cfg.on("showNotifIcons") && !self.shade.notes.is_empty())
             .then(|| glyph("notifications", self.px(15.0)));
-        let wifi = self.wifi.then(|| glyph("wifi", self.px(16.0)));
+        let wifi = (self.wifi && self.cfg.on("showWifi")).then(|| glyph("wifi", self.px(16.0)));
         let battery = self
             .battery
+            .filter(|_| self.cfg.str("batteryStyle") != "none")
             .map(|(n, charging)| self.battery_icon(n, charging, ink));
+        // The network's speed, two lines of small numbers as on Samsung phones.
+        let meter = self.net_speed.filter(|_| self.cfg.on("netSpeed")).map(|b| {
+            let (n, unit) = speed(b);
+            let size = 9.0 * self.k;
+            let (a, b) = (
+                self.text.line(&n, size, Weight::Medium, f32::MAX),
+                self.text.line(&unit, size, Weight::Regular, f32::MAX),
+            );
+            let w = a.width.max(b.width).ceil() as i32 + 1;
+            let mut m = Surface::new(w, (22.0 * self.k) as i32);
+            let c = 0xff00_0000 | (ink & 0xff_ffff);
+            self.text
+                .draw(&mut m, &a, (w as f32 - a.width) / 2.0, 9.5 * self.k, c);
+            self.text
+                .draw(&mut m, &b, (w as f32 - b.width) / 2.0, 20.0 * self.k, c);
+            m
+        });
         let gap = (6.0 * self.k) as i32;
         let s = &mut self.layers[on as usize].s;
         let mut right = bar.right.1;
         // The clock goes before anything else when there is little room.
         let least = bar.right.0 + if shared { (44.0 * self.k) as i32 } else { 0 };
-        for g in [battery, wifi]
+        for g in [battery, wifi, meter]
             .into_iter()
             .flatten()
             .filter(|g| bar.right.1 - g.w >= least)
@@ -875,9 +896,24 @@ impl Launcher {
             bar.left
         };
         let room = (to - from).max(1) as f32;
+        // With the date beside it, when chosen and there is room: "14:35 Tue 15".
+        let dated = format!(
+            "{}  {} {}",
+            self.now,
+            self.date.0.chars().take(3).collect::<String>(),
+            self.date.1.split(' ').next().unwrap_or("")
+        );
         let mut t = self
             .text
             .line(&self.now, 13.5 * self.k, Weight::Medium, f32::MAX);
+        if self.cfg.on("clockDate") && !self.date.0.is_empty() {
+            let d = self
+                .text
+                .line(&dated, 13.5 * self.k, Weight::Medium, f32::MAX);
+            if d.width <= room {
+                t = d;
+            }
+        }
         if t.width > room {
             // Rather no seconds than half a time.
             let short = self
@@ -2487,6 +2523,15 @@ impl Launcher {
             self.remind();
         }
     }
+    /// How fast the network goes, for the status bar.
+    pub fn set_speed(&mut self, bytes: f64) {
+        let shown = |v: Option<f64>| v.map(speed);
+        if shown(self.net_speed) != shown(Some(bytes)) {
+            self.status_changed();
+        }
+        self.net_speed = Some(bytes);
+    }
+
     pub fn set_status(&mut self, battery: Option<(u8, bool)>, wifi: bool) {
         if (self.battery, self.wifi) != (battery, wifi) {
             (self.battery, self.wifi) = (battery, wifi);
@@ -2815,3 +2860,15 @@ impl Launcher {
 #[cfg(test)]
 #[path = "../tests/launcher.rs"]
 mod tests;
+
+/// A speed as the status bar shows it: a number, and its unit below.
+fn speed(bytes: f64) -> (String, String) {
+    let k = bytes / 1024.0;
+    if k < 1000.0 {
+        (format!("{}", k.round()), "KB/s".into())
+    } else if k < 10.0 * 1024.0 {
+        (format!("{:.1}", k / 1024.0), "MB/s".into())
+    } else {
+        (format!("{}", (k / 1024.0).round()), "MB/s".into())
+    }
+}
