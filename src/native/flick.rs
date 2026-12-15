@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Videos: YouTube through an Invidious or Piped server, the one Music uses. It finds and shows
+//! Flick: YouTube through an Invidious or Piped server, the one Music uses. It finds and shows
 //! videos; a video player such as mpv plays them, and Music plays their sound alone.
 use super::*;
 use crate::services::player::{self, From, Song};
@@ -24,7 +24,7 @@ struct Page(String, Result<Details, String>);
 struct Thumb(String, Option<Surface>);
 
 #[derive(Default)]
-pub struct Videos {
+pub struct Flick {
     query: String,
     found: Option<Result<Vec<Video>, String>>,
     searching: bool,
@@ -76,7 +76,7 @@ fn views(n: u64) -> String {
     }
 }
 
-impl Videos {
+impl Flick {
     fn list(&self) -> &[Video] {
         match &self.found {
             Some(Ok(l)) => l,
@@ -86,7 +86,7 @@ impl Videos {
 
     fn server_page(&self, body: &mut Vec<Item>) {
         body.push(Item::text(
-            "Videos come from YouTube through an Invidious or Piped server, without an account. \
+            "Flick finds videos on YouTube through an Invidious or Piped server, without an account. \
              Type the address of one you trust. Music uses the same one.",
         ));
         body.push(Item::Field {
@@ -208,7 +208,7 @@ impl Videos {
     }
 }
 
-impl App for Videos {
+impl App for Flick {
     fn opened(&mut self, _: &str, cx: &mut Cx) {
         self.server = cx.cfg.str("musicServer").to_string();
         tube::set_server(&self.server);
@@ -222,7 +222,7 @@ impl App for Videos {
         if self.server.is_empty() || self.changing {
             self.server_page(&mut body);
             return View {
-                title: "Videos".into(),
+                title: "Flick".into(),
                 back: self.changing,
                 body,
                 ..Default::default()
@@ -262,7 +262,7 @@ impl App for Videos {
             (SERVER_AGAIN, 0),
         )]));
         View {
-            title: "Videos".into(),
+            title: "Flick".into(),
             body,
             ..Default::default()
         }
@@ -413,7 +413,7 @@ mod tests {
             seconds: 187,
             thumb: String::new(),
         };
-        let mut a = Videos {
+        let mut a = Flick {
             page: Some(Ok(Details {
                 author: "Band".into(),
                 views: 1_234_567,

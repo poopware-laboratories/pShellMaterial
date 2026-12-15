@@ -6,7 +6,7 @@
 
 pShellMaterial runs a launcher, lock screen, quick settings, notifications and a Wayland
 server in one Rust program. It includes a touch keyboard, Settings, Calculator, Clock,
-Files, Gallery, Music, Videos, Notes, Calendar, Phone and Messages. Choose a seed colour or use your
+Files, Gallery, Music, Flick, Notes, Calendar, Phone and Messages. Choose a seed colour or use your
 wallpaper to style the shell and supported GTK and Qt apps.
 
 The shell can run without a GPU. The [Xoom demo](docs/design.md#drawing) reached 60 fps
@@ -107,7 +107,7 @@ music itself and plays it through `pw-cat`, `pacat` or `aplay`; it keeps playing
 closed, and the quick settings show it. Public servers come and go, and YouTube turns some of them
 away for a while: then the app says so, and another server may work.
 
-**Videos** searches YouTube through the same server, with pictures of each video, and shows a
+**Flick** searches YouTube through the same server, with pictures of each video, and shows a
 video's page. "Watch" hands the video to mpv or another installed player, and "Listen in Music"
 plays its sound there.
 
@@ -174,7 +174,7 @@ run `cargo build --release --locked` and render without a display server.
 | `src/apps/` | app discovery, theming, terminal and Waydroid |
 | `src/services/` | device information, Wi-Fi, calls, media and sound |
 | `src/users/` | accounts, login and locking |
-| `src/native/` | its apps: Settings, Files, Gallery, Music, Videos, Notes, Calendar, Phone, Messages |
+| `src/native/` | its apps: Settings, Files, Gallery, Music, Flick, Notes, Calendar, Phone, Messages |
 | `data/` | icons, wallpapers, logos, and the stylesheets for other apps |
 | `session/` | files for the login manager, greetd, PAM and udev |
 | `packaging/` | Debian, Fedora, Arch, Alpine and Nix |

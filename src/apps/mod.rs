@@ -30,7 +30,7 @@ const BUNDLED: [(&str, &str, &str, u32); 11] = [
     ("phone", "Phone", "call", 0x188038),
     ("messages", "Messages", "chat", 0x1a73e8),
     ("music", "Music", "music_note", 0xd81b60),
-    ("videos", "Videos", "video_library", 0xc4302b),
+    ("flick", "Flick", "video_library", 0xc4302b),
     ("settings", "Settings", "settings", 0x5f6368),
 ];
 

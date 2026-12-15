@@ -368,6 +368,7 @@ pub trait App {
 pub mod agenda;
 mod calendar;
 mod files;
+mod flick;
 mod gallery;
 mod music;
 mod notes;
@@ -376,7 +377,6 @@ pub mod pictures;
 mod prefs;
 mod setup;
 pub mod storage;
-mod videos;
 
 #[cfg(test)]
 pub const PREFS: [&str; 18] = prefs::PAGES;
@@ -397,7 +397,7 @@ pub fn make(id: &str) -> Option<(&'static str, Box<dyn App>)> {
         "setup" => ("@setup", Box::<setup::Setup>::default()),
         "notes" => ("@notes", Box::<notes::Notes>::default()),
         "music" => ("@music", Box::<music::Music>::default()),
-        "videos" => ("@videos", Box::<videos::Videos>::default()),
+        "flick" => ("@flick", Box::<flick::Flick>::default()),
         _ => return None,
     })
 }
