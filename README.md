@@ -229,7 +229,7 @@ pointer is and fills while you press, as there is no finger to see.
 
 ### Release
 
-    packaging/bump.sh 26.12.3      # example for the next patch, followed by a commit and tag v26.12.3
+    packaging/bump.sh 26.12.4      # example for the next patch, followed by a commit and tag v26.12.4
 
 The tag triggers package builds and publication. CI skips the install test for armhf Debian packages.
 
