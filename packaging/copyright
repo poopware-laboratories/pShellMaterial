@@ -9,11 +9,12 @@ Files: *
 Copyright: 2026 Poopware Laboratories
 License: AGPL-3.0-or-later
 
-Files: data/glyphs.txt
+Files: pshell-kit, data/glyphs.txt (compiled into the program)
 Copyright: Google LLC
 License: Apache-2.0
 Comment: Material Symbols and Material Icons, https://github.com/google/material-design-icons
- Only the outlines are kept, one per line.
+ Only the outlines are kept, one per line. They come with pshell-kit,
+ https://github.com/poopware-laboratories/pshell-kit, which is AGPL-3.0-or-later like the rest.
 
 Files: data/icons/*.svg
 Copyright: The LineageOS Project

@@ -992,6 +992,7 @@ dependencies = [
  "drm",
  "image",
  "libc",
+ "pshell-kit",
  "resvg",
  "scrypt",
  "serde_json",
@@ -1002,6 +1003,16 @@ dependencies = [
  "wayland-scanner",
  "wayland-server",
  "zbus",
+]
+
+[[package]]
+name = "pshell-kit"
+version = "0.1.0"
+source = "git+https://github.com/poopware-laboratories/pshell-kit?tag=v0.1.0#f468c21b0a7f9ed35b8c024aec5b85efbf8e94cb"
+dependencies = [
+ "image",
+ "resvg",
+ "swash",
 ]
 
 [[package]]

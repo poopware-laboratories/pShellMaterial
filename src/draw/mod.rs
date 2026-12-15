@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Pixels, text, icons, colours and movement.
+//! Pixels, text, icons, colours and movement: pshell-kit's, and the icons of apps, which are the
+//! shell's own.
 
 pub mod icons;
-pub mod motion;
-pub mod surface;
-pub mod text;
-pub mod theme;
+pub use pshell_kit::draw::{motion, surface, text, theme};

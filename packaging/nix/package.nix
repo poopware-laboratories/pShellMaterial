@@ -3,7 +3,11 @@ rustPlatform.buildRustPackage {
   pname = "pshellmaterial";
   version = "26.12.2";
   src = lib.cleanSource ../..;
-  cargoLock.lockFile = ../../Cargo.lock;
+  cargoLock = {
+    lockFile = ../../Cargo.lock;
+    # pshell-kit and the apps come from git, at the tags Cargo.lock names.
+    allowBuiltinFetchGit = true;
+  };
   nativeBuildInputs = [ makeWrapper ];
   doCheck = false; # run by the tests job
   installPhase = ''

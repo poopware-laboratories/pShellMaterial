@@ -36,7 +36,9 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."""
-BY_HAND = [("The Rust standard library", "MIT", "Copyright (c) The Rust Project Contributors\n\n" + MIT),
+OURS = ["pshell-kit"]
+BY_HAND = [("Material Symbols, the glyphs inside pshell-kit", "Apache-2.0", "Copyright Google LLC\n\nhttps://github.com/google/material-design-icons, under the Apache License 2.0: see LICENSES/Apache-2.0.txt."),
+           ("The Rust standard library", "MIT", "Copyright (c) The Rust Project Contributors\n\n" + MIT),
            ("musl, the C library of the static builds", "MIT", "Copyright © 2005-2020 Rich Felker, et al.\n\n" + MIT)]
 
 
@@ -65,7 +67,8 @@ def libraries():
                 macro = any("proc-macro" in t["kind"] for t in all_[d["pkg"]]["targets"])
                 if not macro and any(k["kind"] is None for k in d["dep_kinds"]):
                     todo.append(d["pkg"])
-        found.update((i, all_[i]) for i in seen if i != data["resolve"]["root"])
+        # Ours, under the program's own licence: pshell-kit and the apps that come with the shell.
+        found.update((i, all_[i]) for i in seen if i != data["resolve"]["root"] and all_[i]["name"] not in OURS)
     return sorted(found.values(), key=lambda p: (p["name"], p["version"]))
 
 
