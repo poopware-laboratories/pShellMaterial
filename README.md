@@ -19,12 +19,10 @@ the only phone you have.
 
 ## Install
 
-The [released](https://github.com/poopware-laboratories/pShellMaterial/releases) version, 26.12.0, is
-still the older shell in Python and Qt. For the one described here, [build from source](#build) until
-the next release. The static build supports ARM64, x86-64 and
-ARMv7 hard-float, including Tegra 2 without NEON.
-
-Once you have a matching package for your device, use the command for your system.
+Download the package for your system and processor from the
+[releases](https://github.com/poopware-laboratories/pShellMaterial/releases), or
+[build from source](#build). Packages are made for ARM64 and x86-64, and Debian's also for ARMv7
+hard-float, including Tegra 2 without NEON. Releases up to 26.12.0 are the older shell in Python and Qt.
 
 | System | Command |
 | --- | --- |
@@ -52,6 +50,9 @@ is missing:
 | Fingerprint unlock | fprintd |
 | Vibration | feedbackd |
 | Sounds | feedbackd, or `pw-play` (pipewire-bin) and a sound theme such as `ocean-sound-theme` |
+| Music | `pw-cat` (pipewire-bin), `pacat` or `aplay`; `curl` for YouTube |
+| A volume for each app | `pactl` (pulseaudio-utils, or libpulse on Arch) |
+| Emoji in colour | Noto Color Emoji |
 | Several users, and a login screen | greetd |
 | Firefox with its address bar at the bottom | `firefox-esr-mobile-config` (Debian) or `mobile-config-firefox` (postmarketOS, AUR) |
 | Android apps | waydroid, a kernel with binder, and PulseAudio or pipewire-pulse |
@@ -120,7 +121,7 @@ on the right, as on Samsung's tablets.
 **Size.** High-density screens get a fitting scale by themselves. `PSHELLMATERIAL_SCALE=2` in
 `/etc/environment` sets another one.
 
-**Lock screen.** A PIN or the account password, plus fingerprints. The first unlock after starting
+**Unlocking.** A PIN or the account password, plus fingerprints. The first unlock after starting
 always needs the PIN or password. After five wrong tries there is a wait, from 30 seconds up to
 an hour.
 
@@ -134,8 +135,8 @@ the cutout" and move it until the line surrounds your camera.
 
 **Terminal.** [Poopterm](https://github.com/poopware-laboratories/poopterm), with your colours.
 Settings > Terminal installs and updates it, and can undo an update. It takes the newest release
-that has a package for your processor, and needs no `dpkg`. Poopterm has no ARM releases yet: until
-it does, build it from its source, for example with its `packaging/arch/PKGBUILD` on Arch.
+that has a package for your processor, and needs no `dpkg`. Poopterm's releases have Debian packages
+for ARM64 and ARMv7 and packages for x86-64; elsewhere, build it from its source.
 
 **Other apps' colours.** Settings > Wallpaper and colour > "Colour other apps too" writes themes for
 GTK 3, GTK 4 with libadwaita, qt5ct, qt6ct, Qt Quick and KDE apps. Files that were there are kept, and
@@ -193,7 +194,7 @@ pointer is and fills while you press, as there is no finger to see.
 
 ### Release
 
-    packaging/bump.sh 26.12.2      # example for the next patch, followed by a commit and tag v26.12.2
+    packaging/bump.sh 26.12.3      # example for the next patch, followed by a commit and tag v26.12.3
 
 The tag triggers package builds and publication. CI skips the install test for armhf Debian packages.
 
