@@ -6,6 +6,7 @@ use super::*;
 use crate::draw::theme::Theme;
 use crate::launcher::{Change, cutout};
 use crate::services::about::{self, Group};
+use crate::services::mixer;
 use crate::services::wifi::{self, Kind, Net};
 use crate::users::lock::{Method, Vault};
 use crate::users::people::{self, Person};
@@ -429,6 +430,7 @@ const TEST: u16 = 24;
 const TERM: u16 = 25;
 const FINGER: u16 = 26;
 const SIDE: u16 = 27; // a page in the list beside it
+const MIX: u16 = 28; // one app's volume
 /// The search field above that list.
 const FIND: u16 = 9;
 const SETUP: u16 = 60;
@@ -445,6 +447,8 @@ enum Ask {
 
 /// Results of slow work.
 struct Nets(Option<Vec<Net>>);
+struct Streams(Vec<mixer::Stream>);
+struct Mixed;
 struct Joined(Result<(), String>);
 struct Did(Result<(), String>);
 struct Langs(Vec<(String, String)>);
@@ -479,6 +483,8 @@ pub struct Prefs {
     me: String,
     /// Shown by the setup, which has its own frame around the page.
     pub inside: bool,
+    /// The apps playing sound, once asked.
+    streams: Option<Vec<mixer::Stream>>,
     /// What the list beside the page is searched for.
     query: String,
     /// Each page's round coloured badge, and for which size and theme they were made.
@@ -543,6 +549,7 @@ impl Prefs {
             app: std::mem::take(&mut self.app),
             me: std::mem::take(&mut self.me),
             inside: self.inside,
+            streams: self.streams.take(),
             query: std::mem::take(&mut self.query),
             badges: std::mem::take(&mut self.badges),
             badges_for: self.badges_for,
@@ -554,6 +561,10 @@ impl Prefs {
             "Network" => {
                 cx.out.push(Out::Change(Change::Refresh));
                 cx.work(|| Nets(wifi::look(true)));
+            }
+            "Notifications" => {
+                self.streams = None;
+                cx.work(|| Streams(mixer::streams()));
             }
             "Users" => self.people = people::everyone(),
             "Language" => cx.work(|| Langs(languages(&about::run(&["locale", "-a"])))),
@@ -1418,6 +1429,30 @@ impl App for Prefs {
                 body.push(Item::text("For apps, from their next start. The shell itself is only in English so far. More languages can be installed with your system's own tools."));
             }
             "Notifications" => {
+                // Each app's volume, under the device's.
+                let at = body
+                    .iter()
+                    .position(|i| matches!(i, Item::Head(h) if h == "Sounds"))
+                    .unwrap_or(body.len());
+                let mut more = vec![Item::Head("App volume".into())];
+                match &self.streams {
+                    None => more.push(Item::text("Looking for apps playing sound…")),
+                    Some(l) if l.is_empty() => more.push(Item::text(
+                        "Apps playing sound show here, each with its own volume.",
+                    )),
+                    Some(l) => more.extend(l.iter().enumerate().map(|(n, s)| Item::Slide {
+                        glyph: if s.muted || s.volume == 0.0 {
+                            "volume_off"
+                        } else {
+                            "music_note"
+                        },
+                        title: s.name.clone(),
+                        shown: format!("{}%", (s.volume * 100.0).round()),
+                        value: if s.muted { 0.0 } else { s.volume },
+                        msg: (MIX, n as i64),
+                    })),
+                }
+                body.splice(at..at, more);
                 body.push(Item::row("chat", "Send a test notification", "", (TEST, 0)));
                 let (known, muted) = (cx.cfg.list("notifiers"), cx.cfg.list("muted"));
                 if !known.is_empty() {
@@ -1691,6 +1726,24 @@ impl App for Prefs {
 
     fn slide(&mut self, (kind, n): Msg, v: f32, up: bool, cx: &mut Cx) {
         let (key, a, b, step) = match kind {
+            MIX => {
+                let Some(s) = self.streams.as_mut().and_then(|l| l.get_mut(n as usize)) else {
+                    return;
+                };
+                let old = s.volume;
+                (s.volume, s.muted) = (v, v == 0.0);
+                // Not for every pixel a finger moves: each step of five, and where it lets go.
+                if up || ((old * 20.0).round() != (v * 20.0).round()) {
+                    let name = s.name.clone();
+                    cx.work(move || {
+                        for id in mixer::ids_of(&name) {
+                            mixer::set(id, v);
+                        }
+                        Mixed
+                    });
+                }
+                return;
+            }
             CUTS => {
                 let (k, _, a, b) = cutout::SLIDES[(n as usize).min(3)];
                 (k, a, b, if k == "cutX" { 0.0025 } else { 0.5 })
@@ -1791,7 +1844,10 @@ impl App for Prefs {
             Ok(t) => return self.fingers.told(*t, cx),
             Err(r) => r,
         };
-        if let Some(Nets(l)) = r.downcast_ref() {
+        if let Some(Streams(l)) = r.downcast_ref() {
+            self.streams = Some(l.clone());
+        } else if r.is::<Mixed>() {
+        } else if let Some(Nets(l)) = r.downcast_ref() {
             self.nets = Some(l.clone().unwrap_or_default());
         } else if let Some(Joined(r)) = r.downcast_ref() {
             self.busy = false;

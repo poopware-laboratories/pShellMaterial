@@ -92,6 +92,10 @@ A picture also gives the theme its main colour; choose a seed colour after it to
 and settle, as in Material 3 Expressive. The arrow above the dock flattens as the app drawer is
 pulled up.
 
+**Each app's volume.** Settings > Sound and notifications lists the apps playing sound, each with
+its own slider, as Sound Assistant does on Samsung phones. It needs `pactl`, which works with
+PipeWire and PulseAudio.
+
 **Blur.** The app drawer blurs the home screen behind it, and the keyboard what is behind it: the
 wallpaper during the setup and on the lock screen. When an app changes under the keyboard, the
 frost follows, at most twice a second. Settings > Display > Blur turns it off. It

@@ -8,6 +8,7 @@ url="https://github.com/poopware-laboratories/pShellMaterial"
 arch="x86_64 aarch64 armv7"
 license="AGPL-3.0-or-later AND GPL-3.0-only AND Apache-2.0 AND CC0-1.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Zlib AND Unicode-3.0 AND HPND-sell-variant"
 depends="dbus font-inter font-noto-emoji hicolor-icon-theme"
+
 makedepends="cargo"
 options="!check net" # the tests take long in emulation; cargo fetches its packages
 source="$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"

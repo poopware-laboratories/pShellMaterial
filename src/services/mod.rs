@@ -6,6 +6,7 @@ pub mod finger;
 pub mod line;
 #[cfg(target_os = "linux")]
 pub mod media;
+pub mod mixer;
 #[cfg(target_os = "linux")]
 pub mod modem;
 pub mod sounds;
