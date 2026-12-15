@@ -1443,7 +1443,7 @@ fn the_first_setup_ends() {
 }
 
 #[test]
-fn first_setup_can_be_skipped_and_resumed_from_settings() {
+fn first_setup_can_be_skipped_and_run_again() {
     let mut a = launcher(360, 640, 0, &[("setupDone", false.into())]);
     a.l.show("setup", "");
     a.wait(1.0);

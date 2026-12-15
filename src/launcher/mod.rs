@@ -479,15 +479,16 @@ impl Launcher {
         let same = (w, h) == (self.w, self.h);
         self.stamp_list();
         self.stamp_host();
-        let app = self
-            .window
-            .is_some()
+        let app = (self.desk.on || self.window.is_some())
             .then(|| self.layers[Id::App as usize].s.clone());
         let (page, opened) = (self.page_now(), self.opened());
         self.hide_keys(true);
         self.close_over();
         (self.grip, self.want_keys, self.stamped) = (Grip::None, false, false);
         (self.w, self.h, self.turn) = (w, h, turn);
+        if self.desk.on {
+            self.desk_step(0.0, 0.0);
+        }
         self.d = Self::dims(w, h, self.k, &self.cfg, turn);
         if !same {
             let wall = self
@@ -512,6 +513,7 @@ impl Launcher {
     }
 
     fn draw_all(&mut self) {
+        self.desk.all = self.desk.on;
         (self.flat, self.lit) = (None, None);
         self.arrange();
         self.draw_base();
