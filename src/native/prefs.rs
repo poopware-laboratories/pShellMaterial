@@ -603,7 +603,7 @@ impl Prefs {
                 })
                 .collect();
             if found.is_empty() {
-                out.push(Item::text("Nothing found"));
+                out.push(Item::text("No settings match"));
             }
             out.extend(found);
             return out;

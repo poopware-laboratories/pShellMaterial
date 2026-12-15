@@ -1012,7 +1012,7 @@ fn locking() {
             (w as f32 / 2.0, h as f32 * 0.6),
         );
         a.pin("1235");
-        assert!(a.l.lock.on && a.l.lock.hint == "That is not right");
+        assert!(a.l.lock.on && a.l.lock.hint == "Wrong PIN. Try again.");
         a.l.lock_now();
         a.pin("1234");
         assert!(!a.l.lock.on && a.l.scene()[0].id == Id::App);
@@ -1721,7 +1721,7 @@ fn tablet_settings_show_the_list_beside_the_page() {
         "the list is taller than the screen, so it scrolls"
     );
     let x = v.x as f32 + v.w as f32 / 2.0;
-    let (from, to) = ((v.y + v.h * 3 / 4) as f32, (v.y + 20) as f32);
+    let (from, to) = ((v.y + v.h * 3 / 4) as f32, (v.y + v.h / 2) as f32);
     a.l.finger(Touch::Down, 1, x, from, a.t);
     for i in 1..=10 {
         a.wait(1.0 / 60.0);
@@ -1729,9 +1729,11 @@ fn tablet_settings_show_the_list_beside_the_page() {
         a.l.finger(Touch::Move, 1, x, y, a.t);
     }
     a.l.finger(Touch::Up, 1, x, to, a.t);
+    // Let go while moving, it glides on.
+    let flung = a.l.hosts.all[at].side_y;
     a.wait(1.);
     let h = &a.l.hosts.all[at];
-    assert!(h.side_y > 0.0);
+    assert!(h.side_y > flung, "{} {flung}", h.side_y);
     // The last row, About, where it is now.
     let r = h.side_hits.last().unwrap().r;
     let y = (r.y + v.y) as f32 - h.side_y + r.h as f32 / 2.0;
@@ -1750,4 +1752,43 @@ fn tablet_settings_show_the_list_beside_the_page() {
         "the page beside it changed"
     );
     assert!(!h.view.back, "the list is there instead of a way back");
+}
+
+#[test]
+fn holding_a_letter_offers_its_accents() {
+    let mut a = launcher(412, 892, 0, &[]);
+    // In the app list, whose search is kept only while it is open.
+    a.swipe((206.0, 892.0 * 0.55), (206.0, 892.0 * 0.1));
+    a.wait(1.);
+    a.l.show_keys(Typing::Search);
+    a.wait(1.);
+    let top = a.l.h as f32 - a.l.keys.up.x;
+    let at = |a: &Hand, c: char| {
+        let r =
+            a.l.keys
+                .list
+                .iter()
+                .find(|k| k.1 == Key::Char(c))
+                .unwrap()
+                .0;
+        (
+            r.x as f32 + r.w as f32 / 2.0,
+            top + r.y as f32 + r.h as f32 / 2.0,
+        )
+    };
+    // A quick tap is still the letter itself.
+    let (x, y) = at(&a, 'e');
+    a.press(x, y);
+    assert_eq!(a.l.query, "e");
+    // Held, it shows é first; sliding along picks è.
+    a.l.finger(Touch::Down, 0, x, y, a.t);
+    a.wait(0.6);
+    let boxes = a.l.keys.alts.as_ref().expect("the accents show").2.clone();
+    let b = boxes[2];
+    let (bx, by) = (b.x as f32 + b.w as f32 / 2.0, top + b.y as f32 + 4.0);
+    a.l.finger(Touch::Move, 0, bx, by, a.t);
+    a.l.finger(Touch::Up, 0, bx, by, a.t);
+    a.wait(0.1);
+    assert_eq!(a.l.query, "eè");
+    assert!(a.l.keys.alts.is_none());
 }

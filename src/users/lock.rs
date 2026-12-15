@@ -162,7 +162,10 @@ impl Vault {
         }
         if self.secure() && !self.verify(current, false) {
             return Err(match self.wait() {
-                0 => "That is not right".into(),
+                0 => match self.method() {
+                    Method::Pin => "That isn't your current PIN".into(),
+                    _ => "That isn't your current password".into(),
+                },
                 s => format!("Try again in {s} seconds"),
             });
         }

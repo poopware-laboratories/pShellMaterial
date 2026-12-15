@@ -236,7 +236,7 @@ impl App for Calendar {
             v.body.push(Item::text(if self.broken {
                 "The saved events can't be read, so new ones won't be kept"
             } else {
-                "Nothing planned"
+                "Nothing planned. Tap + to add something."
             }));
         }
         for (_, e) in day {

@@ -638,7 +638,12 @@ impl Launcher {
             let r = match person {
                 Some(p) => crate::users::greetd::login(&p, &secret, &["pshellmaterial-session"]),
                 None if vault.verify(&secret, account) => Ok(()),
-                None => Err("That is not right".into()),
+                None => Err(if !account && vault.method() == Method::Pin {
+                    "Wrong PIN. Try again."
+                } else {
+                    "Wrong password. Try again."
+                }
+                .into()),
             };
             let _ = send.send((vault, r.is_ok(), r.err().unwrap_or_default()));
         });

@@ -286,6 +286,12 @@ fn hand(l: &mut Launcher, steps: &str) -> Result<(), String> {
                 l.finger(Touch::Up, 0, *x, *y, t);
                 wait(l, 0.6);
             }
+            // Down, and it stays there: for what shows while a finger is held.
+            ("press", [x, y]) => {
+                let t = wait(l, 0.0);
+                l.finger(Touch::Down, 0, *x, *y, t);
+                wait(l, 0.8);
+            }
             ("drag", [x0, y0, x, y]) => {
                 let t = wait(l, 0.0);
                 l.finger(Touch::Down, 0, *x0, *y0, t);

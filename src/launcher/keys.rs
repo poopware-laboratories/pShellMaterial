@@ -72,6 +72,10 @@ pub struct Keys {
     down: Vec<(i32, usize, f64)>, // finger, key, when it does its thing again
     /// A number pad instead of letters, for a PIN.
     pub digits: bool,
+    /// A letter held down that has others behind it: finger, key, and when they show.
+    pub(super) held: Option<(i32, usize, f64)>,
+    /// Those others, showing: which key, the letters, where each is, and the one chosen.
+    pub(super) alts: Option<(usize, Vec<char>, Vec<Rect>, usize)>,
 }
 
 impl Keys {
@@ -86,7 +90,34 @@ impl Keys {
             hard: (false, false),
             down: vec![],
             digits: false,
+            held: None,
+            alts: None,
         }
+    }
+}
+
+/// What a letter has behind it when held: its number on the top row, then accented letters.
+fn others(c: char) -> &'static str {
+    match c {
+        'q' => "1",
+        'w' => "2",
+        'e' => "3éèêëē",
+        'r' => "4",
+        't' => "5",
+        'y' => "6ýÿ",
+        'u' => "7úùûüū",
+        'i' => "8íìîïī",
+        'o' => "9óòôöõøœ",
+        'p' => "0",
+        'a' => "áàâäãåæā",
+        's' => "ßśš",
+        'd' => "ð",
+        'g' => "ğ",
+        'l' => "ł",
+        'z' => "žźż",
+        'c' => "çćč",
+        'n' => "ñń",
+        _ => "",
     }
 }
 
@@ -271,7 +302,31 @@ impl Launcher {
             None => s.round(r, 8.0 * self.k, 0xff00_0000 | back),
         }
         if !word.is_empty() {
-            let size = if plain { 21.0 } else { 15.0 } * self.k;
+            // Pressed, the letter grows, so that it shows past the thumb.
+            let size = if plain && pressed {
+                27.0
+            } else if plain {
+                21.0
+            } else {
+                15.0
+            } * self.k;
+            if let Key::Char(c) = key
+                && self.keys.page == 0
+                && !self.keys.digits
+                && let Some(n) = others(c).chars().next().filter(|n| n.is_ascii_digit())
+            {
+                let small = 10.0 * self.k;
+                let l = self
+                    .text
+                    .line(&n.to_string(), small, Weight::Regular, r.w as f32);
+                self.text.draw(
+                    s,
+                    &l,
+                    (r.x + r.w) as f32 - l.width - 5.0 * self.k,
+                    r.y as f32 + small + 3.0 * self.k,
+                    0xff00_0000 | self.theme.text_dim,
+                );
+            }
             let l = self.text.line(&word, size, Weight::Regular, r.w as f32);
             self.text.draw(
                 s,
@@ -387,24 +442,70 @@ impl Launcher {
                 } else {
                     f64::MAX
                 };
-                // Two thumbs: the first key counts as soon as the second goes down.
+                // Two thumbs: the first key counts as soon as the second goes down; letters behind it go.
+                if self.keys.alts.take().is_some() {
+                    self.keys.down.clear();
+                    self.draw_keys();
+                }
                 for (_, k, _) in std::mem::take(&mut self.keys.down) {
                     self.let_go(k);
                 }
                 self.keys.down.push((id, i, again));
+                self.keys.held = match self.keys.list[i].1 {
+                    Key::Char(c) if !others(c).is_empty() && self.keys.page == 0 => {
+                        Some((id, i, self.clock + 0.4))
+                    }
+                    _ => None,
+                };
                 self.draw_key(i, true);
                 if again < f64::MAX {
                     self.typed(Key::Back);
                 }
             }
-            Touch::Move => {}
+            Touch::Move => {
+                if let Some((key, _, boxes, pick)) = &self.keys.alts
+                    && self.keys.down.iter().any(|d| d.0 == id && d.1 == *key)
+                {
+                    let near = (0..boxes.len())
+                        .min_by_key(|&j| ((boxes[j].x + boxes[j].w / 2) as f32 - x).abs() as i32)
+                        .unwrap_or(0);
+                    if near != *pick {
+                        self.keys.alts.as_mut().unwrap().3 = near;
+                        self.draw_alts();
+                    }
+                }
+            }
             Touch::Up => {
+                if self.keys.held.is_some_and(|h| h.0 == id) {
+                    self.keys.held = None;
+                }
+                let mine = self
+                    .keys
+                    .alts
+                    .as_ref()
+                    .is_some_and(|al| self.keys.down.iter().any(|d| d.0 == id && d.1 == al.0));
+                if let Some((key, list, _, pick)) = self.keys.alts.take_if(|_| mine) {
+                    // The letter chosen instead of the one held.
+                    self.keys.down.retain(|d| d.1 != key);
+                    let c = self.cased(list[pick]);
+                    self.draw_keys();
+                    self.typed(Key::Char(c));
+                    if self.keys.shift == 1 {
+                        self.keys.shift = 0;
+                        self.draw_keys();
+                    }
+                    return;
+                }
                 if let Some(n) = self.keys.down.iter().position(|k| k.0 == id) {
                     let k = self.keys.down.remove(n).1;
                     self.let_go(k);
                 }
             }
             Touch::Cancel => {
+                self.keys.held = None;
+                if self.keys.alts.take().is_some() {
+                    self.draw_keys();
+                }
                 for (_, k, _) in std::mem::take(&mut self.keys.down) {
                     self.draw_key(k, false);
                 }
@@ -563,7 +664,72 @@ impl Launcher {
         if again {
             self.typed(Key::Back);
         }
-        self.keys.up.moving() || self.keys.down.iter().any(|k| k.2 < f64::MAX)
+        if let Some((_, i, when)) = self.keys.held
+            && self.clock >= when
+        {
+            self.keys.held = None;
+            self.open_alts(i);
+        }
+        self.keys.up.moving()
+            || self.keys.held.is_some()
+            || self.keys.down.iter().any(|k| k.2 < f64::MAX)
+    }
+
+    /// The letters behind a held one, in a strip over the row next to it.
+    fn open_alts(&mut self, i: usize) {
+        let Some(&(r, Key::Char(c))) = self.keys.list.get(i) else {
+            return;
+        };
+        let list: Vec<char> = others(c).chars().collect();
+        let row = self.key_row();
+        let y = if r.y >= row { r.y - row } else { r.y + row };
+        let n = list.len() as i32;
+        let (left, right) = (self.px(4.0), self.w - self.px(4.0));
+        let x = (r.x - (n - 1) * r.w / 2).clamp(left, (right - n * r.w).max(left));
+        let boxes = (0..n)
+            .map(|j| Rect::new(x + j * r.w, y, r.w, row))
+            .collect();
+        // The accented letters first, where there are any: the number is already on the key.
+        let pick = (list.len() > 1 && list[0].is_ascii_digit()) as usize;
+        self.keys.alts = Some((i, list, boxes, pick));
+        self.draw_alts();
+    }
+
+    fn draw_alts(&mut self) {
+        let Some((_, list, boxes, pick)) = self.keys.alts.clone() else {
+            return;
+        };
+        let t = self.theme.clone();
+        let (a, z) = (boxes[0], boxes[boxes.len() - 1]);
+        let all = Rect::new(a.x, a.y, z.x + z.w - a.x, a.h);
+        let words: Vec<String> = list.iter().map(|c| self.cased(*c).to_string()).collect();
+        let pad = self.px(2.0);
+        let s = &mut self.layers[Id::Keys as usize].s;
+        let back = Rect::new(all.x - pad, all.y - pad, all.w + 2 * pad, all.h + 2 * pad);
+        s.round(back, 12.0 * self.k, 0xff00_0000 | t.text_dim);
+        s.round(all, 10.0 * self.k, 0xff00_0000 | t.surface);
+        for (j, (b, c)) in boxes.iter().zip(&words).enumerate() {
+            let (fill, ink) = if j == pick {
+                (t.primary, t.on_primary)
+            } else {
+                (t.surface, t.text)
+            };
+            let r = Rect::new(b.x + pad, b.y + pad, b.w - 2 * pad, b.h - 2 * pad);
+            s.round(r, 8.0 * self.k, 0xff00_0000 | fill);
+            let size = 22.0 * self.k;
+            let l = self.text.line(c, size, Weight::Regular, r.w as f32);
+            self.text.draw(
+                s,
+                &l,
+                r.x as f32 + (r.w as f32 - l.width) / 2.0,
+                r.y as f32 + r.h as f32 / 2.0 + size * 0.35,
+                0xff00_0000 | ink,
+            );
+        }
+        self.drew(
+            Id::Keys,
+            back.clip(&self.layers[Id::Keys as usize].s.bounds()),
+        );
     }
 
     // --- searching -------------------------------------------------------

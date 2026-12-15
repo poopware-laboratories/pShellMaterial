@@ -74,6 +74,8 @@ pub(super) struct Host {
     pub(super) side_pic: Surface,
     pub(super) side_view: Rect,
     pub(super) side_y: f32,
+    /// How fast the side still glides after a flick.
+    side_v: f32,
     pub(super) side_hits: Vec<Hit>,
     /// How far right a new page beside the side still is, as it slides in.
     pub(super) enter: Spring,
@@ -1280,6 +1282,7 @@ impl Launcher {
                     side_pic: Surface::default(),
                     side_view: Rect::default(),
                     side_y: 0.0,
+                    side_v: 0.0,
                     side_hits: vec![],
                     enter: Spring::new(0.0, 16.0, 0.5).bouncy(0.8),
                 });
@@ -2159,8 +2162,22 @@ impl Launcher {
             self.with_app(at, |app, cx| app.seen(a..b.max(a), cx));
         }
         let h = &mut self.hosts.all[at];
+        if h.side_v != 0.0 {
+            // A flicked side slows down as the body does, and stops at its ends.
+            let most = (h.side_pic.h - h.side_view.h).max(0) as f32;
+            h.side_y = (h.side_y + h.side_v * dt).clamp(0.0, most);
+            h.side_v *= (-4.0 * dt).exp();
+            if h.side_v.abs() < 20.0 || h.side_y <= 0.0 || h.side_y >= most {
+                h.side_v = 0.0;
+            }
+            self.host_side(at);
+        }
+        let h = &mut self.hosts.all[at];
         h.enter.step(dt);
-        h.roll.moving() || h.enter.moving() || h.hold.as_ref().is_some_and(|o| o.way == 0)
+        h.roll.moving()
+            || h.enter.moving()
+            || h.side_v != 0.0
+            || h.hold.as_ref().is_some_and(|o| o.way == 0)
     }
     /// How long nothing can happen by itself.
     pub(super) fn host_wait(&self) -> f64 {
@@ -2271,6 +2288,7 @@ impl Launcher {
         match what {
             Touch::Down => {
                 h.speed.start(t, x, y);
+                h.side_v = 0.0;
                 let rolling = h.roll.v.abs() > 40.0;
                 h.roll.v = 0.0;
                 let (v, dy) = (h.viewport, h.roll.x.round());
@@ -2402,7 +2420,7 @@ impl Launcher {
                 }
                 let (vx, vy) = h.speed.get(t);
                 match o.way {
-                    1 if o.side => {}
+                    1 if o.side => h.side_v = (-vy).clamp(-8000.0 * k, 8000.0 * k),
                     1 => {
                         h.roll.v = if h.roll.max > 0.0 {
                             (-vy).clamp(-8000.0 * k, 8000.0 * k)

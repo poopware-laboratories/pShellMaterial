@@ -50,7 +50,7 @@ fn talk(mut s: UnixStream, user: &str, secret: &str, cmd: &[&str]) -> Result<(),
     }
     let _ = ask(&mut s, json!({"type": "cancel_session"}));
     Err(if r["error_type"] == "auth_error" {
-        "That is not right"
+        "Wrong password. Try again."
     } else {
         r["description"].as_str().unwrap_or("Couldn't log in")
     }

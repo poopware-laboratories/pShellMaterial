@@ -73,7 +73,9 @@ is missing:
 | Press the power button | Screen off. Settings > Display can make it sleep too |
 | Hold the power button | Lock, sleep, switch user, restart, power off |
 
-Keyboards work too, with the American layout for now. The key with the logo goes home.
+On the touch keyboard, hold a letter for its accents; the top row also gives its numbers. A PIN
+gets a number pad. Real keyboards work too, with the American layout for now. The key with the
+logo goes home.
 
 **First start.** A short setup asks about Wi-Fi, colours, gestures and the lock. Every step can be
 passed, and it is in Settings > About this device to run again. For ready-made images, set

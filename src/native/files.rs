@@ -488,7 +488,7 @@ impl App for Files {
             let text = if !self.said.is_empty() {
                 self.said.clone()
             } else if self.words.as_ref().is_some_and(|w| !w.is_empty()) {
-                "Nothing found".into()
+                "No files match".into()
             } else {
                 "This folder is empty".into()
             };
