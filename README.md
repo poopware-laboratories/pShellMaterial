@@ -9,9 +9,7 @@ screen, calls and messages, its own apps and on-screen keyboard, and a GTK/Qt th
 gives other apps the same colours. On bigger screens it becomes a desktop with a taskbar
 and floating windows.
 
-![The tablet layout with Terminal and Firefox in windows](screenshots/tablet.png)
-
-**This is an early version. It has run in virtual machines, not on a phone yet:** see
+**This is an early version. It has run on a Motorola Xoom tablet and in virtual machines, not on a phone yet:** see
 [what is untested](#not-tested-yet).
 
 ## Install
@@ -229,23 +227,26 @@ On Linux, the Wayland session (needs xvfb):
 
 ## Not tested yet
 
-Nothing here has run on a phone. These have only met stand-ins or simulations:
+It has run on real hardware, a Motorola Xoom tablet, and in virtual machines, but not on a
+phone. These have only met stand-ins:
 
-- The GPU look on a phone's graphics chip.
+- The blurred glass on a phone's graphics chip.
 - A real modem, fingerprint reader, vibration motor and suspend.
 - Creating users.
-- Installing the terminal from a release package on ARM: there is no arm64 package yet,
-  so it is built from source there.
+- Poopterm from a release package on ARM. Poopterm publishes no ARM packages yet, so
+  Settings > Terminal builds it on the device there.
 
-32-bit ARM without NEON was tested in emulation, on Debian and Alpine.
+32-bit ARM without NEON was tested on the Xoom itself, running Debian, and in emulation on
+Debian and Alpine.
 
 ## Missing
 
-- Screen rotation, X11 apps, picture messages.
+- Screen rotation, X11 apps and picture messages. The next version, being rewritten in
+  Rust on the [rust-shell](../../tree/rust-shell) branch, has rotation.
 
 ## Release
 
-    packaging/bump.sh 0.2.0      # then commit, and push a tag named v0.2.0
+    packaging/bump.sh 26.12.1      # year, month, patch; then commit, and push a tag named v26.12.1
 
 The tag builds every package, installs and starts each one on its own system, and
 publishes them. The APT repository picks the new .deb up within the hour.
