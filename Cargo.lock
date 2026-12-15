@@ -1007,11 +1007,12 @@ dependencies = [
 
 [[package]]
 name = "pshell-kit"
-version = "0.1.0"
-source = "git+https://github.com/poopware-laboratories/pshell-kit?tag=v0.1.0#f468c21b0a7f9ed35b8c024aec5b85efbf8e94cb"
+version = "0.2.0"
+source = "git+https://github.com/poopware-laboratories/pshell-kit?tag=v0.2.0#9736c5b13bf8614ffdbcfd2f2d9b8f445aa13f88"
 dependencies = [
  "image",
  "resvg",
+ "serde_json",
  "swash",
 ]
 

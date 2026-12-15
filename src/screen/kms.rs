@@ -375,7 +375,7 @@ impl Screen {
     }
 
     /// The part of the panel to use for a turn. Beside a camera nothing is drawn.
-    fn turned(&self, n: u8, cfg: &Config) -> Turn {
+    fn turned(&self, n: u8, cfg: &crate::config::Settings) -> Turn {
         let d = if n % 2 == 1 {
             crate::launcher::cutout::depth(cfg, self.w, self.h)
         } else {

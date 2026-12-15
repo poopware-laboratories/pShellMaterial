@@ -881,22 +881,4 @@ impl Launcher {
     }
 }
 
-pub(super) fn slider(s: &mut Surface, r: Rect, v: f32, glyph: &str, t: &Theme, plain: u32, k: f32) {
-    s.round(r, r.h as f32 / 2.0, 0xff00_0000 | plain);
-    let w = r.h + ((r.w - r.h) as f32 * v.clamp(0.0, 1.0)) as i32;
-    s.round(
-        Rect::new(r.x, r.y, w, r.h),
-        r.h as f32 / 2.0,
-        0xff00_0000 | t.primary,
-    );
-    if !glyph.is_empty() {
-        let g = icons::glyph(glyph, (22.0 * k) as i32, t.on_primary);
-        s.draw(
-            &g,
-            g.bounds(),
-            r.x + (r.h - g.w) / 2,
-            r.y + (r.h - g.h) / 2,
-            1.0,
-        );
-    }
-}
+pub(super) use pshell_kit::pen::slider;

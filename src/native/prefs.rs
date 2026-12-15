@@ -608,7 +608,7 @@ impl Prefs {
         cx.out.push(Out::Top);
         match page {
             "Network" => {
-                cx.out.push(Out::Change(Change::Refresh));
+                cx.change(Change::Refresh);
                 cx.work(|| Nets(wifi::look(true)));
             }
             "Notifications" => {
@@ -717,7 +717,7 @@ impl Prefs {
     }
     fn set(&mut self, key: &'static str, v: impl Into<serde_json::Value>, cx: &mut Cx) {
         cx.set(key, v);
-        if Config::shows(key) {
+        if crate::config::Config::shows(key) {
             cx.out.push(Out::Reload);
         }
     }
@@ -1644,7 +1644,7 @@ impl App for Prefs {
                     Change::Bluetooth(y.bluetooth != Some(true)),
                     Change::Airplane(y.airplane != Some(true)),
                 ][at.min(2)];
-                cx.out.push(Out::Change(c));
+                cx.change(c);
             }
             NET => {
                 let Some(net) = self.nets.as_ref().and_then(|l| l.get(at)).cloned() else {
@@ -1723,7 +1723,7 @@ impl App for Prefs {
             SETUP => cx.out.push(Out::Go("setup", String::new())),
             RESET if self.sure => {
                 self.sure = false;
-                let keys = cx.cfg.reset();
+                let keys = crate::config::reset(cx.cfg);
                 cx.out.extend([Out::Save(keys), Out::Reload]);
                 self.note = "Settings are as they were at first".into();
             }
@@ -1804,8 +1804,8 @@ impl App for Prefs {
             }
             _ => match page(self.page).1.get(n as usize) {
                 Some(Range(k, _, a, b, s, _)) => (*k, *a, *b, *s),
-                Some(Light) => return cx.out.push(Out::Change(Change::Brightness(v))),
-                Some(Volume) => return cx.out.push(Out::Change(Change::Volume(v))),
+                Some(Light) => return cx.change(Change::Brightness(v)),
+                Some(Volume) => return cx.change(Change::Volume(v)),
                 _ => return,
             },
         };
@@ -1909,7 +1909,7 @@ impl App for Prefs {
                 Ok(()) => self.ask(Ask::Nothing, None, cx),
                 Err(e) => self.note = e.clone(),
             }
-            cx.out.push(Out::Change(Change::Refresh));
+            cx.change(Change::Refresh);
             cx.work(|| Nets(wifi::look(false)));
         } else if let Some(Did(r)) = r.downcast_ref() {
             self.busy = false;

@@ -226,7 +226,7 @@ impl App for Phone {
             }
             ((WRITE, id), _) => {
                 if let Some(c) = cx.line.contacts.iter().find(|c| c.id == id) {
-                    cx.out.push(Out::Go("messages", c.number.clone()));
+                    cx.kit.out.push(Out::Go("messages", c.number.clone()));
                 }
             }
             ((DO, 0), _) => cx.line.dial(&self.number),

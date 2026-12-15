@@ -1,12 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The settings file, shared with the Python shell. Keys we don't know stay as they are.
 
+pub use pshell_kit::settings::Settings;
 use serde_json::{Map, Value, json};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-pub struct Config {
-    file: PathBuf,
-    pub all: Map<String, Value>,
+/// The shell's settings: an app's [`Settings`], with what only the shell has.
+pub struct Config(pub Settings);
+impl std::ops::Deref for Config {
+    type Target = Settings;
+    fn deref(&self) -> &Settings {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for Config {
+    fn deref_mut(&mut self) -> &mut Settings {
+        &mut self.0
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,38 +82,15 @@ impl Config {
                 }
             }
         }
-        let mut c = Config {
+        let mut c = Config(Settings {
             file: file.to_owned(),
             all,
-        };
+        });
         crate::launcher::cutout::settle(&mut c, cut);
         c
     }
 
     /// Writes only these keys over what is in the file now: another program may have changed the rest.
-    pub fn save(&self, keys: &[&str]) -> std::io::Result<()> {
-        let mut now: Map<String, Value> = match std::fs::read(&self.file) {
-            // Never replace a file we can't read with a nearly empty one.
-            Ok(d) => serde_json::from_slice(&d)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Map::new(),
-            Err(e) => return Err(e),
-        };
-        for k in keys {
-            now.insert((*k).into(), self.all[*k].clone());
-        }
-        if let Some(d) = self.file.parent() {
-            std::fs::create_dir_all(d)?;
-        }
-        let tmp = self.file.with_extension("json.new");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&now)?)?;
-        std::fs::rename(tmp, &self.file)
-    }
-
-    /// The folder everything is kept in.
-    pub fn dir(&self) -> &Path {
-        self.file.parent().unwrap_or(Path::new("."))
-    }
-
     /// Whether a setting changes anything that is drawn.
     pub fn shows(key: &str) -> bool {
         const UNSEEN: [&str; 21] = [
@@ -133,15 +120,8 @@ impl Config {
     }
     /// Everything as it was at first. Returns what there is to save.
     pub fn reset(&mut self) -> Vec<&'static str> {
-        static ALL: std::sync::OnceLock<Map<String, Value>> = std::sync::OnceLock::new();
-        let all = ALL.get_or_init(defaults);
-        let met = self.on("setupDone");
-        self.all.extend(all.clone());
-        self.all.insert("setupDone".into(), met.into());
-        crate::launcher::cutout::settle(self, false);
-        all.keys().map(String::as_str).collect()
+        reset(self)
     }
-
     /// Only changes to painted content invalidate cached home layers.
     pub fn redraw_needed(&self, next: &Self) -> bool {
         defaults()
@@ -152,27 +132,6 @@ impl Config {
             || self.all.get("tiles") != next.all.get("tiles")
     }
 
-    pub fn on(&self, k: &str) -> bool {
-        self.all[k].as_bool().unwrap_or(false)
-    }
-    pub fn int(&self, k: &str, lo: i64, hi: i64) -> i32 {
-        self.all[k]
-            .as_f64()
-            .unwrap_or(lo as f64)
-            .clamp(lo as f64, hi as f64) as i32
-    }
-    pub fn num(&self, k: &str) -> f32 {
-        self.all[k].as_f64().unwrap_or(0.0) as f32
-    }
-    pub fn str(&self, k: &str) -> &str {
-        self.all[k].as_str().unwrap_or("")
-    }
-    pub fn list(&self, k: &str) -> Vec<String> {
-        strings(&self.all[k])
-    }
-    pub fn seed(&self) -> u32 {
-        u32::from_str_radix(self.str("seed").trim_start_matches('#'), 16).unwrap_or(0x4285f4)
-    }
     pub fn place(&self, id: &str) -> Option<Place> {
         let p = self.all["homeAt"].get(id)?;
         let n = |k| p.get(k).and_then(Value::as_u64).map(|v| v as usize);
@@ -384,4 +343,15 @@ fn page_navigation_preserves_home_cache() {
     assert!(!old.redraw_needed(&new));
     new.all.insert("labels".into(), false.into());
     assert!(old.redraw_needed(&new));
+}
+
+/// Everything back as it was, except that the setup was done.
+pub fn reset(cfg: &mut Settings) -> Vec<&'static str> {
+    static ALL: std::sync::OnceLock<Map<String, Value>> = std::sync::OnceLock::new();
+    let all = ALL.get_or_init(defaults);
+    let met = cfg.on("setupDone");
+    cfg.all.extend(all.clone());
+    cfg.all.insert("setupDone".into(), met.into());
+    crate::launcher::cutout::settle(cfg, false);
+    all.keys().map(String::as_str).collect()
 }

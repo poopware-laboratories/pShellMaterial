@@ -2,7 +2,6 @@
 //! The icons of installed apps and the device's logo; glyphs and plates come from pshell-kit.
 
 use crate::apps::App;
-use crate::config::Config;
 use crate::draw::surface::Surface;
 use crate::draw::theme::Theme;
 use std::path::{Path, PathBuf};
@@ -102,7 +101,7 @@ fn themed(name: &str, theme: &str) -> Option<PathBuf> {
 }
 
 /// What an app's icon looks like: the same rules as the Qt shell.
-pub fn face(app: &App, cfg: &Config, th: &Theme, px: i32) -> Surface {
+pub fn face(app: &App, cfg: &crate::config::Settings, th: &Theme, px: i32) -> Surface {
     let shape = cfg.str("iconShape");
     let pick = cfg.all["icons"].get(&app.id);
     let picked = |k: &str| {

@@ -348,12 +348,7 @@ pub fn wallpapers() -> Vec<std::path::PathBuf> {
     all
 }
 
-fn mix(a: u32, b: u32, t: f32) -> u32 {
-    [16, 8, 0].iter().fold(0, |o, s| {
-        let (x, y) = ((a >> s & 255) as f32, (b >> s & 255) as f32);
-        o | ((x + (y - x) * t) as u32) << s
-    })
-}
+use pshell_kit::pen::mix;
 
 impl Launcher {
     pub fn new(w: i32, h: i32, k: f32, cfg: Config, apps: Vec<App>) -> Result<Launcher, String> {
@@ -526,7 +521,7 @@ impl Launcher {
         self.lock_changed();
     }
 
-    fn dims(w: i32, h: i32, k: f32, cfg: &Config, turn: u8) -> Dims {
+    fn dims(w: i32, h: i32, k: f32, cfg: &crate::config::Settings, turn: u8) -> Dims {
         let px = |v: f32| (v * k).round() as i32;
         let wide = w > px(700.0);
         // A tablet: room both ways, so larger icons in fewer, wider columns.

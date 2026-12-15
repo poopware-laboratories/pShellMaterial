@@ -4,7 +4,6 @@
 //! Saved sizes are for a screen 412 wide and grow with the real one. So one set of numbers fits a phone at
 //! any resolution and any scale.
 
-use crate::config::Config;
 
 /// Screen cutouts by phone: name, shape, middle (part of the width), distance from the top, width, height.
 ///
@@ -55,7 +54,7 @@ fn by_name(name: &str) -> Option<usize> {
     .map(|n| n.1)
 }
 
-pub fn choose(cfg: &mut Config, i: usize) {
+pub fn choose(cfg: &mut crate::config::Settings, i: usize) {
     let (_, shape, size) = PHONES[i];
     cfg.all.insert("cutout".into(), shape.into());
     for (k, v) in KEYS.iter().zip(size) {
@@ -63,7 +62,7 @@ pub fn choose(cfg: &mut Config, i: usize) {
             .insert((*k).into(), ((v as f64 * 1000.0).round() / 1000.0).into());
     }
 }
-pub fn chosen(cfg: &Config) -> Option<usize> {
+pub fn chosen(cfg: &crate::config::Settings) -> Option<usize> {
     let shape = cfg.str("cutout");
     PHONES.iter().position(|(_, s, v)| {
         *s == shape
@@ -75,7 +74,7 @@ pub fn chosen(cfg: &Config) -> Option<usize> {
     })
 }
 /// After reading the settings: `saved` is whether they say anything about a cutout.
-pub fn settle(cfg: &mut Config, saved: bool) {
+pub fn settle(cfg: &mut crate::config::Settings, saved: bool) {
     if !saved {
         if let Some(i) = device() {
             choose(cfg, i);
@@ -102,7 +101,7 @@ pub struct Cut {
     pub hangs: bool,
 }
 
-pub fn of(cfg: &Config, w: i32, h: i32) -> Option<Cut> {
+pub fn of(cfg: &crate::config::Settings, w: i32, h: i32) -> Option<Cut> {
     if cfg.str("cutout") == "none" {
         return None;
     }
@@ -120,14 +119,14 @@ pub fn of(cfg: &Config, w: i32, h: i32) -> Option<Cut> {
 
 /// How much of the side a notch takes when the device lies on its side. A hole takes nothing: only the status
 /// bar makes room for it.
-pub fn depth(cfg: &Config, w: i32, h: i32) -> i32 {
+pub fn depth(cfg: &crate::config::Settings, w: i32, h: i32) -> i32 {
     of(cfg, w, h).filter(|c| c.hangs).map_or(0, |c| {
         (c.y + c.h + 6.0 * w.min(h) as f32 / 412.0).ceil() as i32
     })
 }
 
 /// The status bar of a device on its side, `w` x `h` then, after `turn` quarter turns clockwise.
-pub fn side_bar(cfg: &Config, w: i32, h: i32, turn: u8, pad: i32, k: f32) -> Bar {
+pub fn side_bar(cfg: &crate::config::Settings, w: i32, h: i32, turn: u8, pad: i32, k: f32) -> Bar {
     let mut b = bar(None, w, pad, k);
     let Some(c) = of(cfg, h, w).filter(|c| !c.hangs) else {
         return b;
@@ -226,7 +225,7 @@ mod tests {
 
     #[test]
     fn s10_plus_as_lineageos_has_it() {
-        let mut c = Config::load(Path::new("/nonexistent"));
+        let mut c = crate::config::Config::load(Path::new("/nonexistent"));
         for (name, i, w, h, left, height) in [
             ("samsung,beyond2lte", 1, 1440, 3040, 1440 - 326, 142),
             ("SM-G973F", 2, 1440, 3040, 1440 - 203, 149),
@@ -251,7 +250,7 @@ mod tests {
 
     #[test]
     fn old_settings_are_put_right() {
-        let mut c = Config::load(Path::new("/nonexistent"));
+        let mut c = crate::config::Config::load(Path::new("/nonexistent"));
         c.all.insert("cutout".into(), "hole".into());
         for (k, v) in KEYS.iter().zip(OLD[0].0) {
             c.all.insert((*k).into(), v.into());
