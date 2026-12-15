@@ -604,7 +604,9 @@ impl Prefs {
                 Seeds => {
                     let now = c.seed();
                     let one = |(n, (name, s)): (usize, &(&str, u32))| {
-                        let t = Theme::new(*s, c.on("dark"), c.str("style"));
+                        // The colour its name says. Styles such as Expressive turn the hue on the way to
+                        // the theme, which made Blue look green here.
+                        let t = Theme::new(*s, c.on("dark"), "tonal");
                         Cell {
                             pic: Some(dot(t.primary, cx.k)),
                             label: name.to_string(),
