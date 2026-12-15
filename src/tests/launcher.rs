@@ -149,9 +149,10 @@ fn moving_draws_nothing() {
         a.swipe((2.0, h * 0.3), (2.0, h * 0.9));
         a.wait(1.0);
         assert_eq!(a.l.sheet.x, 0.0);
-        // Except the list's own status bar, when it arrives and when it leaves.
+        // Except the list's own status bar, when it arrives and when it leaves, and the small arrow above the
+        // dock as it bends.
         assert!(
-            a.l.redraws - n <= 2 * 28 * w as u64,
+            a.l.redraws - n <= 2 * 28 * w as u64 + 40 * 32 * 16,
             "something was drawn while it only had to move"
         );
         let n = a.l.redraws;

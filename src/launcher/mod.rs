@@ -243,6 +243,9 @@ pub struct Launcher {
     wifi: bool,
     page: Spring,
     sheet: Spring,
+    /// The arrow above the dock: 1 points up, 0 is flat. And how it was last drawn, in tenths.
+    caret: Spring,
+    caret_drawn: i32,
     roll: Roll,
     letters: Vec<(char, i32)>,
     letter: Option<char>,
@@ -365,6 +368,8 @@ impl Launcher {
             wifi: false,
             page: Spring::new(0.0, 15.0, 0.5),
             sheet: Spring::new(0.0, 15.0, 0.5),
+            caret: Spring::new(1.0, 18.0, 0.01).bouncy(0.35),
+            caret_drawn: i32::MIN,
             roll: Roll::default(),
             letters: vec![],
             letter: None,
@@ -543,7 +548,7 @@ impl Launcher {
             } else {
                 122.0
             });
-        let dots = dock.y - px(12.0);
+        let dots = dock.y - px(30.0);
         let cols = if wide {
             (w - px(24.0)) / px(112.0)
         } else {
@@ -777,6 +782,8 @@ impl Launcher {
             self.text.draw(s, &hint, tx as f32, ty, 0xff00_0000 | dim);
         }
         self.draw_dots();
+        self.caret_drawn = i32::MIN;
+        self.draw_caret();
         self.draw_pill(Id::Base, h - self.nav(), ink);
         self.drew(Id::Base, Rect::new(0, 0, w, h));
     }
@@ -945,6 +952,40 @@ impl Launcher {
             self.text.draw_shaded(s, &day, x, y, ink, shade);
             self.text
                 .draw_shaded(s, &date, x, y + 24.0 * self.k, dim, shade);
+        }
+        self.drew(Id::Base, area);
+    }
+
+    /// The arrow that shows where the app list is, as in Trebuchet. Drawn again only when its bend changes.
+    fn draw_caret(&mut self) {
+        let q = (self.caret.x * 10.0).round() as i32;
+        if q == self.caret_drawn || self.d.search.h == 0 && self.d.dock.h == 0 {
+            return;
+        }
+        self.caret_drawn = q;
+        let (ink, _) = self.ink();
+        let size = self.px(32.0);
+        let area = Rect::new(
+            self.w / 2 - size / 2,
+            self.d.dock.y - self.px(18.0),
+            size,
+            size / 2,
+        );
+        self.wipe(area);
+        let rise = 14.0 * q as f32 / 10.0;
+        let (y0, y1) = (50.0 + rise / 2.0, 50.0 - rise / 2.0);
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M28 {y0:.1}L50 {y1:.1}L72 {y0:.1}" fill="none" stroke="#{:06x}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/></svg>"##,
+            ink & 0xff_ffff
+        );
+        if let Some(c) = icons::svg(svg.as_bytes(), size) {
+            self.layers[0].s.draw(
+                &c,
+                Rect::new(0, size / 4, size, area.h),
+                area.x,
+                area.y,
+                1.0,
+            );
         }
         self.drew(Id::Base, area);
     }
@@ -2204,6 +2245,13 @@ impl Launcher {
         }
         self.page.step(dt);
         self.sheet.step(dt);
+        // The arrow flattens while the app list comes up from below, and springs back when it goes.
+        let bend = 1.0 - (self.sheet.x / (self.h as f32 * 0.12)).clamp(0.0, 1.0);
+        if (self.caret.to - bend).abs() > 0.01 {
+            self.caret.go(bend, self.caret.v);
+        }
+        self.caret.step(dt);
+        self.draw_caret();
         self.zoom.step(dt);
         if self.grip != Grip::List {
             self.roll.step(dt);
@@ -2260,6 +2308,7 @@ impl Launcher {
             || self.flat.is_some() && !flat
             || self.page.moving()
             || self.sheet.moving()
+            || self.caret.moving()
             || self.zoom.moving()
             || self.roll.moving()
             || matches!(self.grip, Grip::Pressed | Grip::Carry)
@@ -2423,7 +2472,9 @@ impl Launcher {
         {
             out.retain(|p| p.id != Id::Thumb);
             // The upper two layers may not overlap unless one is solid.
-            let clear = out.last().is_none_or(|p| self.solid(p.id) || p.to.clip(&l.to).empty());
+            let clear = out
+                .last()
+                .is_none_or(|p| self.solid(p.id) || p.to.clip(&l.to).empty());
             if out.len() < 3 && clear {
                 out.push(l);
             }

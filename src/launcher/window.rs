@@ -655,8 +655,8 @@ impl Launcher {
         let to = place.map_or((w / 2.0, h * 0.45), |r| r.middle());
         a.leaving = true;
         a.face = face;
-        a.x = Spring::new(a.x.x, 12.5, 0.5);
-        a.y = Spring::new(a.y.x, 12.5, 0.5);
+        a.x = Spring::new(a.x.x, 12.5, 0.5).bouncy(0.72);
+        a.y = Spring::new(a.y.x, 12.5, 0.5).bouncy(0.72);
         a.z = Spring::new(a.z.x, 13.5, 0.004);
         a.x.go(to.0, vx.clamp(-4.0 * w, 4.0 * w));
         a.y.go(to.1, vy.clamp(-4.0 * h, 4.0 * h));

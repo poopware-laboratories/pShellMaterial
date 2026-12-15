@@ -144,8 +144,8 @@ impl Launcher {
                 (c.x, c.y) = (c.x - self.recents.roll.x as i32, c.y + self.d.status);
                 let (cx, cy) = c.middle();
                 let mut s = [
-                    Spring::new(x, 16.0, 0.5),
-                    Spring::new(y, 16.0, 0.5),
+                    Spring::new(x, 16.0, 0.5).bouncy(0.75),
+                    Spring::new(y, 16.0, 0.5).bouncy(0.75),
                     Spring::new(z, 16.0, 0.002),
                 ];
                 for (s, to) in s.iter_mut().zip([cx, cy, self.card_z(c)]) {

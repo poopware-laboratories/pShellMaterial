@@ -14,7 +14,8 @@ pub fn scale() -> f32 {
     SLOWER.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0
 }
 
-/// A spring that stops without swinging past its target.
+/// A spring. Made with `new`, it stops without swinging past its target; `bouncy` lets it, as Material 3
+/// Expressive does.
 #[derive(Clone, Copy, Debug)]
 pub struct Spring {
     pub x: f32,
@@ -22,6 +23,8 @@ pub struct Spring {
     pub to: f32,
     speed: f32,
     near: f32,
+    /// The damping ratio: 1 doesn't swing past, less does.
+    damping: f32,
 }
 
 impl Spring {
@@ -33,7 +36,13 @@ impl Spring {
             to: x,
             speed,
             near,
+            damping: 1.0,
         }
+    }
+    /// Swings past its target and back. Material 3 Expressive uses 0.6 to 0.8.
+    pub const fn bouncy(mut self, damping: f32) -> Self {
+        self.damping = damping;
+        self
     }
     pub fn jump(&mut self, x: f32) {
         (self.x, self.to, self.v) = (x, x, 0.0);
@@ -54,10 +63,19 @@ impl Spring {
         }
         let dt = dt * 100.0 / slower as f32;
         let (a, w) = (self.x - self.to, self.speed);
-        let b = self.v + w * a;
-        let e = (-w * dt).exp();
-        self.x = self.to + (a + b * dt) * e;
-        self.v = (b - w * (a + b * dt)) * e;
+        if self.damping < 1.0 {
+            let z = self.damping;
+            let wd = w * (1.0 - z * z).sqrt();
+            let b = (self.v + z * w * a) / wd;
+            let (e, c, s) = ((-z * w * dt).exp(), (wd * dt).cos(), (wd * dt).sin());
+            self.x = self.to + e * (a * c + b * s);
+            self.v = e * (-z * w * (a * c + b * s) + wd * (b * c - a * s));
+        } else {
+            let b = self.v + w * a;
+            let e = (-w * dt).exp();
+            self.x = self.to + (a + b * dt) * e;
+            self.v = (b - w * (a + b * dt)) * e;
+        }
         if (self.x - self.to).abs() < self.near && self.v.abs() < self.near * 20.0 {
             self.jump(self.to);
         }
@@ -99,6 +117,7 @@ impl Roll {
                 to,
                 speed: 16.0,
                 near: 0.5,
+                damping: 1.0,
             };
             s.step(dt);
             (self.x, self.v) = (s.x, s.v);
