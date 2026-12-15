@@ -36,7 +36,7 @@ add yourself to the `video` and `input` groups, and start it with greetd. Packag
 | Fedora | ✓ (Poopterm: build it) | – | ✓ |
 | NixOS (flake) | ✓ | – | ✓ |
 
-Releases up to 26.12.0 are the older shell in Python and Qt.
+Releases up to 26.12.0 are the older shell in Python and Qt, kept on the [python-shell](https://github.com/poopware-laboratories/pShellMaterial/tree/python-shell) branch. It has a desktop mode this one does not yet.
 
 ## What's in it
 
