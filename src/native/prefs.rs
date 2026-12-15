@@ -629,6 +629,13 @@ impl Prefs {
                         msg: Some((PAPER, -1)),
                         ..Default::default()
                     }];
+                    // Any picture: Gallery opens, where one becomes the wallpaper.
+                    list.push(Cell {
+                        glyph: "add",
+                        label: "From Gallery".into(),
+                        msg: Some((PAPER, -2)),
+                        ..Default::default()
+                    });
                     list.extend(self.papers.iter().enumerate().map(|(n, p)| Cell {
                         glyph: "image",
                         pic: self.small.get(p),
@@ -1344,6 +1351,7 @@ impl App for Prefs {
                 }
             }
             SEED => self.set("seed", format!("#{:06x}", SEEDS[at].1), cx),
+            PAPER if n == -2 => cx.out.push(Out::Go("gallery", String::new())),
             PAPER => {
                 let v = if n < 0 {
                     "bloom".into()

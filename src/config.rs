@@ -203,6 +203,17 @@ impl Config {
             self.all.insert("home".into(), json!(h));
         }
     }
+    pub fn add_dock(&mut self, id: &str) {
+        let mut d = self.list("dock");
+        if !d.iter().any(|a| a == id) {
+            d.push(id.into());
+            self.all.insert("dock".into(), json!(d));
+        }
+    }
+    pub fn remove_dock(&mut self, id: &str) {
+        let d: Vec<_> = self.list("dock").into_iter().filter(|a| a != id).collect();
+        self.all.insert("dock".into(), json!(d));
+    }
     pub fn remove_home(&mut self, id: &str) {
         let h: Vec<_> = self.list("home").into_iter().filter(|a| a != id).collect();
         self.all.insert("home".into(), json!(h));

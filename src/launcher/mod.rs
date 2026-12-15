@@ -163,6 +163,8 @@ enum Do {
     AddHome(String),
     Remove(String),
     OutOfFolder(String, String),
+    ToDock(String),
+    OutOfDock(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1550,6 +1552,14 @@ impl Launcher {
             Do::AllApps => self.sheet.go(self.h as f32, 0.0),
             Do::Recent => self.open_recents(),
             Do::Open(id) => self.launch(&id),
+            Do::ToDock(id) => {
+                self.cfg.add_dock(&id);
+                self.docked();
+            }
+            Do::OutOfDock(id) => {
+                self.cfg.remove_dock(&id);
+                self.docked();
+            }
             Do::AddHome(id) => {
                 self.pin_places();
                 self.cfg.add_home(&id);
@@ -1572,6 +1582,20 @@ impl Launcher {
     fn pin_places(&mut self) {
         let p = self.placed.clone();
         self.cfg.set_places(&p);
+    }
+
+    /// The dock changed: lay everything out again, since its icons share the room.
+    fn docked(&mut self) {
+        self.arrange();
+        self.draw_base();
+        self.draw_pages();
+        self.actions.push(Action::Save(vec!["dock"]));
+    }
+
+    /// Whether another app fits in the dock.
+    fn dock_room(&self, id: &str) -> bool {
+        let d = self.dock();
+        d.len() < 5 && !d.iter().any(|a| a == id)
     }
 
     fn rearranged(&mut self) {
@@ -2120,6 +2144,9 @@ impl Launcher {
                 if !id.starts_with("folder-") {
                     m.push(("Change icon", "edit", Do::Settings("Icons")));
                 }
+                if !id.starts_with("folder-") && self.dock_room(&id) {
+                    m.push(("Add to dock", "add", Do::ToDock(id.clone())));
+                }
                 m.push(("Remove from home screen", "close", Do::Remove(id)));
                 self.menu(m, r);
                 self.grip = Grip::Held;
@@ -2127,17 +2154,20 @@ impl Launcher {
             (Over::None, Hit::Drawer(id)) => {
                 let on_home = self.cfg.list("home").contains(&id);
                 let mut m = vec![("Change icon", "edit", Do::Settings("Icons"))];
+                if self.dock_room(&id) {
+                    m.push(("Add to dock", "add", Do::ToDock(id.clone())));
+                }
                 if !on_home {
                     m.push(("Add to home screen", "home", Do::AddHome(id)));
                 }
                 self.menu(m, r);
                 self.grip = Grip::Held;
             }
-            (Over::None, Hit::Dock(_)) => {
+            (Over::None, Hit::Dock(id)) => {
                 self.menu(
                     vec![
                         ("Change icon", "edit", Do::Settings("Icons")),
-                        ("Home settings", "settings", Do::Settings("Home")),
+                        ("Remove from dock", "close", Do::OutOfDock(id)),
                     ],
                     r,
                 );

@@ -1663,3 +1663,19 @@ fn recents_from_home() {
         assert!(a.l.recents.on, "a tap on the bar");
     }
 }
+
+#[test]
+fn the_dock_takes_and_gives_back_apps() {
+    let mut a = launcher(1080, 2280, 6, &[]);
+    a.wait(1.0);
+    let before = a.l.dock();
+    assert!(a.l.dock_room("x0"));
+    a.l.run(Do::ToDock("x0".into()));
+    a.wait(1.0);
+    assert_eq!(a.l.dock().last().map(String::as_str), Some("x0"));
+    assert!(a.l.actions().contains(&Action::Save(vec!["dock"])));
+    assert!(!a.l.dock_room("x0"));
+    a.l.run(Do::OutOfDock("x0".into()));
+    a.wait(1.0);
+    assert_eq!(a.l.dock(), before);
+}
