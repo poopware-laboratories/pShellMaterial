@@ -2422,7 +2422,9 @@ impl Launcher {
             && !out.iter().any(|p| matches!(p.id, Id::Pages | Id::Over))
         {
             out.retain(|p| p.id != Id::Thumb);
-            if out.len() < 3 {
+            // The upper two layers may not overlap unless one is solid.
+            let clear = out.last().is_none_or(|p| self.solid(p.id) || p.to.clip(&l.to).empty());
+            if out.len() < 3 && clear {
                 out.push(l);
             }
         }
