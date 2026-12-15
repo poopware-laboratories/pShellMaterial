@@ -11,6 +11,8 @@ pub enum Key {
     Shift,
     Symbols,
     Hide,
+    /// To the page of emoji.
+    Emoji,
 }
 
 /// The kernel's codes of the keys that write something, on an American keyboard.
@@ -121,6 +123,9 @@ fn others(c: char) -> &'static str {
     }
 }
 
+/// The emoji page: faces, hands, hearts and a few things, as the keyboards of phones start with.
+const EMOJI: [&str; 3] = ["😀😂🥲😊😍😘😎🤔", "😭😡👍👎👏🙏💪👋", "💙💚💛🔥🎉🎂🍕🐶"];
+
 const PAGES: [[&str; 3]; 3] = [
     ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
     ["1234567890", "@#$%&-+()", "*\"':;!?"],
@@ -180,7 +185,30 @@ impl Launcher {
             put(3, &mut 2.5, 2.5, Key::Char('0'));
             put(3, &mut 7.5, 2.5, Key::Enter);
         }
-        for (i, l) in PAGES[self.keys.page].iter().enumerate().filter(|_| !digits) {
+        let emoji = !digits && self.keys.page == 3;
+        if emoji {
+            for (i, l) in EMOJI.iter().enumerate() {
+                let mut at = 0.0;
+                for c in l.chars() {
+                    put(i as i32, &mut at, 1.25, Key::Char(c));
+                }
+            }
+            let mut at = 0.0;
+            for (wide, k) in [
+                (1.5, Key::Symbols),
+                (5.5, Key::Char(' ')),
+                (1.5, Key::Back),
+                (1.5, Key::Enter),
+            ] {
+                put(3, &mut at, wide, k);
+            }
+        }
+        let faces = self.text.has_emoji();
+        for (i, l) in PAGES[self.keys.page.min(2)]
+            .iter()
+            .enumerate()
+            .filter(|_| !digits && !emoji)
+        {
             let mut at = [0.0, 0.5, 1.5][i];
             if i == 2 {
                 put(2, &mut 0.0, 1.5, Key::Shift);
@@ -193,8 +221,19 @@ impl Launcher {
             }
         }
         let mut at = 0.0;
-        for (wide, k) in if digits {
+        for (wide, k) in if digits || emoji {
             vec![]
+        } else if faces {
+            // Room for the emoji key: a shorter space bar.
+            vec![
+                (1.5, Key::Symbols),
+                (1.0, Key::Emoji),
+                (1.0, Key::Hide),
+                (1.0, Key::Char(',')),
+                (3.0, Key::Char(' ')),
+                (1.0, Key::Char('.')),
+                (1.5, Key::Enter),
+            ]
         } else {
             vec![
                 (1.5, Key::Symbols),
@@ -280,6 +319,7 @@ impl Launcher {
             Key::Shift => (if self.keys.page == 1 { "=\\<" } else { "?123" }.into(), ""),
             Key::Back => (String::new(), "backspace"),
             Key::Hide => (String::new(), "keyboard_hide"),
+            Key::Emoji => (String::new(), "insert_emoticon"),
             Key::Enter => (
                 String::new(),
                 if self.keys.to == Typing::Search {
@@ -303,7 +343,8 @@ impl Launcher {
         }
         if !word.is_empty() {
             // Pressed, the letter grows, so that it shows past the thumb.
-            let size = if plain && pressed {
+            let picture = word.chars().next().is_some_and(|c| c as u32 >= 0x1F000);
+            let size = if plain && (pressed || picture) {
                 27.0
             } else if plain {
                 21.0
@@ -541,6 +582,10 @@ impl Launcher {
                 self.draw_keys();
             }
             Key::Hide => self.hide_keys(false),
+            Key::Emoji => {
+                self.keys.page = 3;
+                self.draw_keys();
+            }
             Key::Char(c) => {
                 let c = self.cased(c);
                 self.typed(Key::Char(c));

@@ -74,7 +74,8 @@ is missing:
 | Hold the power button | Lock, sleep, switch user, restart, power off |
 
 On the touch keyboard, hold a letter for its accents; the top row also gives its numbers. A PIN
-gets a number pad. Real keyboards work too, with the American layout for now. The key with the
+gets a number pad, and with an emoji font installed, such as Noto Color Emoji, which the packages
+suggest, there is a page of emoji and they show in colour everywhere. Real keyboards work too, with the American layout for now. The key with the
 logo goes home.
 
 **First start.** A short setup asks about Wi-Fi, colours, gestures and the lock. Every step can be

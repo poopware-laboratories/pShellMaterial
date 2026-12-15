@@ -16,6 +16,7 @@ optdepends=('networkmanager: Wi-Fi'
 	'fprintd: fingerprint unlock'
 	'qt6ct: theme Qt Widgets apps'
 	'inter-font: the font the shell prefers'
+	'noto-fonts-emoji: emoji, in colour'
 	'pipewire-pulse: sound in Android apps'
 	'waydroid: Android apps')
 backup=('etc/pam.d/pshellmaterial')

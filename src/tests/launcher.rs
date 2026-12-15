@@ -1792,3 +1792,31 @@ fn holding_a_letter_offers_its_accents() {
     assert_eq!(a.l.query, "eè");
     assert!(a.l.keys.alts.is_none());
 }
+
+#[test]
+fn the_keyboard_has_a_page_of_emoji() {
+    let mut a = launcher(412, 892, 0, &[]);
+    a.swipe((206.0, 892.0 * 0.55), (206.0, 892.0 * 0.1));
+    a.wait(1.);
+    a.l.show_keys(Typing::Search);
+    a.wait(1.);
+    let found = a.l.keys.list.iter().any(|k| k.1 == Key::Emoji);
+    // Only where an emoji font is installed, as Noto Color Emoji.
+    assert_eq!(found, a.l.text.has_emoji());
+    if !found {
+        return;
+    }
+    let top = a.l.h as f32 - a.l.keys.up.x;
+    let mut tap = |a: &mut Hand, k: Key| {
+        let r = a.l.keys.list.iter().find(|x| x.1 == k).unwrap().0;
+        a.press(
+            r.x as f32 + r.w as f32 / 2.0,
+            top + r.y as f32 + r.h as f32 / 2.0,
+        );
+    };
+    tap(&mut a, Key::Emoji);
+    tap(&mut a, Key::Char('😀'));
+    tap(&mut a, Key::Symbols);
+    tap(&mut a, Key::Char('a'));
+    assert_eq!(a.l.query, "😀a");
+}

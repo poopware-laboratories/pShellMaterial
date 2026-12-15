@@ -1,4 +1,4 @@
-{ lib, rustPlatform, dbus, inter, makeWrapper }:
+{ lib, rustPlatform, dbus, inter, noto-fonts-color-emoji, makeWrapper }:
 rustPlatform.buildRustPackage {
   pname = "pshellmaterial";
   version = "26.12.1";
@@ -14,7 +14,8 @@ rustPlatform.buildRustPackage {
   '';
   postFixup = ''
     wrapProgram $out/bin/pshellmaterial --prefix PATH : ${lib.makeBinPath [ dbus ]} \
-      --set-default PSHELL_FONTS ${inter}/share/fonts --set-default PSHELL_WALLPAPERS $out/share/pshellmaterial/wallpapers
+      --set-default PSHELL_FONTS ${inter}/share/fonts --set-default PSHELL_WALLPAPERS $out/share/pshellmaterial/wallpapers \
+      --set-default PSHELL_EMOJI ${noto-fonts-color-emoji}/share/fonts/noto/NotoColorEmoji.ttf
     wrapProgram $out/bin/pshellmaterial-session --prefix PATH : ${lib.makeBinPath [ dbus ]}
   '';
   passthru.providedSessions = [ "pshellmaterial" ];
