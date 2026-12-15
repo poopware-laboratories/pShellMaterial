@@ -47,7 +47,7 @@ PROTOCOLS = [("The Wayland protocol", "MIT", "wayland-server", "wayland.xml"),
              ("Wayland's xdg-shell", "MIT", "wayland-protocols", "protocols/stable/xdg-shell/xdg-shell.xml"),
              ("Wayland's xdg-decoration", "MIT", "wayland-protocols", "protocols/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml"),
              ("Wayland's text-input, version 3", "HPND-sell-variant", "wayland-protocols", "protocols/unstable/text-input/text-input-unstable-v3.xml"),
-             ("Wayland's text-input, version 2", "HPND-sell-variant", None, "protocols/text-input-unstable-v2.xml")]
+             ("Wayland's text-input, version 2", "HPND-sell-variant", None, "data/protocols/text-input-unstable-v2.xml")]
 
 
 def libraries():
@@ -95,7 +95,7 @@ def text(package, licences):
     out += [f for f in files if re.search("NOTICE|COPYRIGHT", os.path.basename(f).upper())]
     if not out:
         # Some libraries name their licence without its text: then the licence's own text, from here.
-        given = {"MIT": MIT, "MPL-2.0": open(os.path.join(os.path.dirname(__file__), "MPL-2.0.txt"), encoding="utf-8").read().strip()}
+        given = {"MIT": MIT, "MPL-2.0": open(os.path.join(os.path.dirname(__file__), "..", "LICENSES", "MPL-2.0.txt"), encoding="utf-8").read().strip()}
         if len(licences) != 1 or licences[0] not in given:
             sys.exit(f"{package['name']} ships no licence text")
         return "Copyright (c) " + ", ".join(re.sub(r"\s*<.*?>", "", a) for a in package["authors"]) + "\n\n" + given[licences[0]]

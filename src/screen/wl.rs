@@ -66,10 +66,10 @@ mod text2 {
     use wayland_server::protocol::*;
     pub mod __interfaces {
         use wayland_server::protocol::__interfaces::*;
-        wayland_scanner::generate_interfaces!("protocols/text-input-unstable-v2.xml");
+        wayland_scanner::generate_interfaces!("data/protocols/text-input-unstable-v2.xml");
     }
     use self::__interfaces::*;
-    wayland_scanner::generate_server_code!("protocols/text-input-unstable-v2.xml");
+    wayland_scanner::generate_server_code!("data/protocols/text-input-unstable-v2.xml");
 }
 use text2::{
     zwp_text_input_manager_v2::{self, ZwpTextInputManagerV2},
