@@ -414,11 +414,13 @@ impl Launcher {
                 self.dirty(m);
             }
             Part::Menu(i) => {
-                if let Some(a) = self.apps.get(i).cloned() {
+                if let Some(mut a) = self.apps.get(i).cloned() {
                     if crate::native::make(&a.id).is_some() {
                         // One of ours: it fills the screen until the key with the logo is pressed.
                         self.launch_from(&a.id, Rect::new(x as i32, y as i32, 1, 1));
                     } else {
+                        // The theme, the terminal's colours and the language, as on a phone.
+                        a.env = self.app_env(&a.id);
                         self.actions.push(Action::Launch(a));
                     }
                 }
@@ -927,6 +929,34 @@ mod tests {
         l.desk_button(LEFT, true);
         assert!(!l.desk.menu);
         assert!(matches!(l.actions.last(), Some(Action::Launch(_))));
+    }
+
+    #[test]
+    fn apps_from_the_menu_get_the_terminals_theme() {
+        let mut l = desk();
+        l.apps.insert(
+            0,
+            crate::apps::App {
+                id: "poopterm".into(),
+                name: "Terminal".into(),
+                icon: String::new(),
+                glyph: String::new(),
+                color: None,
+                argv: vec!["poopterm".into()],
+                env: vec![],
+            },
+        );
+        let s = l.start_rect().middle();
+        l.desk_move(s.0, s.1);
+        l.desk_button(LEFT, true);
+        l.desk_button(LEFT, false);
+        let r = l.menu_row(0).middle();
+        l.desk_move(r.0, r.1);
+        l.desk_button(LEFT, true);
+        let Some(Action::Launch(a)) = l.actions.last() else {
+            panic!("nothing was started");
+        };
+        assert!(a.env.iter().any(|(k, _)| *k == "POOPTERM_CONFIG"));
     }
 
     #[test]

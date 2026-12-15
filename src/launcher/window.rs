@@ -243,7 +243,7 @@ impl Launcher {
     }
 
     /// What a program should know about the settings here.
-    fn app_env(&self, id: &str) -> Vec<(&'static str, String)> {
+    pub(super) fn app_env(&self, id: &str) -> Vec<(&'static str, String)> {
         let mut out = vec![];
         let lang = self.cfg.str("language");
         if self.cfg.on("themeApps") {
@@ -291,6 +291,10 @@ impl Launcher {
 
     /// The status bar above the app and the strip below it.
     pub(super) fn draw_frame(&mut self) {
+        // The desktop fills the whole screen itself.
+        if self.desk.on && self.window.is_none() {
+            return;
+        }
         if (
             self.layers[Id::App as usize].s.w,
             self.layers[Id::App as usize].s.h,
