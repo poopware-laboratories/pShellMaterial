@@ -87,6 +87,9 @@ A picture also gives the theme its main colour; choose a seed colour after it to
 and settle, as in Material 3 Expressive. The arrow above the dock flattens as the app drawer is
 pulled up.
 
+**Blur.** The app drawer blurs the home screen behind it. Settings > Display > Blur turns it off. It
+starts off on devices with less than 2 GB of memory or without vector instructions, such as the Xoom.
+
 **Size.** High-density screens get a fitting scale by themselves. `PSHELLMATERIAL_SCALE=2` in
 `/etc/environment` sets another one.
 
@@ -103,7 +106,9 @@ S10 sizes are the ones LineageOS uses for these phones, the others are estimates
 the cutout" and move it until the line surrounds your camera.
 
 **Terminal.** [Poopterm](https://github.com/poopware-laboratories/poopterm), with your colours.
-Settings > Terminal installs and updates it, and can undo an update.
+Settings > Terminal installs and updates it, and can undo an update. It takes the newest release
+that has a package for your processor, and needs no `dpkg`. Poopterm has no ARM releases yet: until
+it does, build it from its source, for example with its `packaging/arch/PKGBUILD` on Arch.
 
 **Other apps' colours.** Settings > Wallpaper and colour > "Colour other apps too" writes themes for
 GTK 3, GTK 4 with libadwaita, qt5ct, qt6ct, Qt Quick and KDE apps. Files that were there are kept, and
@@ -156,7 +161,8 @@ On Linux, against a pretend modem, fingerprint reader and music player:
       FAKES=$PWD/tests/fakes.py cargo test with_ -- --ignored --test-threads=1'
 
 `vm/start` opens the test machine in a window and `vm/sync` puts your build into it. `vm/build.sh`
-makes its disk and says at the top what it needs.
+makes its disk and says at the top what it needs. In a virtual machine, a ring shows where the
+pointer is and fills while you press, as there is no finger to see.
 
 ### Release
 
@@ -166,7 +172,7 @@ The tag triggers package builds and publication. CI skips the install test for a
 
 ## Not tested yet
 
-- Any phone. It runs on one tablet, the Xoom.
+- Any phone. It runs on one tablet, the Xoom, and in Arch Linux ARM virtual machines.
 - A real modem, fingerprint reader and vibration motor: only stand-ins.
 - The Fedora, Arch, Alpine and Nix packages on a real device.
 
