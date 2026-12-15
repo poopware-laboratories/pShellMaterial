@@ -515,6 +515,16 @@ fn random_fingers() {
         }
         a.l.finger(what, id, rnd(1280) as f32, y, a.t);
         a.wait(rnd(8) as f64 * 0.05);
+        // When an app has the keyboard, a key now and then: random places rarely land on one.
+        if a.l.keys.to == Typing::App && a.l.keys.up.x >= a.l.keys_height() as f32 {
+            let n = a.l.keys.list.len() as u64;
+            let r = a.l.keys.list[rnd(n) as usize].0;
+            let top = a.l.h as f32 - a.l.keys.up.x;
+            a.press(
+                r.x as f32 + r.w as f32 / 2.0,
+                top + r.y as f32 + r.h as f32 / 2.0,
+            );
+        }
         if i % 97 == 0
             && let Some(id) = a.l.front().map(String::from)
         {
@@ -1807,7 +1817,7 @@ fn the_keyboard_has_a_page_of_emoji() {
         return;
     }
     let top = a.l.h as f32 - a.l.keys.up.x;
-    let mut tap = |a: &mut Hand, k: Key| {
+    let tap = |a: &mut Hand, k: Key| {
         let r = a.l.keys.list.iter().find(|x| x.1 == k).unwrap().0;
         a.press(
             r.x as f32 + r.w as f32 / 2.0,
