@@ -369,6 +369,7 @@ pub mod agenda;
 mod calendar;
 mod files;
 mod gallery;
+mod music;
 mod notes;
 mod phone;
 pub mod pictures;
@@ -394,6 +395,7 @@ pub fn make(id: &str) -> Option<(&'static str, Box<dyn App>)> {
         "prefs" => ("@prefs", Box::<prefs::Prefs>::default()),
         "setup" => ("@setup", Box::<setup::Setup>::default()),
         "notes" => ("@notes", Box::<notes::Notes>::default()),
+        "music" => ("@music", Box::<music::Music>::default()),
         _ => return None,
     })
 }

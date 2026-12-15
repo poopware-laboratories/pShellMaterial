@@ -682,6 +682,22 @@ fn battery() -> Option<(u8, bool)> {
 }
 
 /// Whether a wireless card is connected.
+/// What the Music app plays, for the shade, while it has a song.
+fn ours() -> Option<crate::launcher::Media> {
+    use crate::services::player;
+    if !player::started() {
+        return None;
+    }
+    let s = player::state();
+    let song = s.song()?;
+    Some(crate::launcher::Media {
+        title: song.title.clone(),
+        artist: song.artist.clone(),
+        playing: s.playing,
+        art: None,
+    })
+}
+
 /// Bytes gone in and out of every network but the loopback, since the start.
 fn net_bytes() -> u64 {
     std::fs::read_to_string("/proc/net/dev")
@@ -818,6 +834,8 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     let (mut waiting, mut last, mut dirty) = (false, now(), true);
     let (mut minute, mut slow) = (0.0, 0.0);
     let mut net: Option<(u64, f64)> = None;
+    // What other players say over MPRIS; the Music app's own player comes first.
+    let mut mpris: Option<crate::launcher::Media> = None;
     let mut events = vec![];
     let talk = std::env::var_os("PSHELL_TALK").is_some();
     // For the demo: the number of the screen's refresh at every frame while something moved.
@@ -857,6 +875,9 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                         a.s.all_again();
                     }
                 }
+            }
+            if crate::services::player::started() {
+                l.set_media(ours().or_else(|| mpris.clone()));
             }
             if l.cfg.on("netSpeed") {
                 let now = net_bytes();
@@ -966,6 +987,16 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 (Action::Quiet(e), _) => {
                     drop(device.sounds.send(crate::services::sounds::Ask::Stop(e)))
                 }
+                (Action::Play(what), _) if ours().is_some() => {
+                    use crate::services::player;
+                    let s = player::state();
+                    match what {
+                        "PlayPause" => player::pause(s.playing),
+                        "Next" => player::skip(1),
+                        _ if s.pos > 3.0 => player::seek(0.0),
+                        _ => player::skip(-1),
+                    }
+                }
                 (Action::Play(what), _) => {
                     if let Some(p) = device.players.clone() {
                         std::thread::spawn(move || p.act(what));
@@ -1001,7 +1032,10 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 }
                 Report::Note(n) => l.note(n),
                 Report::Phone(h) => l.hear(h),
-                Report::Media(m) => l.set_media(m),
+                Report::Media(m) => {
+                    mpris = m;
+                    l.set_media(ours().or_else(|| mpris.clone()));
+                }
                 Report::Finger(v) => l.finger_said(v),
                 Report::CanSleep(c) => l.set_can_sleep(c),
                 Report::Sleeps(going, button) => l.sleeps(going, button),

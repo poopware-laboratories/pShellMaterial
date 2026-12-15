@@ -15,7 +15,8 @@ import textwrap
 
 TARGETS = ["aarch64-unknown-linux-musl", "armv7-unknown-linux-musleabihf", "x86_64-unknown-linux-musl"]
 # What may be part of an AGPL-3.0-or-later program. Where a library offers a choice, the first one here is taken.
-FINE = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "0BSD", "Unlicense", "Unicode-3.0"]
+# MPL-2.0 fits too, as its section 3.3 allows, where a library isn't marked "Incompatible With Secondary Licenses".
+FINE = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "0BSD", "Unlicense", "Unicode-3.0", "MPL-2.0"]
 OUT = os.path.join(os.path.dirname(__file__), "../packaging/licences.txt")
 MIT = """Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -90,9 +91,11 @@ def text(package, licences):
         out += named or [f for f in files if not re.search("APACHE|MIT|ZLIB|BSD|UNICODE", os.path.basename(f).upper())] or files[:1]
     out += [f for f in files if re.search("NOTICE|COPYRIGHT", os.path.basename(f).upper())]
     if not out:
-        if licences != ["MIT"]:
+        # Some libraries name their licence without its text: then the licence's own text, from here.
+        given = {"MIT": MIT, "MPL-2.0": open(os.path.join(os.path.dirname(__file__), "MPL-2.0.txt"), encoding="utf-8").read().strip()}
+        if len(licences) != 1 or licences[0] not in given:
             sys.exit(f"{package['name']} ships no licence text")
-        return "Copyright (c) " + ", ".join(re.sub(r"\s*<.*?>", "", a) for a in package["authors"]) + "\n\n" + MIT
+        return "Copyright (c) " + ", ".join(re.sub(r"\s*<.*?>", "", a) for a in package["authors"]) + "\n\n" + given[licences[0]]
     texts = [open(f, encoding="utf-8").read().replace("\r", "").strip() for f in dict.fromkeys(out)]
     return "\n\n".join("\n".join(line.rstrip() for line in t.split("\n")) for t in texts)
 

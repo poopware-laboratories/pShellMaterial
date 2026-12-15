@@ -9,7 +9,9 @@ pub mod media;
 pub mod mixer;
 #[cfg(target_os = "linux")]
 pub mod modem;
+pub mod player;
 pub mod sounds;
 #[cfg(target_os = "linux")]
 pub mod system;
+pub mod tube;
 pub mod wifi;
