@@ -126,6 +126,22 @@ pub enum Item {
         glyph: &'static str,
         big: bool,
     },
+    /// A large card at the top of a page: a small line, a large name and a line below.
+    Hero {
+        top: String,
+        name: String,
+        sub: String,
+    },
+    /// Two to a row: a symbol, what it is, a large value and maybe how full it is.
+    Tiles(Vec<Tile>),
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct Tile {
+    pub glyph: &'static str,
+    pub title: String,
+    pub value: String,
+    pub meter: Option<f32>,
 }
 impl Item {
     pub fn text(t: impl Into<String>) -> Item {

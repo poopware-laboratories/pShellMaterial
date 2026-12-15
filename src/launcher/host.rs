@@ -272,6 +272,8 @@ impl Pen<'_> {
             Item::Gap(h) => self.px(*h),
             Item::Art { big: false, .. } => self.px(64.0),
             Item::Art { big: true, .. } => self.px(220.0),
+            Item::Hero { .. } => self.px(250.0),
+            Item::Tiles(l) => (l.len() as i32 + 1) / 2 * self.px(124.0),
         }
     }
 
@@ -306,6 +308,115 @@ impl Pen<'_> {
         let s = if paint { s } else { &mut none };
         match it {
             Item::Gap(_) => {}
+            Item::Tiles(list) => {
+                let (gap, high) = (self.px(8.0), self.px(116.0));
+                let w = (r.w - gap) / 2;
+                for (i, tile) in list.iter().enumerate() {
+                    let i = i as i32;
+                    let c = Rect::new(r.x + i % 2 * (w + gap), r.y + i / 2 * (high + gap), w, high);
+                    let pad = self.px(16.0);
+                    s.round(c, self.px(24.0) as f32, solid(t.container_high));
+                    let room = c.w - 2 * pad;
+                    if let Some(v) = tile.meter {
+                        let m = Rect::new(c.x + pad, c.y + pad + self.px(8.0), room, self.px(10.0));
+                        s.round(m, m.h as f32 / 2.0, solid(t.container_highest));
+                        let f = ((m.w as f32 * v.clamp(0.0, 1.0)) as i32).max(m.h);
+                        s.round(
+                            Rect::new(m.x, m.y, f, m.h),
+                            m.h as f32 / 2.0,
+                            solid(t.primary),
+                        );
+                    } else {
+                        self.glyph(
+                            s,
+                            tile.glyph,
+                            28.0,
+                            c.x + pad + self.px(14.0),
+                            c.y + pad + self.px(14.0),
+                            t.text,
+                        );
+                    }
+                    self.say(
+                        s,
+                        c.x + pad,
+                        c.y + self.px(74.0),
+                        room,
+                        15.0,
+                        &tile.title,
+                        t.text_dim,
+                        Weight::Regular,
+                        false,
+                    );
+                    self.say(
+                        s,
+                        c.x + pad,
+                        c.y + self.px(100.0),
+                        room,
+                        19.0,
+                        &tile.value,
+                        t.text,
+                        Weight::Regular,
+                        false,
+                    );
+                }
+            }
+            Item::Hero { top, name, sub } => {
+                // The wallpaper's shapes in a rounded card, as OnePlus and Xiaomi start About.
+                let mut c = Surface::new(r.w, r.h);
+                c.clear(c.bounds(), solid(t.primary_container));
+                let w = r.w as f32;
+                for (size, x, y, lobes, depth, turn, rgb) in [
+                    (1.1, -0.25, 0.15, 9.0, 0.06, 8.0, t.tertiary_container),
+                    (0.8, 0.55, -0.35, 6.0, 0.1, 20.0, t.secondary_container),
+                    (0.5, 0.62, 0.55, 12.0, 0.05, 0.0, t.primary),
+                ] {
+                    let i = icons::turned_cookie((w * size) as i32, lobes, depth, turn, rgb);
+                    c.draw(
+                        &i,
+                        i.bounds(),
+                        (w * x) as i32,
+                        (r.h as f32 * y) as i32,
+                        0.85,
+                    );
+                }
+                let ink = t.on_primary_container;
+                let mid = r.h / 2;
+                self.say(
+                    &mut c,
+                    0,
+                    mid - self.px(48.0),
+                    r.w,
+                    18.0,
+                    top,
+                    ink,
+                    Weight::Medium,
+                    true,
+                );
+                self.say(
+                    &mut c,
+                    0,
+                    mid + self.px(14.0),
+                    r.w,
+                    44.0,
+                    name,
+                    ink,
+                    Weight::Medium,
+                    true,
+                );
+                self.say(
+                    &mut c,
+                    0,
+                    mid + self.px(52.0),
+                    r.w,
+                    18.0,
+                    sub,
+                    ink,
+                    Weight::Regular,
+                    true,
+                );
+                c.cut_corners(c.bounds(), self.px(28.0) as f32);
+                s.draw(&c, c.bounds(), r.x, r.y, 1.0);
+            }
             Item::Art { glyph, big } => {
                 let size = r.h;
                 let (back, ink) = (t.primary_container, t.on_primary_container);

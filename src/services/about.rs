@@ -83,6 +83,61 @@ pub fn model() -> String {
     }
 }
 
+/// The large figures at the top of the page.
+#[derive(Clone, Default)]
+pub struct Overview {
+    pub model: String,
+    pub name: String,
+    pub kernel: String,
+    pub system: String,
+    pub processor: String,
+    pub cores: usize,
+    /// Used and total bytes.
+    pub storage: (u64, u64),
+    pub memory: (u64, u64),
+    /// The panel's own resolution, such as "1280 × 800", where the kernel says.
+    pub screen: String,
+}
+
+pub fn overview() -> Overview {
+    let m = read("/proc/meminfo");
+    let kb = |k| {
+        field(&m, k, ':')
+            .trim_end_matches(" kB")
+            .parse::<u64>()
+            .unwrap_or(0)
+            * 1024
+    };
+    let os = read("/etc/os-release");
+    let storage = space(&home()).map_or((0, 0), |(free, total)| (total - free, total));
+    Overview {
+        model: model(),
+        name: read("/proc/sys/kernel/hostname"),
+        kernel: read("/proc/sys/kernel/osrelease"),
+        system: [field(&os, "PRETTY_NAME", '='), field(&os, "NAME", '=')]
+            .into_iter()
+            .find(|n| !n.is_empty())
+            .unwrap_or_else(|| std::env::consts::OS.into()),
+        processor: processor(),
+        cores: std::thread::available_parallelism().map_or(1, |n| n.get()),
+        storage,
+        memory: (
+            kb("MemTotal").saturating_sub(kb("MemAvailable")),
+            kb("MemTotal"),
+        ),
+        screen: names("/sys/class/drm")
+            .iter()
+            .filter(|p| read(p.join("status")) == "connected")
+            .find_map(|p| {
+                read(p.join("modes"))
+                    .lines()
+                    .next()
+                    .map(|m| m.replace('x', " × "))
+            })
+            .unwrap_or_default(),
+    }
+}
+
 fn processor() -> String {
     let cpu = read("/proc/cpuinfo");
     let named = [field(&cpu, "model name", ':'), field(&cpu, "Hardware", ':')]

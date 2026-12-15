@@ -71,6 +71,32 @@ const PAGES: [(&str, &str, &str, &str); 16] = [
         "Hardware, software and battery",
     ),
 ];
+/// Where a new card starts.
+const GROUPS: [&str; 6] = ["Display", "Home", "Security", "Keys", "Terminal", "About"];
+
+/// Each page's own colour, as One UI gives them.
+fn page_colour(page: &str, dark: bool) -> u32 {
+    let c = match page {
+        "Network" => 0x3e7bf6,
+        "Display" => 0xf0a630,
+        "Notifications" => 0xe2574c,
+        "Colour" => 0xd65aa6,
+        "Home" => 0x5e8e3e,
+        "Icons" => 0x8a63d2,
+        "StatusBar" => 0x3d9c94,
+        "QuickSettings" => 0x5b74d6,
+        "Security" => 0x2e9e6b,
+        "Users" => 0xe07a3f,
+        "Keys" => 0x6b7a8f,
+        "Gestures" => 0x4a90c2,
+        "Language" => 0x2f8fb5,
+        "Terminal" => 0x4a4f5a,
+        "Android" => 0x3ddc84,
+        _ => 0x7a7f88,
+    };
+    if dark { mix(c, 0x000000, 0.12) } else { c }
+}
+
 const SWITCHES: [(&str, &str); 4] = [
     ("dark", "Dark theme"),
     ("themedIcons", "Themed icons"),
@@ -199,7 +225,6 @@ impl Launcher {
             .clamp(0.8, 1.5) as f32;
         let wide = self.w >= dp(880.);
         let pad = dp(if wide { 32. } else { 16. });
-        let gap = dp(12.);
         let width = area.w - 2 * pad;
         let top = area.y;
         let t = &self.theme;
@@ -217,120 +242,120 @@ impl Launcher {
                 let line = self.text.line(word, size * fs, weight, w as f32);
                 self.text.draw(s, &line, x as f32, y as f32, solid(ink));
             };
+        // Everything in one column, centred on wide screens.
+        let col = width.min(dp(720.));
+        let cx0 = (width - col) / 2;
         let mut left = pad;
         if !home {
-            let back = Rect::new(pad, top + dp(8.), dp(48.), dp(48.));
+            let back = Rect::new(pad + cx0, top + dp(8.), dp(48.), dp(48.));
             let g = icons::glyph("arrow_back", dp(24.), t.text);
             s.draw(&g, g.bounds(), back.x + dp(8.), back.y + dp(12.), 1.);
             hits.push((back, Back));
-            left += back.w;
+            left += cx0 + back.w;
         }
-        if !search {
+        // One UI: a large title, low in a tall header on phones, then search and the account.
+        let tall = home && !wide && area.h >= dp(560.);
+        let mut y = top + dp(8.);
+        if home {
             label(
                 s,
-                left,
-                top + dp(42.),
-                area.w
-                    - pad
-                    - left
-                    - if home {
-                        if wide { dp(320.) } else { dp(56.) }
-                    } else {
-                        0
-                    },
-                27.,
+                pad + cx0 + dp(8.),
+                top + dp(if tall { 104. } else { 46. }),
+                width,
+                if tall { 40. } else { 30. },
                 "Settings",
                 t.text,
-                Weight::Medium,
+                Weight::Regular,
             );
+            y = top + dp(if tall { 128. } else { 66. });
         }
         {
-            let w = if search {
-                area.w - pad - left
-            } else if wide {
-                dp(300.)
-            } else {
-                dp(48.)
-            };
-            let r = Rect::new(area.w - pad - w, top + dp(8.), w, dp(48.));
-            s.round(r, 24. * k, solid(t.container_high));
+            let inset = if home { 0 } else { left - pad - cx0 };
+            let r = Rect::new(pad + cx0 + inset, y, col - inset, dp(52.));
+            s.round(r, 26. * k, solid(t.container_high));
             let g = icons::glyph("search", dp(22.), t.text_dim);
-            s.draw(&g, g.bounds(), r.x + dp(13.), r.y + dp(13.), 1.);
-            if wide || search {
-                label(
-                    s,
-                    r.x + dp(48.),
-                    r.y + dp(30.),
-                    w - dp(60.),
-                    15.,
-                    if self.panel.query.is_empty() {
-                        "Search settings"
-                    } else {
-                        &self.panel.query
-                    },
-                    t.text_dim,
-                    Weight::Regular,
-                );
-            }
-            hits.push((r, Find));
-        }
-        let mut y = top + dp(68.);
-        if home {
-            let w = (width - gap) / 2;
-            hits.push((Rect::new(pad, y, w, dp(48.)), Brightness));
-            hits.push((Rect::new(area.w - pad - w, y, w, dp(48.)), Volume));
-            y += dp(60.);
-        }
-        if home && area.h >= dp(490.) {
-            let cols = if wide { 4 } else { 2 };
-            let n = if area.h < dp(600.) || (!wide && width < dp(310.)) {
-                cols
-            } else {
-                4
-            };
-            let chip = (width - (cols - 1) * dp(8.)) / cols;
-            for (i, &(key, name)) in SWITCHES.iter().take(n as usize).enumerate() {
-                let i = i as i32;
-                let r = Rect::new(
-                    pad + i % cols * (chip + dp(8.)),
-                    y + i / cols * dp(54.),
-                    chip,
-                    dp(48.),
-                );
-                let on = self.cfg.on(key);
-                let (bg, fg) = if on {
-                    (t.primary_container, t.on_primary_container)
+            s.draw(&g, g.bounds(), r.x + dp(16.), r.y + dp(15.), 1.);
+            label(
+                s,
+                r.x + dp(52.),
+                r.y + dp(32.),
+                r.w - dp(64.),
+                16.,
+                if self.panel.query.is_empty() {
+                    "Search"
                 } else {
-                    (t.container_high, t.text_dim)
-                };
-                s.round(r, 24. * k, solid(bg));
-                let g = icons::glyph(if on { "check" } else { "add" }, dp(18.), fg);
-                s.draw(&g, g.bounds(), r.x + dp(12.), r.y + dp(15.), 1.);
-                label(
-                    s,
-                    r.x + dp(36.),
-                    r.y + dp(29.),
-                    chip - dp(42.),
-                    if wide { 15. } else { 13. },
-                    name,
-                    fg,
-                    Weight::Medium,
-                );
-                hits.push((r, Toggle(key)));
-            }
-            y += n / cols * dp(54.) + dp(8.);
+                    &self.panel.query
+                },
+                if self.panel.query.is_empty() {
+                    t.text_dim
+                } else {
+                    t.text
+                },
+                Weight::Regular,
+            );
+            hits.push((r, Find));
+            y += r.h + dp(14.);
+        }
+        if home {
+            // Who is using the device, as One UI puts the account first.
+            let me = crate::users::people::everyone().into_iter().find(|p| p.me);
+            let name = me
+                .map(|p| if p.full.is_empty() { p.name } else { p.full })
+                .or_else(|| std::env::var("USER").ok())
+                .unwrap_or_else(|| "You".into());
+            let r = Rect::new(pad + cx0, y, col, dp(84.));
+            s.round(r, 26. * k, solid(t.container));
+            let d = dp(56.);
+            let face = Rect::new(r.x + r.w - dp(16.) - d, r.y + (r.h - d) / 2, d, d);
+            s.round(face, d as f32 / 2., solid(t.primary_container));
+            let g = icons::glyph("person", dp(30.), t.on_primary_container);
+            s.draw(
+                &g,
+                g.bounds(),
+                face.x + (d - g.w) / 2,
+                face.y + (d - g.h) / 2,
+                1.,
+            );
+            label(
+                s,
+                r.x + dp(20.),
+                r.y + dp(38.),
+                r.w - d - dp(48.),
+                21.,
+                &name,
+                t.text,
+                Weight::Regular,
+            );
+            label(
+                s,
+                r.x + dp(20.),
+                r.y + dp(62.),
+                r.w - d - dp(48.),
+                14.,
+                "Account · Users and lock screen",
+                t.text_dim,
+                Weight::Regular,
+            );
+            hits.push((r, Page("Users")));
+            y += r.h + dp(14.);
         }
         self.panel.list_at = hits.len();
         let viewport = Rect::new(pad, y, width, (area.y + area.h - y - dp(8.)).max(1));
         self.panel.viewport = viewport;
-        let total = rows.len();
-        let cols = if wide && rows.len() > 4 { 2 } else { 1 };
-        let count = rows.len().div_ceil(cols).max(1) as i32;
-        let col = (width - gap * (cols as i32 - 1)) / cols as i32;
-        let row = (dp(66.).max((49. * fs) as i32))
-            .max((viewport.h / count).min(dp(76.)))
-            .min(MAX_SIDE / count);
-        let height = (count * row).max(viewport.h);
+        // One column of cards, a group of pages on each, as One UI has it.
+        let row = dp(68.).max((52. * fs) as i32);
+        let between = dp(16.);
+        let mut places = vec![];
+        let mut at = 0;
+        for (i, r) in rows.iter().enumerate() {
+            let Page(p) = r.3 else { continue };
+            if i > 0 && GROUPS.contains(&p) {
+                at += between;
+            }
+            places.push(at);
+            at += row;
+        }
+        let height = (at + dp(8.)).max(viewport.h).min(MAX_SIDE);
         self.panel.roll.max = (height - viewport.h) as f32;
         self.panel.roll.x = self.panel.roll.x.clamp(0., self.panel.roll.max);
         // Short lists can be painted straight into the app. Search needs a
@@ -362,42 +387,59 @@ impl Launcher {
                 Weight::Regular,
             )
         }
-        let arrow = icons::glyph("chevron_right", dp(20.), t.text_dim);
+        let n = rows.len();
         for (i, Row(icon, name, sub, control)) in rows.into_iter().enumerate() {
-            let (ix, iy) = (i as i32 / count, i as i32 % count);
-            let (x, y) = (ox + ix * (col + gap), oy + iy * row);
-            let r = Rect::new(x, y, col, row - dp(2.));
-            let a = if iy == 0 { 20. } else { 4. } * k;
-            let b = if iy == count - 1 || i + 1 == total {
-                20.
-            } else {
-                4.
-            } * k;
+            let first = i == 0 || places[i] != places[i - 1] + row;
+            let last = i + 1 == n || places[i + 1] != places[i] + row;
+            let (x, y) = (ox + cx0, oy + places[i]);
+            let r = Rect::new(x, y, col, row);
+            let (a, b) = (
+                if first { 26. } else { 0. } * k,
+                if last { 26. } else { 0. } * k,
+            );
             canvas.round_corners(r, [a, a, b, b], solid(t.container));
             let mid = y + r.h / 2;
-            let g = icons::glyph(icon, dp(22.), t.primary);
-            canvas.draw(&g, g.bounds(), x + dp(15.), mid - g.h / 2, 1.);
+            let d = dp(36.);
+            let hue = page_colour(
+                match control {
+                    Page(p) => p,
+                    _ => "",
+                },
+                self.cfg.on("dark"),
+            );
+            canvas.round(
+                Rect::new(x + dp(16.), mid - d / 2, d, d),
+                d as f32 / 2.,
+                solid(hue),
+            );
+            let g = icons::glyph(icon, dp(20.), 0xffffff);
             canvas.draw(
-                &arrow,
-                arrow.bounds(),
-                x + col - dp(33.),
-                mid - arrow.h / 2,
+                &g,
+                g.bounds(),
+                x + dp(16.) + (d - g.w) / 2,
+                mid - g.h / 2,
                 1.,
             );
-            let room = col - dp(94.);
+            if !last {
+                canvas.clear(
+                    Rect::new(x + dp(68.), y + r.h - 1, col - dp(84.), dp(1.).max(1)),
+                    solid(t.container_high),
+                );
+            }
+            let room = col - dp(88.);
             label(
                 canvas,
-                x + dp(50.),
+                x + dp(68.),
                 mid - (2. * fs) as i32,
                 room,
-                16.,
+                17.,
                 name,
                 t.text,
-                Weight::Medium,
+                Weight::Regular,
             );
             label(
                 canvas,
-                x + dp(50.),
+                x + dp(68.),
                 mid + (17. * fs) as i32,
                 room,
                 13.,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The pages of Settings. Most of them are only a table: see [`page`].
 
+use super::storage::bytes;
 use super::*;
 use crate::draw::theme::Theme;
 use crate::launcher::{Change, cutout};
@@ -430,7 +431,7 @@ struct Joined(Result<(), String>);
 struct Did(Result<(), String>);
 struct Langs(Vec<(String, String)>);
 struct Droid(&'static str, String);
-struct Facts(Vec<Group>);
+struct Facts(Vec<Group>, about::Overview);
 struct Papers(Vec<PathBuf>);
 struct Term(crate::apps::terminal::State);
 
@@ -448,6 +449,7 @@ pub struct Prefs {
     langs: Vec<(String, String)>,
     droid: (&'static str, String),
     facts: Vec<Group>,
+    overview: about::Overview,
     open: HashSet<&'static str>,
     papers: Vec<PathBuf>,
     small: pictures::Small,
@@ -515,7 +517,7 @@ impl Prefs {
             "Users" => self.people = people::everyone(),
             "Language" => cx.work(|| Langs(languages(&about::run(&["locale", "-a"])))),
             "Android" => self.droid_look(cx),
-            "About" => cx.work(|| Facts(about::all())),
+            "About" => cx.work(|| Facts(about::all(), about::overview())),
             "Colour" => cx.work(|| Papers(crate::launcher::wallpapers())),
             "Terminal" => cx.work(|| Term(crate::apps::terminal::state())),
             "Security" => self.fingers.look(cx),
@@ -940,9 +942,63 @@ impl Prefs {
         ));
     }
 
-    fn about(&self, body: &mut Vec<Item>) {
+    fn about(&self, body: &mut Vec<Item>, cx: &Cx) {
         if self.facts.is_empty() {
             body.push(Item::text("Looking…"));
+            return;
+        }
+        // As phones from Xiaomi show it: the device large, then its main figures on tiles.
+        let o = &self.overview;
+        body.push(Item::Hero {
+            top: o.model.clone(),
+            name: "pShellMaterial".into(),
+            sub: env!("CARGO_PKG_VERSION").into(),
+        });
+        // "3.1 / 16 GB": the unit once where both have it.
+        let of = |(used, total): (u64, u64)| {
+            let (u, t) = (bytes(used), bytes(total));
+            match (u.rsplit_once(' '), t.rsplit_once(' ')) {
+                (Some((n, a)), Some((_, b))) if a == b => format!("{n} / {t}"),
+                _ => format!("{u} / {t}"),
+            }
+        };
+        let part = |(used, total): (u64, u64)| (total > 0).then(|| used as f32 / total as f32);
+        let (w, h) = ((cx.size.0 * cx.k) as i32, (cx.size.1 * cx.k) as i32);
+        body.push(Item::Tiles(vec![
+            Tile {
+                glyph: "smartphone",
+                title: "Device name".into(),
+                value: if o.name.is_empty() {
+                    o.model.clone()
+                } else {
+                    o.name.clone()
+                },
+                meter: None,
+            },
+            Tile {
+                glyph: "storage",
+                title: "Storage".into(),
+                value: of(o.storage),
+                meter: part(o.storage),
+            },
+        ]));
+        let screen = if o.screen.is_empty() {
+            format!("{} × {}", w.max(h), w.min(h))
+        } else {
+            o.screen.clone()
+        };
+        for (title, value) in [
+            ("Processor", format!("{}, {} cores", o.processor, o.cores)),
+            ("Memory", of(o.memory)),
+            ("Screen", screen),
+            ("System", o.system.clone()),
+            ("Kernel", o.kernel.clone()),
+        ] {
+            body.push(Item::Row(Row {
+                title: title.into(),
+                end: End::Text(value),
+                ..Default::default()
+            }));
         }
         let mut n = 0;
         for (title, list) in &self.facts {
@@ -1180,7 +1236,7 @@ impl App for Prefs {
             "Network" => self.network(&mut body, cx),
             "Security" => self.security(&mut body, cx),
             "Android" => self.android(&mut body),
-            "About" => self.about(&mut body),
+            "About" => self.about(&mut body, cx),
             "Users" => {
                 body.push(Item::Head("People on this device".into()));
                 body.extend(self.people.iter().enumerate().map(|(i, p)| {
@@ -1573,7 +1629,10 @@ impl App for Prefs {
         } else if let Ok(r) = r
             .downcast::<Langs>()
             .map(|l| self.langs = l.0)
-            .or_else(|r| r.downcast::<Facts>().map(|f| self.facts = f.0))
+            .or_else(|r| {
+                r.downcast::<Facts>()
+                    .map(|f| (self.facts, self.overview) = (f.0, f.1))
+            })
             .or_else(|r| {
                 r.downcast::<Droid>().map(|d| {
                     self.busy &= d.0 != "running";
@@ -1615,7 +1674,7 @@ impl App for Prefs {
                 cx.work(|| Nets(wifi::look(true)))
             }
             "Android" => self.droid_look(cx),
-            "About" => cx.work(|| Facts(about::all())),
+            "About" => cx.work(|| Facts(about::all(), about::overview())),
             "Security" => self.fingers.beat(cx),
             _ => {}
         }
