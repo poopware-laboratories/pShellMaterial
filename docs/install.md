@@ -43,11 +43,15 @@ In the folder with the two files:
 
 No package for yours? See [building it yourself](#building-it-yourself).
 
-## 3. Let your account use the screen
+## 3. Let it use the screen
 
-The shell drives the display and touchscreen itself, so your account needs two groups:
+The shell drives the display and touchscreen itself, so the accounts that run it need two groups: yours, and
+the one greetd uses for its login screen (step 4 says which that is on your system).
 
-    sudo usermod -aG video,input YOUR_NAME
+| System | Command (YOUR_NAME is you, GREETD_USER is from the table in step 4) |
+| --- | --- |
+| Debian, Mobian, Arch, Fedora | `sudo usermod -aG video,input YOUR_NAME; sudo usermod -aG video,input GREETD_USER` |
+| postmarketOS, Alpine | `for u in YOUR_NAME GREETD_USER; do sudo addgroup $u video; sudo addgroup $u input; done` |
 
 ## 4. Start it at every boot
 
@@ -62,8 +66,21 @@ Install greetd:
 | Arch | `sudo pacman -S greetd` |
 | postmarketOS, Alpine | `sudo apk add greetd` |
 
-Open its settings with `sudo nano /etc/greetd/config.toml`, replace everything with this, and put
-your user name in place of `YOUR_NAME`:
+greetd runs its login screen as an account of its own, and its name depends on the system:
+
+| System | That account (GREETD_USER) |
+| --- | --- |
+| postmarketOS, Alpine, Fedora | `greetd` |
+| Debian, Mobian, Ubuntu | `_greetd` |
+| Arch | `greeter` |
+
+(Not sure? `grep -A3 default_session /etc/greetd/config.toml` shows the one your greetd came with.)
+
+Make the folder where the login screen keeps its settings, then open greetd's own settings with
+`sudo nano /etc/greetd/config.toml`, replace everything with this, and put your user name in place of
+`YOUR_NAME` and greetd's account in place of `GREETD_USER`:
+
+    sudo install -d -o GREETD_USER /var/lib/pshellmaterial-greeter
 
     [terminal]
     vt = 7
@@ -76,7 +93,7 @@ your user name in place of `YOUR_NAME`:
     # After logging out: the shell's own login screen.
     [default_session]
     command = "pshellmaterial --greeter --state /var/lib/pshellmaterial-greeter"
-    user = "greeter"
+    user = "GREETD_USER"
 
 Save with Ctrl+O, Enter, then Ctrl+X. Switch the old login screen off and greetd on, then restart:
 
@@ -105,7 +122,9 @@ reboot. To remove the shell too, uninstall `pshellmaterial` with your package ma
 
 | What happens | Try |
 | --- | --- |
-| Black screen, or straight back to the login screen | Check step 3, then restart. On systemd, `journalctl -b -u greetd` shows the shell's error. |
+| Black screen, or straight back to the login screen | Check step 3 (both accounts in `video` and `input`) and the account name in step 4. Then restart. On systemd, `journalctl -b -u greetd` shows the error. Without systemd, stop greetd (`sudo rc-service greetd stop`), SSH in, and run `sudo -u GREETD_USER pshellmaterial --greeter --state /tmp/g` to see it. |
+| Apps won't open | The shell makes its own runtime folder when the login doesn't (26.12.4 and later); on older versions add `export XDG_RUNTIME_DIR=/tmp/runtime-$(id -u); mkdir -m700 -p $XDG_RUNTIME_DIR` to `/etc/profile.d/pshell.sh`. |
+| Settings > Terminal can't install Poopterm | Systems with musl (postmarketOS, Alpine) can't run its downloads: `sudo apk add --allow-untrusted ./poopterm-*.apk` from the release page instead. |
 | Touch doesn't work | Your account isn't in `input` yet (step 3). |
 | Everything is tiny or huge | Add `PSHELLMATERIAL_SCALE=2` (or `1`, `1.5`, `3`) to `/etc/environment`. |
 | No Wi-Fi or calls | Install NetworkManager, and ModemManager for calls. |
@@ -123,8 +142,11 @@ pShellMaterial is early. Before you put it on the only phone you have:
 - **No X11 apps.** Wayland apps work: GTK, Qt, Firefox, and Android apps through Waydroid.
 - **Apps it didn't start don't show.** Open apps from its home screen or drawer.
 - **No picture messages** (MMS), and no mobile data settings.
-- **No desktop mode**: no windows or taskbar on a big screen, and no mouse support. The older Python
-  version, 26.12.0, has them.
+- **Desktop mode is new** (Settings > Display > Desktop mode, or `pshellmaterial --desktop`). Other apps
+  get framed windows you can move, resize, maximise and minimise, with a taskbar, a start menu and a mouse.
+  The shell's own apps (Settings, Files, Gallery and the rest) still open full-screen over it, with the logo
+  key to go back, and there are no snapping, virtual desktops, shortcuts for windows or a notification panel
+  yet. Mouse support in the shell's own apps is a pointer acting as a finger.
 - **English only**, and real keyboards use the American layout. The touch keyboard has QWERTY, QWERTZ
   and AZERTY.
 - **It draws with the processor, not the graphics chip.** That keeps it working anywhere, but blur and

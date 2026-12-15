@@ -20,6 +20,7 @@ use std::collections::HashMap;
 
 mod battery;
 mod calculator;
+mod desktop;
 pub mod cutout;
 mod host;
 mod keys;
@@ -314,6 +315,7 @@ pub struct Launcher {
     actions: Vec<Action>,
     /// How many pixels were drawn. Doesn't grow while something only moves.
     pub redraws: u64,
+    desk: desktop::Desk,
 }
 
 /// Where the wallpapers that come with the shell are.
@@ -349,6 +351,7 @@ pub fn wallpapers() -> Vec<std::path::PathBuf> {
 }
 
 use pshell_kit::pen::mix;
+pub use desktop::{LEFT, Mouse, Win};
 
 impl Launcher {
     pub fn new(w: i32, h: i32, k: f32, cfg: Config, apps: Vec<App>) -> Result<Launcher, String> {
@@ -433,6 +436,7 @@ impl Launcher {
             reminded: None,
             actions: vec![],
             redraws: 0,
+            desk: Default::default(),
         };
         for id in [Id::Base, Id::App, Id::Keys, Id::List] {
             l.layers[id as usize].opaque = true;
@@ -2595,6 +2599,14 @@ impl Launcher {
             out.truncate(2);
             out.push(lock);
             return out;
+        }
+        if self.desk.on && self.window.is_none() {
+            let all = Rect::new(0, 0, w, h);
+            return vec![Put {
+                id: Id::App,
+                from: all,
+                to: all,
+            }];
         }
         if self.recents.on {
             return self.recents_scene();

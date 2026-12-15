@@ -134,8 +134,24 @@ fn curl(args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// Whether the system's C library is musl: a program built for glibc can't start there.
+fn musl() -> bool {
+    std::fs::read_dir("/lib")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().starts_with("ld-musl-"))
+}
+
 /// Gets the newest version, unless it is there already.
 pub fn install() -> Result<(), String> {
+    if musl() {
+        return Err(
+            "Poopterm's downloads are for systems with glibc, and this one has musl (Alpine, postmarketOS). \
+             Install the package from the pShellMaterial release instead: sudo apk add --allow-untrusted ./poopterm-*.apk"
+                .into(),
+        );
+    }
     let arch = match std::env::consts::ARCH {
         "x86_64" => "amd64",
         "aarch64" => "arm64",

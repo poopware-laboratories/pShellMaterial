@@ -694,6 +694,16 @@ impl Launcher {
         if v == 1 {
             self.set_screen(true);
         }
+        if self.desk.on && self.window.is_none() && !self.locked() {
+            // Windows keep their keys, and the key with the logo opens the start menu.
+            if code == META {
+                if v == 1 {
+                    self.desk_menu_key();
+                }
+                return;
+            }
+            return self.actions.push(Action::Key(code, v));
+        }
         if code == META && v == 1 && !self.locked() {
             return if self.window.is_some() {
                 self.leave_window()

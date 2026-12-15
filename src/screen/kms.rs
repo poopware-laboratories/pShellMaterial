@@ -773,10 +773,34 @@ extern "C" fn shot(_: libc::c_int) {
     SHOT.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// What the desktop decided about windows and the mouse, done on the server.
+fn desk_do(apps: &mut Option<Server>, acts: Vec<crate::launcher::Mouse>) {
+    use crate::launcher::Mouse;
+    let Some(a) = apps else { return };
+    for m in acts {
+        match m {
+            Mouse::Raise(t) => a.s.raise(t),
+            Mouse::Min(t) => a.s.minimize(t),
+            Mouse::Max(t) => a.s.toggle_max(t),
+            Mouse::Close(t) => a.s.close_task(t),
+            Mouse::Place(t, r) => a.s.place_task(t, r),
+            Mouse::Point(x, y) => a.s.pointer_to(x, y),
+            Mouse::Away => a.s.pointer_away(),
+            Mouse::Button(c, d) => a.s.pointer_button(c, d),
+            Mouse::Wheel(d, r) => a.s.pointer_wheel(d, r),
+        }
+    }
+}
+
 pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     let mut screen = Screen::open()?;
     let scale = o.display_scale(screen.w, screen.h);
     let mut l = Launcher::new(screen.w, screen.h, scale, cfg, apps)?;
+    // Windows, a taskbar and a mouse, for big screens.
+    let desktop = !o.greeter && (o.desktop || l.cfg.on("desktop"));
+    if desktop {
+        l.set_desktop(true);
+    }
     if o.greeter {
         l.greet(crate::users::people::everyone());
     } else if !o.dry {
@@ -808,6 +832,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     }
     if !o.greeter
         && !o.open_settings
+        && !desktop
         && !l.cfg.on("setupDone")
         && matches!(
             std::env::var("PSHELLMATERIAL_SKIP_SETUP").as_deref(),
@@ -824,6 +849,9 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             .inspect_err(|e| eprintln!("apps can't open: {e}"))
             .ok()
     };
+    if desktop && let Some(a) = &mut apps {
+        a.s.set_desktop(true, l.desk_bar());
+    }
     let file = o.state.join("settings.json");
     let written = || std::fs::metadata(&file).and_then(|m| m.modified()).ok();
     let mut saved = written();
@@ -837,6 +865,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     // What other players say over MPRIS; the Music app's own player comes first.
     let mut mpris: Option<crate::launcher::Media> = None;
     let mut events = vec![];
+    let mut mouse_down = false;
     let talk = std::env::var_os("PSHELL_TALK").is_some();
     // For the demo: the number of the screen's refresh at every frame while something moved.
     let (mut seen, mut steps, mut moving): (Option<u32>, Vec<u32>, bool) = (None, vec![], false);
@@ -869,6 +898,14 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 let new = Config::load(&file);
                 let repaint = l.cfg.redraw_needed(&new);
                 l.cfg = new;
+                let want = !o.greeter && (o.desktop || l.cfg.on("desktop"));
+                if want != l.desktop() {
+                    l.set_desktop(want);
+                    if let Some(a) = &mut apps {
+                        a.s.set_desktop(want, l.desk_bar());
+                        a.s.set_area(l.app_area());
+                    }
+                }
                 if repaint {
                     l.reload();
                     if let Some(a) = &mut apps {
@@ -938,6 +975,50 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
         for e in events.drain(..) {
             match e {
                 Event::Touch(..) if spin.is_some() => {}
+                // On the desktop, a finger or a virtual machine's pointer is a mouse with one button.
+                Event::Touch(what, _, x, y) if l.desktop() && !l.desk_native() => {
+                    let (x, y) = screen.turn.touch(x, y);
+                    let mut acts = l.desk_move(x, y);
+                    match what {
+                        Touch::Down => acts.extend(l.desk_button(crate::launcher::LEFT, true)),
+                        Touch::Up | Touch::Cancel => {
+                            acts.extend(l.desk_button(crate::launcher::LEFT, false))
+                        }
+                        Touch::Move => {}
+                    }
+                    desk_do(&mut apps, acts);
+                }
+                // One of the shell's own apps is open: the mouse is a finger, and a ring shows where.
+                Event::Move(dx, dy) if l.desk_native() => {
+                    let (x, y) = l.desk_step(dx, dy);
+                    screen.pointer(x, y, mouse_down);
+                    if mouse_down {
+                        l.finger(Touch::Move, 0, x, y, t);
+                    }
+                }
+                Event::Click(code, down) if l.desk_native() => {
+                    if code == 0x110 {
+                        let (x, y) = l.desk_cursor();
+                        mouse_down = down;
+                        screen.pointer(x, y, down);
+                        l.finger(if down { Touch::Down } else { Touch::Up }, 0, x, y, t);
+                    }
+                }
+                Event::Wheel(..) if l.desk_native() => continue,
+                Event::Move(dx, dy) if l.desktop() => {
+                    let acts = l.desk_moved_by(dx, dy);
+                    desk_do(&mut apps, acts);
+                }
+                Event::Click(code, down) if l.desktop() => {
+                    let acts = l.desk_button(code as u32, down);
+                    desk_do(&mut apps, acts);
+                }
+                Event::Wheel(down, right) if l.desktop() => {
+                    let acts = l.desk_wheel(down, right);
+                    desk_do(&mut apps, acts);
+                }
+                Event::Move(..) | Event::Click(..) | Event::Wheel(..) => continue,
+                Event::Pointer(..) if l.desktop() => continue,
                 Event::Touch(what, id, x, y) => {
                     let (x, y) = screen.turn.touch(x, y);
                     if talk && what != Touch::Move {
@@ -1047,6 +1128,10 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 if talk {
                     eprintln!("{t:.2} {n:?}");
                 }
+                // On the desktop the windows are drawn by the server, and the keys are a real keyboard's.
+                if l.desktop() {
+                    continue;
+                }
                 match n {
                     News::Ready(a) => l.window_ready(&a),
                     News::Gone(a) => l.window_gone(&a),
@@ -1055,7 +1140,20 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 }
             }
             s.s.set_area(l.app_area());
-            if !waiting {
+            if !waiting && l.desktop() {
+                l.desk_windows(s.s.windows());
+                let damage = s.s.take_damage();
+                if l
+                    .desk_paint(&damage, &mut |on, r, task| s.s.draw_task(on, r, task))
+                    .is_some()
+                {
+                    dirty = true;
+                }
+                if s.s.waiting() && t - drawn > 0.015 {
+                    s.s.frames_done();
+                    drawn = t;
+                }
+            } else if !waiting {
                 if s.s.dirty() && s.s.front_app() == l.front() && !l.moves() {
                     let back = l.background();
                     let layer = &mut l.layers[Id::App as usize];

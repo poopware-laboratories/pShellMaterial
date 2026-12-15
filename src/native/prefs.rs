@@ -156,6 +156,12 @@ fn page(name: &str) -> (&'static str, &'static [P]) {
                     "Blur",
                     "Behind the app list. Off is faster on older devices",
                 ),
+                Switch(
+                    "desktop",
+                    "computer",
+                    "Desktop mode",
+                    "Windows, a taskbar and a mouse, for big screens",
+                ),
                 Head("Text and motion"),
                 Range("fontScale", "Text size", 0.8, 1.5, 0.05, Percent),
                 Pick(

@@ -36,7 +36,7 @@ use wayland_server::protocol::{
     wl_data_source::{self, WlDataSource},
     wl_keyboard::{self, WlKeyboard},
     wl_output::{self, WlOutput},
-    wl_pointer::WlPointer,
+    wl_pointer::{self, WlPointer},
     wl_region::WlRegion,
     wl_seat::{self, WlSeat},
     wl_shm::{self, WlShm},
@@ -270,7 +270,13 @@ struct Task {
     child: Option<Child>,
     ours: bool,  // we started it
     shown: bool, // has drawn something
+    /// Desktop mode: where its content is, in the screen's pixels.
+    rect: Rect,
+    min: bool,
+    max: bool,
 }
+
+use crate::launcher::Win;
 
 #[derive(Debug)]
 pub enum News {
@@ -350,6 +356,14 @@ pub struct State {
     keymap: Option<(OwnedFd, u32)>,
     /// Keys like Shift that are down on a real keyboard, and Caps Lock.
     mods: (u32, u32),
+    /// Several windows at once, each with its own place, instead of one app on the whole screen.
+    desktop: bool,
+    /// The height of the strip the shell draws above each window, in pixels.
+    bar: i32,
+    pointers: Vec<WlPointer>,
+    /// The surface the pointer is over, and where the pointer is.
+    over: Option<ObjectId>,
+    pos: (f32, f32),
 }
 
 struct Visitor;
@@ -451,6 +465,11 @@ impl Server {
             fingers: HashMap::new(),
             keymap: keymap(),
             mods: (0, 0),
+            desktop: false,
+            bar: 0,
+            pointers: vec![],
+            over: None,
+            pos: (0.0, 0.0),
         };
         Ok(Server {
             display,
@@ -526,6 +545,7 @@ impl Server {
             c.process_group(0);
         }
         let child = c.spawn()?;
+        let rect = self.s.next_rect();
         let id = self.s.next;
         self.s.next += 1;
         self.s.tasks.push(Task {
@@ -535,6 +555,9 @@ impl Server {
             child: Some(child),
             ours: true,
             shown: false,
+            rect,
+            min: false,
+            max: false,
         });
         self.s.set_front(Some(id));
         Ok(())
@@ -632,9 +655,11 @@ impl State {
         self.front = task;
         // The list is in the order of use.
         if let Some(i) = task.and_then(|t| self.tasks.iter().position(|x| x.id == t)) {
-            let t = self.tasks.remove(i);
+            let mut t = self.tasks.remove(i);
+            t.min = false;
             self.tasks.push(t);
         }
+        self.over = None;
         self.damage = vec![self.area];
         self.refocus();
     }
@@ -649,7 +674,177 @@ impl State {
         let ids: Vec<ObjectId> = self
             .surfs
             .iter()
-            .filter(|s| s.1.is_window() && Some(s.1.task) == self.front)
+            .filter(|s| s.1.is_window() && (self.desktop || Some(s.1.task) == self.front))
+            .map(|s| s.0.clone())
+            .collect();
+        for id in ids {
+            self.configure(&id);
+        }
+    }
+
+    // --- desktop mode ----
+
+    /// Turns the desktop on or off. `bar` is the height of the frame's top strip, in pixels.
+    pub fn set_desktop(&mut self, on: bool, bar: i32) {
+        if on == self.desktop && bar == self.bar {
+            return;
+        }
+        self.desktop = on;
+        self.bar = bar;
+        let area = self.area;
+        for i in 0..self.tasks.len() {
+            let r = self.next_rect_at(i);
+            self.tasks[i].rect = r;
+        }
+        self.damage = vec![area];
+        self.over = None;
+        let ids: Vec<ObjectId> = self
+            .surfs
+            .iter()
+            .filter(|s| s.1.is_window())
+            .map(|s| s.0.clone())
+            .collect();
+        for id in ids {
+            self.configure(&id);
+        }
+        self.refocus();
+    }
+
+
+    /// Where the next window opens: a little lower and further right than the one before.
+    fn next_rect(&self) -> Rect {
+        self.next_rect_at(self.tasks.len())
+    }
+    fn next_rect_at(&self, n: usize) -> Rect {
+        let (a, k) = (self.area, self.k);
+        let step = (n % 8) as i32 * 28 * k;
+        let (w, h) = (a.w * 2 / 3, (a.h - self.bar) * 2 / 3);
+        let x = (a.x + a.w / 8 + step).min(a.x + a.w - w).max(a.x);
+        let y = (a.y + self.bar + a.h / 16 + step).min(a.y + a.h - h).max(a.y + self.bar);
+        Rect::new(x, y, w, h)
+    }
+
+    /// Whether a task's windows are on the screen.
+    fn visible(&self, task: u32) -> bool {
+        if self.desktop {
+            self.tasks.iter().any(|t| t.id == task && !t.min)
+        } else {
+            Some(task) == self.front
+        }
+    }
+
+    /// Where a task's content goes.
+    fn box_of(&self, task: u32) -> Rect {
+        if !self.desktop {
+            return self.area;
+        }
+        match self.tasks.iter().find(|t| t.id == task) {
+            Some(t) if t.max => Rect::new(
+                self.area.x,
+                self.area.y + self.bar,
+                self.area.w,
+                self.area.h - self.bar,
+            ),
+            Some(t) => t.rect,
+            None => self.area,
+        }
+    }
+
+    /// The windows of the desktop, bottom to top.
+    pub fn windows(&self) -> Vec<Win> {
+        self.tasks
+            .iter()
+            .filter(|t| t.shown)
+            .map(|t| Win {
+                task: t.id,
+                app: t.app.clone(),
+                title: self
+                    .order
+                    .iter()
+                    .filter_map(|o| self.surfs.get(o))
+                    .find_map(|s| match &s.role {
+                        Role::Window {
+                            title,
+                            parent: None,
+                            ..
+                        } if s.task == t.id && !title.is_empty() => Some(title.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| t.app.clone()),
+                rect: self.box_of(t.id),
+                max: t.max,
+                min: t.min,
+                front: Some(t.id) == self.front,
+            })
+            .collect()
+    }
+
+    pub fn raise(&mut self, task: u32) {
+        if self.tasks.iter().any(|t| t.id == task) && self.front != Some(task) {
+            self.set_front(Some(task));
+        } else if let Some(t) = self.tasks.iter_mut().find(|t| t.id == task)
+            && t.min
+        {
+            self.set_front(Some(task));
+        }
+    }
+
+    pub fn minimize(&mut self, task: u32) {
+        let Some(t) = self.tasks.iter_mut().find(|t| t.id == task) else {
+            return;
+        };
+        t.min = true;
+        self.damage = vec![self.area];
+        if self.front == Some(task) {
+            // The next one down comes forward.
+            let next = self
+                .tasks
+                .iter()
+                .rev()
+                .find(|t| t.id != task && t.shown && !t.min)
+                .map(|t| t.id);
+            self.set_front(next);
+            // set_front puts it on the top of the list, which is right; the minimised one stays below.
+            if next.is_none() {
+                self.front = None;
+                self.refocus();
+            }
+        }
+    }
+
+    pub fn toggle_max(&mut self, task: u32) {
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.id == task) {
+            t.max = !t.max;
+        }
+        self.settle(task);
+    }
+
+    /// Moves a window, and gives it a new size when the size changed.
+    pub fn place_task(&mut self, task: u32, r: Rect) {
+        let Some(t) = self.tasks.iter_mut().find(|t| t.id == task) else {
+            return;
+        };
+        let size_changed = (t.rect.w, t.rect.h) != (r.w, r.h);
+        let old = t.rect;
+        t.rect = r;
+        t.max = false;
+        self.damage.extend([old, r]);
+        if size_changed {
+            self.settle(task);
+        }
+    }
+
+    pub fn close_task(&mut self, task: u32) {
+        self.close(task);
+    }
+
+    /// Tells a task's windows how big they are now, and draws them again.
+    fn settle(&mut self, task: u32) {
+        self.damage = vec![self.area];
+        let ids: Vec<ObjectId> = self
+            .surfs
+            .iter()
+            .filter(|s| s.1.is_window() && s.1.task == task)
             .map(|s| s.0.clone())
             .collect();
         for id in ids {
@@ -796,7 +991,7 @@ impl State {
         let Some(s) = self.surfs.get(id).filter(|_| deep < 16) else {
             return (self.area.x, self.area.y);
         };
-        let (k, g, a) = (self.k, s.window(), self.area);
+        let (k, g, a) = (self.k, s.window(), self.box_of(s.task));
         match &s.role {
             Role::Window {
                 parent: Some(_), ..
@@ -835,13 +1030,20 @@ impl State {
                 }
             }
         }
-        for id in &self.order {
-            if self
-                .surfs
-                .get(id)
-                .is_some_and(|s| Some(s.task) == self.front)
-            {
-                with_parts(self, id, &mut out, 0);
+        let tasks: Vec<u32> = if self.desktop {
+            self.tasks
+                .iter()
+                .filter(|t| t.shown && !t.min)
+                .map(|t| t.id)
+                .collect()
+        } else {
+            self.front.into_iter().collect()
+        };
+        for task in tasks {
+            for id in &self.order {
+                if self.surfs.get(id).is_some_and(|s| s.task == task) {
+                    with_parts(self, id, &mut out, 0);
+                }
             }
         }
         out
@@ -857,7 +1059,7 @@ impl State {
             && self
                 .tasks
                 .iter()
-                .any(|t| Some(t.id) == self.front && t.shown)
+                .any(|t| (self.desktop && !t.min || Some(t.id) == self.front) && t.shown)
     }
 
     /// Draws what changed, and says where that was.
@@ -904,40 +1106,64 @@ impl State {
                 on.clear(d, back);
             }
             for (id, (x, y)) in &stack[full.unwrap_or(0)..] {
-                let Some(s) = self.surfs.get(id) else {
-                    continue;
-                };
-                let Some(p) = s.buffer.as_ref().and_then(|b| b.data::<Picture>()) else {
-                    continue;
-                };
-                if s.scale == self.k {
-                    p.blit(on, d, *x, *y);
-                } else {
-                    let mut own = Surface::new(p.w, p.h);
-                    let all = own.bounds();
-                    p.blit(&mut own, all, 0, 0);
-                    let big = own.resized(p.w * self.k / s.scale, p.h * self.k / s.scale);
-                    let part = Rect::new(d.x - x, d.y - y, d.w, d.h).clip(&big.bounds());
-                    on.draw(&big, part, x + part.x, y + part.y, 1.0);
-                }
+                self.blit_surf(on, d, id, *x, *y);
             }
         }
         damage
+    }
+
+    /// One surface, cut to `d`.
+    fn blit_surf(&self, on: &mut Surface, d: Rect, id: &ObjectId, x: i32, y: i32) {
+        let Some(s) = self.surfs.get(id) else {
+            return;
+        };
+        let Some(p) = s.buffer.as_ref().and_then(|b| b.data::<Picture>()) else {
+            return;
+        };
+        if s.scale == self.k {
+            p.blit(on, d, x, y);
+        } else {
+            let mut own = Surface::new(p.w, p.h);
+            let all = own.bounds();
+            p.blit(&mut own, all, 0, 0);
+            let big = own.resized(p.w * self.k / s.scale, p.h * self.k / s.scale);
+            let part = Rect::new(d.x - x, d.y - y, d.w, d.h).clip(&big.bounds());
+            on.draw(&big, part, x + part.x, y + part.y, 1.0);
+        }
+    }
+
+    /// What changed on the screen since last asked.
+    pub fn take_damage(&mut self) -> Vec<Rect> {
+        std::mem::take(&mut self.damage)
+    }
+
+    /// Desktop mode: all of one app's windows, bottom to top, cut to `d`.
+    pub fn draw_task(&self, on: &mut Surface, d: Rect, task: u32) {
+        for id in self
+            .stack()
+            .into_iter()
+            .filter(|id| self.surfs.get(id).is_some_and(|s| s.task == task))
+        {
+            let (x, y) = self.place(&id, 0);
+            self.blit_surf(on, d, &id, x, y);
+        }
     }
 
     /// Whether an app waits to be told that it may draw again.
     pub fn waiting(&self) -> bool {
         self.surfs
             .values()
-            .any(|s| Some(s.task) == self.front && !s.frames.is_empty())
+            .any(|s| self.visible(s.task) && !s.frames.is_empty())
     }
     pub fn frames_done(&mut self) {
         let t = now();
-        for s in self
-            .surfs
-            .values_mut()
-            .filter(|s| Some(s.task) == self.front)
-        {
+        let shown: Vec<u32> = self
+            .tasks
+            .iter()
+            .map(|t| t.id)
+            .filter(|t| self.visible(*t))
+            .collect();
+        for s in self.surfs.values_mut().filter(|s| shown.contains(&s.task)) {
             for f in s.frames.drain(..) {
                 f.done(t);
             }
@@ -1017,6 +1243,118 @@ impl State {
             Touch::Up => drop(self.fingers.remove(&id)),
             Touch::Cancel => self.fingers.clear(),
             _ => {}
+        }
+    }
+
+    // --- the pointer ----
+
+    /// The pointer is at x, y on the screen. Apps under it are told; over the shell's own parts nobody is.
+    pub fn pointer_to(&mut self, x: f32, y: f32) {
+        self.pos = (x, y);
+        let Some((id, at)) = self.under(x, y) else {
+            return self.pointer_away();
+        };
+        let k = self.k as f64;
+        let (lx, ly) = ((x - at.0) as f64 / k, (y - at.1) as f64 / k);
+        let fresh = self.over.as_ref() != Some(&id);
+        if fresh {
+            self.pointer_away();
+        }
+        let (time, serial) = (now(), self.serial());
+        let Some(s) = self.surfs.get(&id) else { return };
+        for p in self
+            .pointers
+            .iter()
+            .filter(|p| p.id().same_client_as(&s.res.id()))
+        {
+            if fresh {
+                p.enter(serial, &s.res, lx, ly);
+            } else {
+                p.motion(time, lx, ly);
+            }
+            if p.version() >= 5 {
+                p.frame();
+            }
+        }
+        self.over = Some(id);
+    }
+
+    /// The pointer is over nothing of any app.
+    pub fn pointer_away(&mut self) {
+        let Some(id) = self.over.take() else { return };
+        let serial = self.serial();
+        let Some(s) = self.surfs.get(&id) else { return };
+        for p in self
+            .pointers
+            .iter()
+            .filter(|p| p.id().same_client_as(&s.res.id()))
+        {
+            p.leave(serial, &s.res);
+            if p.version() >= 5 {
+                p.frame();
+            }
+        }
+    }
+
+    /// A button of the mouse, by its kernel code. The window it is over comes to the front first.
+    pub fn pointer_button(&mut self, button: u32, down: bool) {
+        if down
+            && self.desktop
+            && let Some(task) = self
+                .over
+                .as_ref()
+                .and_then(|o| self.surfs.get(o))
+                .map(|s| s.task)
+            && Some(task) != self.front
+        {
+            self.raise(task);
+            let (x, y) = self.pos;
+            self.pointer_to(x, y);
+        }
+        let serial = self.serial();
+        let Some(s) = self.over.as_ref().and_then(|o| self.surfs.get(o)) else {
+            return;
+        };
+        let time = now();
+        let state = if down {
+            wl_pointer::ButtonState::Pressed
+        } else {
+            wl_pointer::ButtonState::Released
+        };
+        for p in self
+            .pointers
+            .iter()
+            .filter(|p| p.id().same_client_as(&s.res.id()))
+        {
+            p.button(serial, time, button, state);
+            if p.version() >= 5 {
+                p.frame();
+            }
+        }
+    }
+
+    /// The wheel: steps down (positive) or up, and sideways.
+    pub fn pointer_wheel(&mut self, down: f32, right: f32) {
+        let Some(s) = self.over.as_ref().and_then(|o| self.surfs.get(o)) else {
+            return;
+        };
+        let time = now();
+        for p in self
+            .pointers
+            .iter()
+            .filter(|p| p.id().same_client_as(&s.res.id()))
+        {
+            for (axis, v) in [
+                (wl_pointer::Axis::VerticalScroll, down),
+                (wl_pointer::Axis::HorizontalScroll, right),
+            ] {
+                if v != 0.0 {
+                    p.axis(time, axis, v as f64 * 10.0);
+                }
+            }
+            if p.version() >= 5 {
+                p.frame();
+            }
         }
     }
 
@@ -1185,6 +1523,7 @@ impl State {
             return t.id;
         }
         // Started by something else. It gets a place of its own, but doesn't push itself to the front.
+        let rect = self.next_rect();
         let id = self.next;
         self.next += 1;
         self.tasks.insert(
@@ -1196,6 +1535,9 @@ impl State {
                 child: None,
                 ours: false,
                 shown: false,
+                rect,
+                min: false,
+                max: false,
             },
         );
         id
@@ -1203,7 +1545,13 @@ impl State {
 
     fn configure(&mut self, id: &ObjectId) {
         let serial = self.serial();
-        let (k, a) = (self.k, self.area);
+        let task = self.surfs.get(id).map(|s| s.task);
+        let (k, a) = (self.k, task.map_or(self.area, |t| self.box_of(t)));
+        let (desktop, front, max) = (
+            self.desktop,
+            task.is_some() && task == self.front,
+            task.is_some_and(|t| self.tasks.iter().any(|x| x.id == t && x.max)),
+        );
         let Some(Surf {
             role:
                 Role::Window {
@@ -1226,14 +1574,14 @@ impl State {
         if parent.is_some() {
             top.configure(0, 0, states(&[xdg_toplevel::State::Activated]));
         } else {
-            top.configure(
-                a.w / k,
-                a.h / k,
-                states(&[
-                    xdg_toplevel::State::Maximized,
-                    xdg_toplevel::State::Activated,
-                ]),
-            );
+            let mut st = vec![];
+            if !desktop || max {
+                st.push(xdg_toplevel::State::Maximized);
+            }
+            if !desktop || front {
+                st.push(xdg_toplevel::State::Activated);
+            }
+            top.configure(a.w / k, a.h / k, states(&st));
         }
         xdg.configure(serial);
         *configured = true;
@@ -1437,7 +1785,7 @@ macro_rules! ignore {
         fn request(_: &mut State, _: &Client, _: &$i, _: <$i as Resource>::Request, _: &$d, _: &DisplayHandle, _: &mut DataInit<'_, State>) {}
     })* };
 }
-ignore!(WlRegion, (); WlCallback, (); WlBuffer, Picture; WlOutput, (); WlPointer, ());
+ignore!(WlRegion, (); WlCallback, (); WlBuffer, Picture; WlOutput, ());
 
 impl GlobalDispatch<WlShm, ()> for State {
     fn bind(
@@ -1479,7 +1827,11 @@ impl GlobalDispatch<WlSeat, ()> for State {
         init: &mut DataInit<'_, State>,
     ) {
         let s = init.init(new, ());
-        s.capabilities(wl_seat::Capability::Touch | wl_seat::Capability::Keyboard);
+        s.capabilities(
+            wl_seat::Capability::Touch
+                | wl_seat::Capability::Keyboard
+                | wl_seat::Capability::Pointer,
+        );
         if s.version() >= 2 {
             s.name("seat0".into());
         }
@@ -1767,7 +2119,10 @@ impl Dispatch<WlSeat, ()> for State {
                 let t = init.init(id, ());
                 st.touches.push(t);
             }
-            wl_seat::Request::GetPointer { id } => drop(init.init(id, ())),
+            wl_seat::Request::GetPointer { id } => {
+                let p = init.init(id, ());
+                st.pointers.push(p);
+            }
             _ => {}
         }
     }
@@ -1785,6 +2140,21 @@ impl Dispatch<WlKeyboard, ()> for State {
     }
     fn destroyed(st: &mut State, _: ClientId, k: &WlKeyboard, _: &()) {
         st.keyboards.retain(|o| o != k);
+    }
+}
+impl Dispatch<WlPointer, ()> for State {
+    fn request(
+        _: &mut State,
+        _: &Client,
+        _: &WlPointer,
+        _: wl_pointer::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, State>,
+    ) {
+    }
+    fn destroyed(st: &mut State, _: ClientId, p: &WlPointer, _: &()) {
+        st.pointers.retain(|o| o != p);
     }
 }
 impl Dispatch<WlTouch, ()> for State {

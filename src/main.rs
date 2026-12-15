@@ -28,6 +28,7 @@ const HELP: &str = "pshell: an Android-style shell for Linux phones and tablets
   --hand STEPS       what to do first: tap X,Y; hold X,Y; drag X,Y,X,Y; type TEXT; lock; button S; ring NUMBER; sms NUMBER TEXT; wait S
   --size WxH         size of that picture (default 1280x800)
   --seconds N        stop after this long (on a real screen)
+  --desktop          windows, a taskbar and a mouse, for big screens (also with --picture)
   --demo             move by itself and measure the frames
   --dry              don't save changes";
 
@@ -46,6 +47,7 @@ pub struct Options {
     pub seconds: Option<f64>,
     pub demo: bool,
     pub dry: bool,
+    pub desktop: bool,
 }
 
 impl Options {
@@ -79,6 +81,7 @@ fn options() -> Result<Options, String> {
         seconds: None,
         demo: false,
         dry: false,
+        desktop: std::env::var_os("PSHELLMATERIAL_DESKTOP").is_some_and(|v| v == "1"),
     };
     let mut a = std::env::args().skip(1);
     while let Some(k) = a.next() {
@@ -116,6 +119,7 @@ fn options() -> Result<Options, String> {
             "--seconds" => o.seconds = Some(v()?.parse().map_err(|_| "--seconds needs a number")?),
             "--demo" => o.demo = true,
             "--dry" => o.dry = true,
+            "--desktop" => o.desktop = true,
             _ => return Err(HELP.into()),
         }
     }
@@ -140,6 +144,41 @@ pub fn clock(h24: bool, seconds: bool) -> (String, String, String) {
         n.format("%A").to_string(),
         n.format("%-d %B").to_string(),
     )
+}
+
+/// Three pretend windows, then the start menu: how the desktop looks.
+fn desktop_picture(l: &mut Launcher, file: &str) -> Result<(), String> {
+    use draw::surface::Rect;
+    l.set_desktop(true);
+    let (bar, k) = (l.desk_bar(), l.desk_bar() / 36);
+    let win = |task, app: &str, title: &str, x, y, w, h, front| launcher::Win {
+        task,
+        app: app.into(),
+        title: title.into(),
+        rect: Rect::new(x * k, y * k + bar, w * k, h * k),
+        max: false,
+        min: false,
+        front,
+    };
+    l.desk_windows(vec![
+        win(1, "files", "Files", 40, 40, 330, 210, false),
+        win(2, "clock", "Clock", 130, 120, 260, 190, false),
+        win(3, "settings", "Settings", 210, 70, 340, 240, true),
+    ]);
+    let colours = [0xff1e_3a5f, 0xff3b_2a4a, 0xff24_4a3a];
+    let paint = |l: &mut Launcher, name: &str| -> Result<(), String> {
+        l.desk_paint(&[], &mut |s, r, t| s.fill(r, colours[(t as usize - 1) % 3]));
+        let mut s = draw::surface::Surface::new(l.w, l.h);
+        l.compose(&mut s);
+        s.save(&file.replace(".png", name)).map_err(|e| e.to_string())
+    };
+    l.desk_move(l.w as f32 * 0.55, l.h as f32 * 0.5);
+    paint(l, ".png")?;
+    let start = (24.0 * k as f32, l.h as f32 - 24.0 * k as f32);
+    l.desk_move(start.0, start.1);
+    l.desk_button(launcher::LEFT, true);
+    l.desk_button(launcher::LEFT, false);
+    paint(l, "-menu.png")
 }
 
 fn pictures(l: &mut Launcher, file: &str) -> Result<(), String> {
@@ -206,7 +245,30 @@ fn pictures(l: &mut Launcher, file: &str) -> Result<(), String> {
     shot(l, "-shade.png", 1.0, &mut t)
 }
 
+/// Wayland's socket and many apps need the runtime folder. A login without systemd or elogind (postmarketOS with
+/// greetd, say) may leave it out: then make one that only this account can use.
+#[cfg(target_os = "linux")]
+fn ensure_runtime_dir() {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    if std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|d| std::path::Path::new(&d).is_dir()) {
+        return;
+    }
+    // SAFETY: getuid only reads.
+    let uid = unsafe { libc::getuid() };
+    let dir = PathBuf::from(format!("/tmp/runtime-{uid}"));
+    let _ = std::fs::DirBuilder::new().mode(0o700).create(&dir);
+    // Someone else may have made it first: it must be a real folder of ours that nobody else can enter.
+    let ours = std::fs::symlink_metadata(&dir)
+        .is_ok_and(|m| m.is_dir() && m.uid() == uid && m.mode() & 0o077 == 0);
+    if ours {
+        // SAFETY: this runs first, before any other thread exists.
+        unsafe { std::env::set_var("XDG_RUNTIME_DIR", &dir) };
+    }
+}
+
 fn run() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    ensure_runtime_dir();
     let o = options()?;
     let cfg = config::Config::load(&o.state.join("settings.json"));
     let apps = apps::all(true);
@@ -248,6 +310,9 @@ fn run() -> Result<(), String> {
             let mut s = draw::surface::Surface::new(l.w, l.h);
             l.compose(&mut s);
             return s.save(f).map_err(|e| e.to_string());
+        }
+        if o.desktop {
+            return desktop_picture(&mut l, f);
         }
         return pictures(&mut l, f);
     }

@@ -36,7 +36,7 @@ add yourself to the `video` and `input` groups, and start it with greetd. Packag
 | Fedora | ✓ (Poopterm: build it) | – | ✓ |
 | NixOS (flake) | ✓ | – | ✓ |
 
-Releases up to 26.12.0 are the older shell in Python and Qt, kept on the [python-shell](https://github.com/poopware-laboratories/pShellMaterial/tree/python-shell) branch. It has a desktop mode this one does not yet.
+Releases up to 26.12.0 are the older shell in Python and Qt, kept on the [python-shell](https://github.com/poopware-laboratories/pShellMaterial/tree/python-shell) branch.
 
 ## What's in it
 
@@ -46,7 +46,8 @@ several users with their own login screen.
 
 **Apps:** Settings, Phone, Messages, Files, Gallery, Music, Flick (YouTube), Notes, Calendar,
 Calculator, Clock, and [Poopterm](https://github.com/poopware-laboratories/poopterm), the terminal.
-Other Linux apps run beside them, and Android apps through Waydroid.
+Other Linux apps run beside them, and Android apps through Waydroid. On big screens, **desktop mode**
+(Settings > Display) gives windows, a taskbar and a mouse.
 
 **Your colours everywhere:** pick a colour or let the wallpaper choose it. GTK, libadwaita, Qt and
 KDE apps can follow it too.

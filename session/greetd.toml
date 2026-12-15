@@ -10,4 +10,5 @@ user = "YOUR_NAME"
 
 [default_session]
 command = "pshellmaterial --greeter --state /var/lib/pshellmaterial-greeter"
-user = "greeter"
+# greetd's own account: greetd (Alpine, postmarketOS, Fedora), _greetd (Debian), greeter (Arch).
+user = "greetd"

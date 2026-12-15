@@ -9,6 +9,11 @@ use std::os::fd::AsRawFd;
 const EV_SYN: u16 = 0;
 const EV_KEY: u16 = 1;
 const EV_ABS: u16 = 3;
+const EV_REL: u16 = 2;
+const REL_X: u16 = 0;
+const REL_Y: u16 = 1;
+const REL_HWHEEL: u16 = 6;
+const REL_WHEEL: u16 = 8;
 const SLOT: u16 = 0x2f;
 const X: u16 = 0x35;
 const Y: u16 = 0x36;
@@ -32,6 +37,10 @@ pub struct Device {
     keyboard: bool,
     /// One pointer instead of fingers.
     pointer: bool,
+    /// A mouse: it moves by steps, and has buttons and a wheel.
+    mouse: bool,
+    rel: (i32, i32),
+    wheel: (i32, i32),
     slot: usize,
     fingers: [Finger; 10],
 }
@@ -54,6 +63,12 @@ pub enum Event {
     Volume(i32),
     /// A key of a real keyboard: its code, and 0 for up, 1 for down, 2 while it repeats.
     Key(u16, i32),
+    /// A mouse moved by this much.
+    Move(f32, f32),
+    /// A button of a mouse, by its kernel code, and whether it went down.
+    Click(u16, bool),
+    /// The wheel: steps down and to the right.
+    Wheel(f32, f32),
     /// Where a mouse or a virtual machine's pointer is on the panel, and whether it is pressed, to show it.
     Pointer(f32, f32, bool),
 }
@@ -103,6 +118,9 @@ pub fn devices() -> Vec<Device> {
         let pointer =
             fingers.is_none() && (has(BUTTON as usize) || has(TOUCHING as usize)) && !has(ON_PAD);
         let range = if pointer { axes(PEN_X, PEN_Y) } else { fingers };
+        // Buttons but no place on the panel: it moves by steps.
+        let mouse = pointer && range.is_none();
+        let pointer = pointer && !mouse;
         let keyboard = has(KEY_A);
         if keyboard {
             // Otherwise what is typed, passwords too, also goes to the text console below.
@@ -114,6 +132,9 @@ pub fn devices() -> Vec<Device> {
             range,
             keyboard,
             pointer,
+            mouse,
+            rel: (0, 0),
+            wheel: (0, 0),
             slot: 0,
             fingers: Default::default(),
         });
@@ -156,6 +177,20 @@ impl Device {
             } else {
                 -1
             })),
+            (EV_KEY, BUTTON..=0x112) if self.mouse && v < 2 => out.push(Event::Click(code, v == 1)),
+            (EV_REL, REL_X) if self.mouse => self.rel.0 += v,
+            (EV_REL, REL_Y) if self.mouse => self.rel.1 += v,
+            (EV_REL, REL_WHEEL) if self.mouse => self.wheel.0 -= v,
+            (EV_REL, REL_HWHEEL) if self.mouse => self.wheel.1 += v,
+            (EV_SYN, 0) if self.mouse => {
+                let (rel, wheel) = (std::mem::take(&mut self.rel), std::mem::take(&mut self.wheel));
+                if rel != (0, 0) {
+                    out.push(Event::Move(rel.0 as f32, rel.1 as f32));
+                }
+                if wheel != (0, 0) {
+                    out.push(Event::Wheel(wheel.0 as f32, wheel.1 as f32));
+                }
+            }
             (EV_KEY, BUTTON | TOUCHING) if self.pointer => self.fingers[0].down = v > 0,
             (EV_ABS, PEN_X) if self.pointer => {
                 (self.fingers[0].at.0, self.fingers[0].moved) = (v, true)
@@ -217,6 +252,9 @@ mod tests {
             range: Some([(0, 1023), (0, 1023)]),
             keyboard: false,
             pointer: false,
+            mouse: false,
+            rel: (0, 0),
+            wheel: (0, 0),
             slot: 0,
             fingers: Default::default(),
         };
@@ -252,12 +290,56 @@ mod tests {
     }
 
     #[test]
+    fn a_mouse() {
+        let mut d = Device {
+            file: File::open("/dev/null").unwrap(),
+            range: None,
+            keyboard: false,
+            pointer: false,
+            mouse: true,
+            rel: (0, 0),
+            wheel: (0, 0),
+            slot: 0,
+            fingers: Default::default(),
+        };
+        let mut out = vec![];
+        for (k, c, v) in [
+            (EV_REL, REL_X, 5),
+            (EV_REL, REL_Y, -3),
+            (EV_SYN, 0, 0),
+            (EV_KEY, BUTTON, 1),
+            (EV_SYN, 0, 0),
+            (EV_KEY, BUTTON, 0),
+            (EV_KEY, 0x111, 1),
+            (EV_REL, REL_WHEEL, -1),
+            (EV_SYN, 0, 0),
+            (EV_SYN, 0, 0),
+        ] {
+            d.take(k, c, v, 1280, 800, &mut out);
+        }
+        assert_eq!(
+            out,
+            [
+                Event::Move(5.0, -3.0),
+                Event::Click(0x110, true),
+                Event::Click(0x110, false),
+                Event::Click(0x111, true),
+                // The wheel turned towards the user once: one step down.
+                Event::Wheel(1.0, 0.0),
+            ]
+        );
+    }
+
+    #[test]
     fn a_virtual_machine() {
         let mut d = Device {
             file: File::open("/dev/null").unwrap(),
             range: Some([(0, 1023), (0, 1023)]),
             keyboard: true,
             pointer: true,
+            mouse: false,
+            rel: (0, 0),
+            wheel: (0, 0),
             slot: 0,
             fingers: Default::default(),
         };

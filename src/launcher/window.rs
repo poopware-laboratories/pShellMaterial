@@ -54,6 +54,9 @@ impl Launcher {
 
     /// Where apps are, which is less while the keyboard is up.
     pub fn app_area(&self) -> Rect {
+        if self.desk.on {
+            return self.desk_area();
+        }
         let keys = if self.keys.to == Typing::App {
             self.keys_height()
         } else {
