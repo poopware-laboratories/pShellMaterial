@@ -54,6 +54,8 @@ pub enum Event {
     Volume(i32),
     /// A key of a real keyboard: its code, and 0 for up, 1 for down, 2 while it repeats.
     Key(u16, i32),
+    /// Where a mouse or a virtual machine's pointer is on the panel, and whether it is pressed, to show it.
+    Pointer(f32, f32, bool),
 }
 
 fn range(f: &File, axis: u16) -> Option<(i32, i32)> {
@@ -178,6 +180,10 @@ impl Device {
                 let map = |v: i32, r: (i32, i32), size: i32| {
                     (v - r.0) as f32 / (r.1 - r.0 + 1) as f32 * size as f32
                 };
+                let f = &self.fingers[0];
+                if self.pointer && (f.moved || f.was != f.down) {
+                    out.push(Event::Pointer(map(f.at.0, x, w), map(f.at.1, y, h), f.down));
+                }
                 for (i, f) in self.fingers.iter_mut().enumerate() {
                     let what = match (f.was, f.down) {
                         (false, true) => Touch::Down,
@@ -193,6 +199,7 @@ impl Device {
                         map(f.at.1, y, h),
                     ));
                 }
+                self.fingers[0].moved = false;
             }
             _ => {}
         }

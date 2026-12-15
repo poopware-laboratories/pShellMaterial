@@ -97,17 +97,9 @@ fn page_colour(page: &str, dark: bool) -> u32 {
     if dark { mix(c, 0x000000, 0.12) } else { c }
 }
 
-const SWITCHES: [(&str, &str); 4] = [
-    ("dark", "Dark theme"),
-    ("themedIcons", "Themed icons"),
-    ("labels", "App labels"),
-    ("clock24", "24-hour clock"),
-];
-
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Control {
     Page(&'static str),
-    Toggle(&'static str),
     /// The list itself, to scroll it.
     List,
     Brightness,
@@ -569,19 +561,6 @@ impl Launcher {
         }
         p.roll.moving()
     }
-    fn apply_setting(&mut self, key: &'static str, value: serde_json::Value) {
-        self.cfg.all.insert(key.into(), value);
-        self.actions.push(Action::Save(vec![key]));
-        match key {
-            "dark" | "themedIcons" | "seed" | "style" | "iconShape" | "iconSize" | "cropIcons"
-            | "labels" | "showSearch" | "showGlance" | "statusPad" | "columns"
-            | "drawerColumns" | "rows" => self.reload(),
-            _ => {
-                self.status_changed();
-                self.draw_settings();
-            }
-        }
-    }
     pub(super) fn settings_touch(&mut self, what: Touch, id: i32, x: f32, y: f32) {
         let p = &mut self.panel;
         if what == Touch::Down && p.held.is_none() {
@@ -648,7 +627,6 @@ impl Launcher {
             return;
         }
         match c {
-            Toggle(key) => self.apply_setting(key, (!self.cfg.on(key)).into()),
             Find => {
                 self.panel.search = true;
                 self.panel.roll = Roll::default();
