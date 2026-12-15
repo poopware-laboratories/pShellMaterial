@@ -66,6 +66,7 @@ impl Setup {
         cx.focus(None);
         cx.out.push(Out::Top);
         if !STEPS[to].0.is_empty() {
+            self.page.inside = true;
             self.page.opened(STEPS[to].0, cx);
         }
     }
@@ -107,6 +108,16 @@ impl App for Setup {
         } else {
             body.append(&mut v.body);
         }
+        // On a tablet: the picture and what the step is about on the left, its choices on the right.
+        let mut side = vec![];
+        if !big && cx.wide && cx.size.1 >= 520.0 {
+            let at = body
+                .iter()
+                .position(|i| matches!(i, Item::Gap(g) if *g == 12.0))
+                .unwrap_or(0);
+            side = body.drain(..=at).collect();
+            side.insert(0, Item::Gap(40.0));
+        }
         let mut foot = vec![];
         if self.step > 0 {
             foot.push(("Back".into(), Look::Quiet, (BACK, 0)));
@@ -123,6 +134,8 @@ impl App for Setup {
             title: String::new(),
             back: false,
             body,
+            side_part: if side.is_empty() { 0 } else { 44 },
+            side,
             foot,
             steps: (self.step as u8, STEPS.len() as u8),
             ..v

@@ -238,6 +238,10 @@ pub struct Launcher {
     behind_ok: bool,
     /// What is behind the keyboard, frosted, taken as it comes up.
     keys_back: Option<Surface>,
+    /// Something behind the keyboard changed since; when it was last taken; and whether it is being taken.
+    frost_stale: bool,
+    frost_at: f64,
+    frosting: bool,
     /// The wallpaper with its shading, to draw on again.
     wall_under: Option<Surface>,
     pub layers: [Layer; LAYERS],
@@ -365,6 +369,9 @@ impl Launcher {
             wall: Surface::default(),
             behind_ok: false,
             keys_back: None,
+            frost_stale: false,
+            frost_at: 0.0,
+            frosting: false,
             wall_under: None,
             layers: Default::default(),
             d: Self::dims(w, h, k, &cfg, 0),
@@ -757,6 +764,15 @@ impl Launcher {
     fn drew(&mut self, id: Id, r: Rect) {
         self.redraws += (r.w * r.h) as u64;
         self.layers[id as usize].touch(r);
+        // What the keyboard frosts changed under it.
+        if id == Id::App
+            && !self.frosting
+            && self.keys_back.is_some()
+            && self.keys.up.x > 0.0
+            && r.y + r.h > self.h - self.keys_height()
+        {
+            self.frost_stale = true;
+        }
     }
 
     fn draw_base(&mut self) {
@@ -951,6 +967,8 @@ impl Launcher {
     }
 
     fn draw_status(&mut self) {
+        // The clock behind the app list moved on: its blurred copy is taken again when next needed.
+        self.behind_ok = false;
         let (ink, shade) = self.ink();
         let pad = self.px(22.0);
         let area = Rect::new(0, 0, self.w, self.d.pages.y);

@@ -28,7 +28,7 @@ fn defaults() -> Map<String, Value> {
         "screenTimeout": 60, "sleepAfter": 0, "powerSleeps": false, "tapToWake": false, "lockOnStart": true, "lockNotes": true,
         "headsUp": true, "dnd": false, "sounds": true, "soundTheme": "", "muted": [], "notifiers": [], "themeApps": true, "island": true,
         "showMobile": true, "showSpeed": false, "language": "", "setupDone": false, "animScale": 1.0,
-        "backEdge": "both", "pill": true, "knowsRecents": false, "autoRotate": true, "blur": true, "turned": 0, "kbdHeight": 1.0, "kbdBorders": true,
+        "backEdge": "both", "pill": true, "knowsRecents": false, "autoRotate": true, "blur": true, "turned": 0, "kbdHeight": 1.0, "kbdLayout": "qwerty", "kbdBorders": true,
         "termSize": 13.0, "termKeys": true, "termColors": true, "termAuto": false,
         "tiles": ["wifi","mobile","bluetooth","dnd","torch","airplane","dark","themed","rotate"]
     });

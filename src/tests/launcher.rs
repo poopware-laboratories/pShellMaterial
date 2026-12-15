@@ -517,8 +517,14 @@ fn random_fingers() {
         a.wait(rnd(8) as f64 * 0.05);
         // When an app has the keyboard, a key now and then: random places rarely land on one.
         if a.l.keys.to == Typing::App && a.l.keys.up.x >= a.l.keys_height() as f32 {
-            let n = a.l.keys.list.len() as u64;
-            let r = a.l.keys.list[rnd(n) as usize].0;
+            let writes: Vec<_> =
+                a.l.keys
+                    .list
+                    .iter()
+                    .filter(|k| matches!(k.1, Key::Char(_)))
+                    .map(|k| k.0)
+                    .collect();
+            let r = writes[rnd(writes.len() as u64) as usize];
             let top = a.l.h as f32 - a.l.keys.up.x;
             a.press(
                 r.x as f32 + r.w as f32 / 2.0,
@@ -1829,4 +1835,79 @@ fn the_keyboard_has_a_page_of_emoji() {
     tap(&mut a, Key::Symbols);
     tap(&mut a, Key::Char('a'));
     assert_eq!(a.l.query, "😀a");
+}
+
+#[test]
+fn the_keyboard_frost_follows_what_is_behind_it() {
+    let mut a = launcher(412, 892, 0, &[("blur", true.into())]);
+    a.l.launch("notes");
+    a.wait(1.);
+    a.l.show_keys(Typing::Native);
+    a.wait(1.);
+    assert!(a.l.keys_back.is_some());
+    let first = a.l.frost_at;
+    // The app keeps drawing under it for two seconds.
+    let low = Rect::new(0, a.l.h - 50, a.l.w, 40);
+    let mut taken = 0;
+    let mut last = first;
+    for _ in 0..120 {
+        a.l.drew(Id::App, low);
+        a.wait(1.0 / 60.0);
+        if a.l.frost_at != last {
+            (taken, last) = (taken + 1, a.l.frost_at);
+        }
+    }
+    assert!((2..=5).contains(&taken), "{taken}");
+}
+
+#[test]
+fn keyboard_layouts_and_kinds_of_emoji() {
+    let mut a = launcher(412, 892, 0, &[("kbdLayout", "azerty".into())]);
+    a.swipe((206.0, 892.0 * 0.55), (206.0, 892.0 * 0.1));
+    a.wait(1.);
+    a.l.show_keys(Typing::Search);
+    a.wait(1.);
+    let first: String =
+        a.l.keys
+            .list
+            .iter()
+            .filter_map(|k| match k.1 {
+                Key::Char(c) => Some(c),
+                _ => None,
+            })
+            .take(10)
+            .collect();
+    assert_eq!(first, "azertyuiop");
+    // Holding "a" gives its number first, then its accents.
+    let top = a.l.h as f32 - a.l.keys.up.x;
+    let r =
+        a.l.keys
+            .list
+            .iter()
+            .find(|x| x.1 == Key::Char('a'))
+            .unwrap()
+            .0;
+    let (x, y) = (
+        r.x as f32 + r.w as f32 / 2.0,
+        top + r.y as f32 + r.h as f32 / 2.0,
+    );
+    a.l.finger(Touch::Down, 7, x, y, a.t);
+    a.wait(0.6);
+    a.l.finger(Touch::Up, 7, x, y, a.t);
+    a.wait(0.2);
+    assert_eq!(a.l.query, "1");
+    if !a.l.text.has_emoji() {
+        return;
+    }
+    let tap = |a: &mut Hand, k: Key| {
+        let r = a.l.keys.list.iter().find(|x| x.1 == k).unwrap().0;
+        a.press(
+            r.x as f32 + r.w as f32 / 2.0,
+            top + r.y as f32 + r.h as f32 / 2.0,
+        );
+    };
+    tap(&mut a, Key::Emoji);
+    tap(&mut a, Key::Kind(2));
+    tap(&mut a, Key::Char('🐶'));
+    assert_eq!(a.l.query, "1🐶");
 }

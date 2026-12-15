@@ -13,6 +13,8 @@ pub enum Key {
     Hide,
     /// To the page of emoji.
     Emoji,
+    /// One kind of emoji.
+    Kind(u8),
 }
 
 /// The kernel's codes of the keys that write something, on an American keyboard.
@@ -74,6 +76,8 @@ pub struct Keys {
     down: Vec<(i32, usize, f64)>, // finger, key, when it does its thing again
     /// A number pad instead of letters, for a PIN.
     pub digits: bool,
+    /// Which kind of emoji the emoji page shows.
+    kind: usize,
     /// A letter held down that has others behind it: finger, key, and when they show.
     pub(super) held: Option<(i32, usize, f64)>,
     /// Those others, showing: which key, the letters, where each is, and the one chosen.
@@ -92,25 +96,21 @@ impl Keys {
             hard: (false, false),
             down: vec![],
             digits: false,
+            kind: 0,
             held: None,
             alts: None,
         }
     }
 }
 
-/// What a letter has behind it when held: its number on the top row, then accented letters.
+/// The accented letters behind a letter that is held. Keys of the top row also have their number.
 fn others(c: char) -> &'static str {
     match c {
-        'q' => "1",
-        'w' => "2",
-        'e' => "3éèêëē",
-        'r' => "4",
-        't' => "5",
-        'y' => "6ýÿ",
-        'u' => "7úùûüū",
-        'i' => "8íìîïī",
-        'o' => "9óòôöõøœ",
-        'p' => "0",
+        'e' => "éèêëē",
+        'y' => "ýÿ",
+        'u' => "úùûüū",
+        'i' => "íìîïī",
+        'o' => "óòôöõøœ",
         'a' => "áàâäãåæā",
         's' => "ßśš",
         'd' => "ð",
@@ -124,7 +124,25 @@ fn others(c: char) -> &'static str {
 }
 
 /// The emoji page: faces, hands, hearts and a few things, as the keyboards of phones start with.
-const EMOJI: [&str; 3] = ["😀😂🥲😊😍😘😎🤔", "😭😡👍👎👏🙏💪👋", "💙💚💛🔥🎉🎂🍕🐶"];
+/// Kinds of emoji, three rows each: faces, hands and people, animals and plants, food, things to do and have,
+/// and hearts and signs. The bottom row chooses between them by their first.
+const EMOJI: [[&str; 3]; 6] = [
+    ["😀😃😄😁😆😅😂🤣", "😊😇🙂😉😌😍🥰😘", "😎🤔🤨😐😴😢😭😡"],
+    ["👍👎👌🤞🤟🤘👏🙌", "👋🤚🖐🙏💪🤝👀🧠", "👶🧒👦👧🧑👨👩🧓"],
+    ["🐶🐱🐭🐹🐰🦊🐻🐼", "🐨🐯🦁🐮🐷🐸🐵🐔", "🌸🌹🌻🌲🍀🍁🌈🌙"],
+    ["🍏🍎🍐🍊🍋🍌🍉🍇", "🍓🍒🍑🥭🍍🥥🥝🍅", "🍕🍔🍟🌭🍿🍩🍪🎂"],
+    ["🏀🏈🎾🏐🎱🏓🎮🎲", "🎉🎁🎈🎄🎃🎵🎸📷", "💡📱💻📚🔑🚗🚲🏠"],
+    ["💙💚💛🧡💜🖤🤍💔", "💯🔥💥💫💤💢💬💭", "🆗🆒🆕🆙🔴🟢🔵🟣"],
+];
+
+/// The letters of each layout, by the name Settings stores.
+fn letters(layout: &str) -> [&'static str; 3] {
+    match layout {
+        "qwertz" => ["qwertzuiop", "asdfghjkl", "yxcvbnm"],
+        "azerty" => ["azertyuiop", "qsdfghjklm", "wxcvbn'"],
+        _ => ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
+    }
+}
 
 const PAGES: [[&str; 3]; 3] = [
     ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
@@ -186,30 +204,36 @@ impl Launcher {
             put(3, &mut 7.5, 2.5, Key::Enter);
         }
         let emoji = !digits && self.keys.page == 3;
+        let kind = self.keys.kind.min(EMOJI.len() - 1);
+        let abc = letters(&self.cfg.str("kbdLayout"));
         if emoji {
-            for (i, l) in EMOJI.iter().enumerate() {
+            for (i, l) in EMOJI[kind].iter().enumerate() {
                 let mut at = 0.0;
                 for c in l.chars() {
                     put(i as i32, &mut at, 1.25, Key::Char(c));
                 }
             }
             let mut at = 0.0;
-            for (wide, k) in [
-                (1.5, Key::Symbols),
-                (5.5, Key::Char(' ')),
-                (1.5, Key::Back),
-                (1.5, Key::Enter),
-            ] {
-                put(3, &mut at, wide, k);
+            put(3, &mut at, 1.5, Key::Symbols);
+            for k in 0..EMOJI.len() {
+                put(3, &mut at, 1.0, Key::Kind(k as u8));
             }
+            put(3, &mut at, 2.5, Key::Back);
         }
         let faces = self.text.has_emoji();
-        for (i, l) in PAGES[self.keys.page.min(2)]
-            .iter()
-            .enumerate()
-            .filter(|_| !digits && !emoji)
-        {
-            let mut at = [0.0, 0.5, 1.5][i];
+        let rows = if self.keys.page == 0 {
+            abc
+        } else {
+            PAGES[self.keys.page.min(2)]
+        };
+        for (i, l) in rows.iter().enumerate().filter(|_| !digits && !emoji) {
+            // Rows of ten fill the width; shorter ones sit in the middle, the last between Shift and Back.
+            let n = l.chars().count() as f32;
+            let mut at = if i == 2 {
+                1.5 + (7.0 - n) / 2.0
+            } else {
+                (10.0 - n) / 2.0
+            };
             if i == 2 {
                 put(2, &mut 0.0, 1.5, Key::Shift);
             }
@@ -320,6 +344,14 @@ impl Launcher {
             Key::Back => (String::new(), "backspace"),
             Key::Hide => (String::new(), "keyboard_hide"),
             Key::Emoji => (String::new(), "insert_emoticon"),
+            Key::Kind(k) => (
+                EMOJI[k as usize][0]
+                    .chars()
+                    .next()
+                    .unwrap_or(' ')
+                    .to_string(),
+                "",
+            ),
             Key::Enter => (
                 String::new(),
                 if self.keys.to == Typing::Search {
@@ -328,6 +360,10 @@ impl Launcher {
                     "keyboard_return"
                 },
             ),
+        };
+        let number = match key {
+            Key::Char(c) => self.number(c),
+            _ => None,
         };
         let s = &mut self.layers[Id::Keys as usize].s;
         s.clear(all, under);
@@ -351,10 +387,10 @@ impl Launcher {
             } else {
                 15.0
             } * self.k;
-            if let Key::Char(c) = key
+            if let Key::Char(_) = key
                 && self.keys.page == 0
                 && !self.keys.digits
-                && let Some(n) = others(c).chars().next().filter(|n| n.is_ascii_digit())
+                && let Some(n) = number
             {
                 let small = 10.0 * self.k;
                 let l = self
@@ -393,6 +429,8 @@ impl Launcher {
     /// and on the lock screen that is the wallpaper: a plain page gives no frost, and nothing behind the lock may show.
     fn frost(&mut self, h: i32) -> Surface {
         let w = self.w;
+        self.frosting = true;
+        self.frost_at = self.clock;
         let mut all = Surface::new(w, self.h);
         if self.lock_put().is_some() || !self.cfg.on("setupDone") || self.wall.w != w {
             if self.wall.w == w && self.wall.h == self.h {
@@ -410,6 +448,7 @@ impl Launcher {
         let veil = if self.theme.dark { 0.6 } else { 0.45 };
         s.fill(s.bounds(), color(self.theme.container, veil));
         self.redraws += (w * h) as u64;
+        self.frosting = false;
         s
     }
 
@@ -493,7 +532,10 @@ impl Launcher {
                 }
                 self.keys.down.push((id, i, again));
                 self.keys.held = match self.keys.list[i].1 {
-                    Key::Char(c) if !others(c).is_empty() && self.keys.page == 0 => {
+                    Key::Char(c)
+                        if self.keys.page == 0
+                            && (!others(c).is_empty() || self.number(c).is_some()) =>
+                    {
                         Some((id, i, self.clock + 0.4))
                     }
                     _ => None,
@@ -584,6 +626,10 @@ impl Launcher {
             Key::Hide => self.hide_keys(false),
             Key::Emoji => {
                 self.keys.page = 3;
+                self.draw_keys();
+            }
+            Key::Kind(k) => {
+                self.keys.kind = k as usize;
                 self.draw_keys();
             }
             Key::Char(c) => {
@@ -709,6 +755,12 @@ impl Launcher {
         if again {
             self.typed(Key::Back);
         }
+        // Twice a second at most, and not while a key is held.
+        if self.frost_stale && self.clock - self.frost_at > 0.5 && self.keys.down.is_empty() {
+            self.frost_stale = false;
+            self.keys_back = None;
+            self.draw_keys();
+        }
         if let Some((_, i, when)) = self.keys.held
             && self.clock >= when
         {
@@ -716,16 +768,27 @@ impl Launcher {
             self.open_alts(i);
         }
         self.keys.up.moving()
+            || self.frost_stale
             || self.keys.held.is_some()
             || self.keys.down.iter().any(|k| k.2 < f64::MAX)
     }
 
     /// The letters behind a held one, in a strip over the row next to it.
+    /// The number a letter of the top row has behind it, in the layout chosen.
+    fn number(&self, c: char) -> Option<char> {
+        let at = letters(&self.cfg.str("kbdLayout"))[0].find(c)?;
+        "1234567890".chars().nth(at)
+    }
+
     fn open_alts(&mut self, i: usize) {
         let Some(&(r, Key::Char(c))) = self.keys.list.get(i) else {
             return;
         };
-        let list: Vec<char> = others(c).chars().collect();
+        let list: Vec<char> = self
+            .number(c)
+            .into_iter()
+            .chain(others(c).chars())
+            .collect();
         let row = self.key_row();
         let y = if r.y >= row { r.y - row } else { r.y + row };
         let n = list.len() as i32;
@@ -735,7 +798,8 @@ impl Launcher {
             .map(|j| Rect::new(x + j * r.w, y, r.w, row))
             .collect();
         // The accented letters first, where there are any: the number is already on the key.
-        let pick = (list.len() > 1 && list[0].is_ascii_digit()) as usize;
+        // As on phones, letting go without sliding gives the number, or else the first accent.
+        let pick = 0;
         self.keys.alts = Some((i, list, boxes, pick));
         self.draw_alts();
     }

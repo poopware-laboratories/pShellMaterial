@@ -73,13 +73,15 @@ is missing:
 | Press the power button | Screen off. Settings > Display can make it sleep too |
 | Hold the power button | Lock, sleep, switch user, restart, power off |
 
-On the touch keyboard, hold a letter for its accents; the top row also gives its numbers. A PIN
-gets a number pad, and with an emoji font installed, such as Noto Color Emoji, which the packages
-suggest, there is a page of emoji and they show in colour everywhere. Real keyboards work too, with the American layout for now. The key with the
-logo goes home.
+On the touch keyboard, hold a letter for its accents; the top row also gives its numbers. It comes
+in QWERTY, QWERTZ and AZERTY (Settings > Keyboard), and a PIN gets a number pad. With an emoji font
+installed, such as Noto Color Emoji, which the packages suggest, emoji show in colour everywhere and
+the keyboard has a page of them in six kinds. Real keyboards work too, with the American layout for
+now. The key with the logo goes home.
 
 **First start.** A short setup asks about Wi-Fi, colours, gestures and the lock. Every step can be
-passed, and it is in Settings > About this device to run again. For ready-made images, set
+passed, and it is in Settings > About this device to run again. On tablets each step has its
+picture on the left and its choices on the right. For ready-made images, set
 `PSHELLMATERIAL_SKIP_SETUP=1` in `/etc/environment`.
 
 **Wallpaper.** Settings > Wallpaper and colour lists the pictures in `~/Pictures` and
@@ -91,7 +93,8 @@ and settle, as in Material 3 Expressive. The arrow above the dock flattens as th
 pulled up.
 
 **Blur.** The app drawer blurs the home screen behind it, and the keyboard what is behind it: the
-wallpaper during the setup and on the lock screen. Settings > Display > Blur turns it off. It
+wallpaper during the setup and on the lock screen. When an app changes under the keyboard, the
+frost follows, at most twice a second. Settings > Display > Blur turns it off. It
 starts off on devices with less than 2 GB of memory or without vector instructions, such as the Xoom.
 
 **Settings on tablets.** With room for both, the list of pages stays on the left and the page is

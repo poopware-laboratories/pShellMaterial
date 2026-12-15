@@ -287,6 +287,15 @@ fn page(name: &str) -> (&'static str, &'static [P]) {
         "Keys" => (
             "Keyboard",
             &[
+                Pick(
+                    "kbdLayout",
+                    "Layout",
+                    &[
+                        ("qwerty", "QWERTY"),
+                        ("qwertz", "QWERTZ"),
+                        ("azerty", "AZERTY"),
+                    ],
+                ),
                 Range("kbdHeight", "Height", 0.8, 1.3, 0.05, Percent),
                 Switch("kbdBorders", "keyboard", "Key borders", ""),
             ],
@@ -468,6 +477,8 @@ pub struct Prefs {
     fingers: crate::services::finger::Fingers,
     /// The name on the account card beside the page.
     me: String,
+    /// Shown by the setup, which has its own frame around the page.
+    pub inside: bool,
     /// What the list beside the page is searched for.
     query: String,
     /// Each page's round coloured badge, and for which size and theme they were made.
@@ -531,6 +542,7 @@ impl Prefs {
             small: std::mem::take(&mut self.small),
             app: std::mem::take(&mut self.app),
             me: std::mem::take(&mut self.me),
+            inside: self.inside,
             query: std::mem::take(&mut self.query),
             badges: std::mem::take(&mut self.badges),
             badges_for: self.badges_for,
@@ -553,9 +565,9 @@ impl Prefs {
             _ => {}
         }
     }
-    /// Settings' list beside the page, where there is room for both.
-    fn two_panes(cx: &Cx) -> bool {
-        cx.wide && cx.size.1 >= 520.0
+    /// Settings' list beside the page, where there is room for both; not inside the setup.
+    fn two_panes(&self, cx: &Cx) -> bool {
+        cx.wide && cx.size.1 >= 520.0 && !self.inside
     }
     /// Badges as One UI has them: a white symbol on the page's own colour.
     fn badges(&mut self, cx: &Cx) {
@@ -1442,7 +1454,7 @@ impl App for Prefs {
             }
             _ => {}
         }
-        let two = Self::two_panes(cx);
+        let two = self.two_panes(cx);
         if two {
             self.badges(cx);
         }
@@ -1750,7 +1762,11 @@ impl App for Prefs {
     fn back(&mut self, cx: &mut Cx) -> bool {
         if !matches!(self.ask, Ask::Nothing) {
             self.ask(Ask::Nothing, None, cx);
-        } else if self.from.is_empty() && Self::two_panes(cx) {
+        } else if self.two_panes(cx) && !self.query.is_empty() {
+            // Back from a search first leaves the search.
+            self.query.clear();
+            cx.focus(None);
+        } else if self.from.is_empty() && self.two_panes(cx) {
             cx.out.push(Out::Close);
         } else if self.from.is_empty() {
             cx.out.push(Out::Go("settings", String::new()));
