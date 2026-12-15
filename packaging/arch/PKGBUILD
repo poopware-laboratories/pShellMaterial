@@ -18,6 +18,7 @@ optdepends=('networkmanager: Wi-Fi'
 	'inter-font: the font the shell prefers'
 	'noto-fonts-emoji: emoji, in colour'
 	'libpulse: a volume for each app'
+	'mpv: watching videos'
 	'pipewire-pulse: sound in Android apps'
 	'waydroid: Android apps')
 backup=('etc/pam.d/pshellmaterial')

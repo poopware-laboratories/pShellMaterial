@@ -14,6 +14,22 @@ pub struct Video {
     pub title: String,
     pub author: String,
     pub seconds: u64,
+    /// A small picture of it, 320 by 180.
+    pub thumb: String,
+}
+
+/// One video, as its page shows it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Details {
+    pub title: String,
+    pub author: String,
+    pub description: String,
+    pub views: u64,
+    pub seconds: u64,
+    /// Picture and sound together, for a video player.
+    pub video: Option<String>,
+    /// The sound alone, AAC, for Music.
+    pub audio: Option<String>,
 }
 
 static SERVER: Mutex<String> = Mutex::new(String::new());
@@ -73,13 +89,20 @@ pub fn search(q: &str) -> Result<Vec<Video>, String> {
     let q = escape(q.trim());
     // Invidious first, then Piped: the same server answers only one of them.
     match get(&format!("{s}/api/v1/search?q={q}&type=video")) {
-        Ok(v) if v.is_array() => Ok(invidious_list(&v)),
+        Ok(v) if v.is_array() => Ok(invidious_list(&v, &s)),
         _ => get(&format!("{s}/search?q={q}&filter=videos")).map(|v| piped_list(&v)),
     }
 }
 
 /// Where the sound of a video can be downloaded: AAC in MP4, which the player decodes.
 pub fn audio(id: &str) -> Result<String, String> {
+    details(id)?
+        .audio
+        .ok_or_else(|| "This video has no sound that can be played here.".into())
+}
+
+/// A video's page: what it is, and where its picture and sound are.
+pub fn details(id: &str) -> Result<Details, String> {
     let s = server()?;
     let v = match get(&format!("{s}/api/v1/videos/{}?local=true", escape(id))) {
         Ok(v) if v["adaptiveFormats"].is_array() => v,
@@ -88,9 +111,90 @@ pub fn audio(id: &str) -> Result<String, String> {
     if let Some(e) = v["error"].as_str() {
         return Err(refused(e));
     }
-    invidious_audio(&v, &s)
-        .or_else(|| piped_audio(&v))
-        .ok_or_else(|| "This video has no sound that can be played here.".into())
+    Ok(if v["adaptiveFormats"].is_array() {
+        Details {
+            title: v["title"].as_str().unwrap_or("").into(),
+            author: v["author"].as_str().unwrap_or("").into(),
+            description: v["description"].as_str().unwrap_or("").trim().into(),
+            views: v["viewCount"].as_u64().unwrap_or(0),
+            seconds: v["lengthSeconds"].as_u64().unwrap_or(0),
+            video: invidious_video(&v, &s),
+            audio: invidious_audio(&v, &s),
+        }
+    } else {
+        Details {
+            title: v["title"].as_str().unwrap_or("").into(),
+            author: v["uploader"].as_str().unwrap_or("").into(),
+            description: plain(v["description"].as_str().unwrap_or("")),
+            views: v["views"].as_i64().unwrap_or(0).max(0) as u64,
+            seconds: v["duration"].as_i64().unwrap_or(0).max(0) as u64,
+            video: piped_video(&v),
+            audio: piped_audio(&v),
+        }
+    })
+}
+
+/// A web address the server gave, which may be on the server itself.
+fn whole(url: &str, server: &str) -> String {
+    if url.starts_with('/') {
+        format!("{server}{url}")
+    } else {
+        url.into()
+    }
+}
+
+/// The number in "720p", to find the sharpest.
+fn lines(q: &str) -> u64 {
+    q.chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap_or(0)
+}
+
+/// Picture and sound in one MP4: what any video player plays.
+fn invidious_video(v: &Value, server: &str) -> Option<String> {
+    let best = v["formatStreams"].as_array()?.iter().max_by_key(|f| {
+        lines(
+            f["qualityLabel"]
+                .as_str()
+                .or(f["resolution"].as_str())
+                .unwrap_or(""),
+        )
+    })?;
+    Some(whole(best["url"].as_str()?, server))
+}
+
+fn piped_video(v: &Value) -> Option<String> {
+    v["videoStreams"]
+        .as_array()?
+        .iter()
+        .filter(|f| f["videoOnly"] == false)
+        .max_by_key(|f| lines(f["quality"].as_str().unwrap_or("")))?["url"]
+        .as_str()
+        .map(String::from)
+}
+
+/// Piped's description is a web page's text: its lines, without the tags.
+fn plain(html: &str) -> String {
+    let html = html.replace("<br>", "\n").replace("<br/>", "\n");
+    let mut out = String::new();
+    let mut tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => tag = true,
+            '>' => tag = false,
+            c if !tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .trim()
+        .into()
 }
 
 /// What a server's refusal means for the person: YouTube often turns servers away for a while.
@@ -105,7 +209,7 @@ fn refused(e: &str) -> String {
     }
 }
 
-fn invidious_list(v: &Value) -> Vec<Video> {
+fn invidious_list(v: &Value, server: &str) -> Vec<Video> {
     v.as_array()
         .into_iter()
         .flatten()
@@ -116,6 +220,12 @@ fn invidious_list(v: &Value) -> Vec<Video> {
                 title: x["title"].as_str()?.into(),
                 author: x["author"].as_str().unwrap_or("").into(),
                 seconds: x["lengthSeconds"].as_u64().unwrap_or(0),
+                thumb: x["videoThumbnails"]
+                    .as_array()
+                    .and_then(|l| l.iter().find(|t| t["quality"] == "medium"))
+                    .and_then(|t| t["url"].as_str())
+                    .map(|u| whole(u, server))
+                    .unwrap_or_default(),
             })
         })
         .collect()
@@ -133,6 +243,7 @@ fn piped_list(v: &Value) -> Vec<Video> {
                 title: x["title"].as_str()?.into(),
                 author: x["uploaderName"].as_str().unwrap_or("").into(),
                 seconds: x["duration"].as_i64().unwrap_or(0).max(0) as u64,
+                thumb: x["thumbnail"].as_str().unwrap_or("").into(),
             })
         })
         .collect()
@@ -197,7 +308,7 @@ mod tests {
             {"type": "video", "videoId": "abc", "title": "A song", "author": "Band", "lengthSeconds": 187},
             {"type": "channel", "author": "Band"}
         ]);
-        let l = invidious_list(&i);
+        let l = invidious_list(&i, "https://inv.example");
         assert_eq!(l.len(), 1);
         assert_eq!((l[0].id.as_str(), l[0].seconds), ("abc", 187));
         let p = json!({"items": [{"url": "/watch?v=xyz", "title": "B", "uploaderName": "C", "duration": 61}]});
@@ -214,6 +325,19 @@ mod tests {
         let p = json!({"audioStreams": [{"mimeType": "audio/mp4", "bitrate": 130000, "url": "https://x/a"}]});
         assert_eq!(piped_audio(&p).as_deref(), Some("https://x/a"));
         assert_eq!(escape("a b&c"), "a%20b%26c");
+        let v = json!({"adaptiveFormats": [], "title": "T", "formatStreams": [
+            {"qualityLabel": "360p", "url": "/low"}, {"qualityLabel": "720p", "url": "/high"}]});
+        assert_eq!(
+            invidious_video(&v, "https://i").as_deref(),
+            Some("https://i/high")
+        );
+        let p = json!({"videoStreams": [
+            {"videoOnly": true, "quality": "1080p", "url": "a"}, {"videoOnly": false, "quality": "360p", "url": "b"}]});
+        assert_eq!(piped_video(&p).as_deref(), Some("b"));
+        assert_eq!(
+            plain("One &amp; two<br>three <a href=\"x\">link</a>"),
+            "One & two\nthree link"
+        );
         assert!(
             refused("SignInConfirmNotBotException: Sign in to confirm").contains("Another server")
         );

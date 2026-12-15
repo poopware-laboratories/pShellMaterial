@@ -6,7 +6,7 @@
 
 pShellMaterial runs a launcher, lock screen, quick settings, notifications and a Wayland
 server in one Rust program. It includes a touch keyboard, Settings, Calculator, Clock,
-Files, Gallery, Music, Notes, Calendar, Phone and Messages. Choose a seed colour or use your
+Files, Gallery, Music, Videos, Notes, Calendar, Phone and Messages. Choose a seed colour or use your
 wallpaper to style the shell and supported GTK and Qt apps.
 
 The shell can run without a GPU. The [Xoom demo](docs/design.md#drawing) reached 60 fps
@@ -51,6 +51,7 @@ is missing:
 | Vibration | feedbackd |
 | Sounds | feedbackd, or `pw-play` (pipewire-bin) and a sound theme such as `ocean-sound-theme` |
 | Music | `pw-cat` (pipewire-bin), `pacat` or `aplay`; `curl` for YouTube |
+| Watching videos | mpv, or Celluloid, VLC, `gst-play-1.0` or `ffplay` |
 | A volume for each app | `pactl` (pulseaudio-utils, or libpulse on Arch) |
 | Emoji in colour | Noto Color Emoji |
 | Several users, and a login screen | greetd |
@@ -105,6 +106,10 @@ YouTube videos, through an Invidious or Piped server you choose, with no account
 music itself and plays it through `pw-cat`, `pacat` or `aplay`; it keeps playing when the app is
 closed, and the quick settings show it. Public servers come and go, and YouTube turns some of them
 away for a while: then the app says so, and another server may work.
+
+**Videos** searches YouTube through the same server, with pictures of each video, and shows a
+video's page. "Watch" hands the video to mpv or another installed player, and "Listen in Music"
+plays its sound there.
 
 **Each app's volume.** Settings > Sound and notifications lists the apps playing sound, each with
 its own slider, as Sound Assistant does on Samsung phones. It needs `pactl`, which works with
@@ -169,7 +174,7 @@ run `cargo build --release --locked` and render without a display server.
 | `src/apps/` | app discovery, theming, terminal and Waydroid |
 | `src/services/` | device information, Wi-Fi, calls, media and sound |
 | `src/users/` | accounts, login and locking |
-| `src/native/` | its apps: Settings, Files, Gallery, Music, Notes, Calendar, Phone, Messages |
+| `src/native/` | its apps: Settings, Files, Gallery, Music, Videos, Notes, Calendar, Phone, Messages |
 | `data/` | icons, wallpapers, logos, and the stylesheets for other apps |
 | `session/` | files for the login manager, greetd, PAM and udev |
 | `packaging/` | Debian, Fedora, Arch, Alpine and Nix |
@@ -206,7 +211,7 @@ The tag triggers package builds and publication. CI skips the install test for a
 
 ## Missing
 
-- A camera app, and a YouTube app with video.
+- A camera app.
 - X11 apps, picture messages, mobile data settings.
 - Windows and a taskbar for big screens, and a mouse. Version 26.12.0, in Python and Qt, has them.
 - Other languages, and more keyboard layouts.

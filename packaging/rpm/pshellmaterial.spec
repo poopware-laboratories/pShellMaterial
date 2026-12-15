@@ -16,6 +16,7 @@ Recommends:     greetd
 Recommends:     fprintd
 Recommends:     qt6ct
 Suggests:       waydroid
+Suggests:       mpv
 
 %global debug_package %{nil}
 %global __strip /bin/true
