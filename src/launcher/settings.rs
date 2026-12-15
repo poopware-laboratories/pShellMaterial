@@ -3,7 +3,8 @@
 use super::*;
 
 pub(super) const PANEL: &str = "@settings";
-const PAGES: [(&str, &str, &str, &str); 16] = [
+/// Each page: its name in prefs, symbol, title and what it holds.
+pub const PAGES: [(&str, &str, &str, &str); 16] = [
     (
         "Network",
         "wifi",
@@ -72,10 +73,10 @@ const PAGES: [(&str, &str, &str, &str); 16] = [
     ),
 ];
 /// Where a new card starts.
-const GROUPS: [&str; 6] = ["Display", "Home", "Security", "Keys", "Terminal", "About"];
+pub const GROUPS: [&str; 6] = ["Display", "Home", "Security", "Keys", "Terminal", "About"];
 
 /// Each page's own colour, as One UI gives them.
-fn page_colour(page: &str, dark: bool) -> u32 {
+pub fn page_colour(page: &str, dark: bool) -> u32 {
     let c = match page {
         "Network" => 0x3e7bf6,
         "Display" => 0xf0a630,
@@ -131,8 +132,14 @@ impl Launcher {
         self.launch("settings");
         self.front() == Some(PANEL)
     }
+    /// Room for the list beside the page, as on Samsung's tablets.
+    pub(super) fn two_panes(&self) -> bool {
+        self.w as f32 / self.k >= 700.0 && self.h as f32 / self.k >= 600.0
+    }
     pub(super) fn settings_shortcut(&mut self, page: &'static str) {
-        if self.open_settings() {
+        if self.two_panes() {
+            self.show("prefs", page);
+        } else if self.open_settings() {
             self.visit(page);
         }
     }

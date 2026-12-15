@@ -149,11 +149,20 @@ impl Launcher {
             put(3, &mut at, wide, k);
         }
         let back = 0xff00_0000 | self.theme.container;
+        if !self.blurs() {
+            self.keys_back = None;
+        } else if self.keys_back.as_ref().is_none_or(|f| (f.w, f.h) != (w, h)) {
+            self.keys_back = Some(self.frost(h));
+        }
         let l = &mut self.layers[Id::Keys as usize];
         if (l.s.w, l.s.h) != (w, h) {
             l.s = Surface::new(w, h);
         }
-        l.s.clear(Rect::new(0, 0, w, h), back);
+        let all = Rect::new(0, 0, w, h);
+        match &self.keys_back {
+            Some(f) => l.s.draw(f, all, 0, 0, 1.0),
+            None => l.s.clear(all, back),
+        }
         for i in 0..self.keys.list.len() {
             self.draw_key(i, false);
         }
@@ -223,7 +232,16 @@ impl Launcher {
         };
         let s = &mut self.layers[Id::Keys as usize].s;
         s.clear(all, under);
-        s.round(r, 8.0 * self.k, 0xff00_0000 | back);
+        match &self.keys_back {
+            Some(f) => {
+                s.draw(f, all, all.x, all.y, 1.0);
+                // Keys without borders are only their letter on the frost.
+                if back != t.container {
+                    s.round(r, 8.0 * self.k, color(back, 0.9));
+                }
+            }
+            None => s.round(r, 8.0 * self.k, 0xff00_0000 | back),
+        }
         if !word.is_empty() {
             let size = if plain { 21.0 } else { 15.0 } * self.k;
             let l = self.text.line(&word, size, Weight::Regular, r.w as f32);
@@ -247,6 +265,30 @@ impl Launcher {
         self.drew(Id::Keys, all);
     }
 
+    /// The bottom `h` rows of what is behind the keyboard, blurred under a veil of its colour. During the setup
+    /// and on the lock screen that is the wallpaper: a plain page gives no frost, and nothing behind the lock may show.
+    fn frost(&mut self, h: i32) -> Surface {
+        let w = self.w;
+        let mut all = Surface::new(w, self.h);
+        if self.lock_put().is_some() || !self.cfg.on("setupDone") || self.wall.w != w {
+            if self.wall.w == w && self.wall.h == self.h {
+                all = self.wall.clone();
+            } else {
+                all.clear(all.bounds(), 0xff00_0000 | self.theme.container);
+            }
+        } else {
+            let scene = self.scene_below(None);
+            self.compose_scene(&mut all, &scene);
+        }
+        let mut s = Surface::new(w, h);
+        s.draw(&all, Rect::new(0, self.h - h, w, h), 0, 0, 1.0);
+        let mut s = s.blurred();
+        let veil = if self.theme.dark { 0.6 } else { 0.45 };
+        s.fill(s.bounds(), color(self.theme.container, veil));
+        self.redraws += (w * h) as u64;
+        s
+    }
+
     fn cased(&self, c: char) -> char {
         if self.keys.shift > 0 && self.keys.page == 0 {
             c.to_uppercase().next().unwrap_or(c)
@@ -259,6 +301,10 @@ impl Launcher {
         let was = std::mem::replace(&mut self.keys.to, to);
         if was != to || self.keys.up.to == 0.0 {
             (self.keys.page, self.keys.shift) = (0, 0);
+            if self.keys.up.x < 1.0 {
+                // Coming up: what is behind it now.
+                self.keys_back = None;
+            }
             self.draw_keys();
         }
         self.keys.up.go(self.keys_height() as f32, self.keys.up.v);

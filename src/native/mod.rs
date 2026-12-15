@@ -207,8 +207,10 @@ pub struct View {
     pub back: bool,
     pub actions: Vec<(&'static str, Msg)>,
     pub body: Vec<Item>,
-    /// Beside the body where there is room (see [`Cx::wide`]); it doesn't scroll.
+    /// Beside the body where there is room (see [`Cx::wide`]). It scrolls on its own when it is taller.
     pub side: Vec<Item>,
+    /// How much of the width the side takes, in hundredths; 0 is 54.
+    pub side_part: u8,
     /// Uses the whole width instead of a column that is easy to read.
     pub full: bool,
     /// Starts at the end, as conversations do.

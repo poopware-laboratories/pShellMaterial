@@ -277,7 +277,11 @@ mod tests {
         assert_eq!(
             out,
             [
+                // Where the ring goes: moved, pressed and let go.
+                Event::Pointer(640.0, 200.0, false),
+                Event::Pointer(640.0, 200.0, true),
                 Event::Touch(Touch::Down, 0, 640.0, 200.0),
+                Event::Pointer(640.0, 200.0, false),
                 Event::Touch(Touch::Up, 0, 640.0, 200.0),
                 Event::Key(30, 1)
             ]

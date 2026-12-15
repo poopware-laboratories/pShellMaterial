@@ -103,6 +103,12 @@ impl Launcher {
 
     /// `what`: something for one of our own apps to show.
     pub(super) fn open_with(&mut self, id: &str, from: Rect, what: &str) {
+        // On a tablet, Settings is its list beside a page.
+        let (id, what) = if id == "settings" && self.two_panes() {
+            ("prefs", if what.is_empty() { "Network" } else { what })
+        } else {
+            (id, what)
+        };
         let native = self.w >= self.px(280.) && self.h >= self.px(310.);
         self.open_window(
             id,

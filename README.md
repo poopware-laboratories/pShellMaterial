@@ -87,8 +87,12 @@ A picture also gives the theme its main colour; choose a seed colour after it to
 and settle, as in Material 3 Expressive. The arrow above the dock flattens as the app drawer is
 pulled up.
 
-**Blur.** The app drawer blurs the home screen behind it. Settings > Display > Blur turns it off. It
+**Blur.** The app drawer blurs the home screen behind it, and the keyboard what is behind it: the
+wallpaper during the setup and on the lock screen. Settings > Display > Blur turns it off. It
 starts off on devices with less than 2 GB of memory or without vector instructions, such as the Xoom.
+
+**Settings on tablets.** With room for both, the list of pages stays on the left and the page is
+on the right, as on Samsung's tablets.
 
 **Size.** High-density screens get a fitting scale by themselves. `PSHELLMATERIAL_SCALE=2` in
 `/etc/environment` sets another one.

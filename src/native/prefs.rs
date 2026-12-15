@@ -419,6 +419,7 @@ const MUTE: u16 = 23;
 const TEST: u16 = 24;
 const TERM: u16 = 25;
 const FINGER: u16 = 26;
+const SIDE: u16 = 27; // a page in the list beside it
 const SETUP: u16 = 60;
 
 #[derive(Default)]
@@ -463,6 +464,8 @@ pub struct Prefs {
     app: String,
     term: crate::apps::terminal::State,
     fingers: crate::services::finger::Fingers,
+    /// The name on the account card beside the page.
+    me: String,
 }
 
 pub const PAGES: [&str; 18] = [
@@ -511,6 +514,7 @@ impl Prefs {
             },
             small: std::mem::take(&mut self.small),
             app: std::mem::take(&mut self.app),
+            me: std::mem::take(&mut self.me),
             page,
             ..Default::default()
         };
@@ -529,6 +533,45 @@ impl Prefs {
             "Security" => self.fingers.look(cx),
             _ => {}
         }
+    }
+    /// Settings' list beside the page, where there is room for both.
+    fn two_panes(cx: &Cx) -> bool {
+        cx.wide && cx.size.1 >= 520.0
+    }
+    fn side(&self) -> Vec<Item> {
+        use crate::launcher::settings::{GROUPS, PAGES as LIST};
+        let now = match self.page {
+            "IconPicker" | "Icon" => "Icons",
+            p => p,
+        };
+        let users = LIST.iter().position(|p| p.0 == "Users").unwrap_or(0);
+        let mut out = vec![
+            Item::Row(Row {
+                glyph: "person",
+                title: self.me.clone(),
+                sub: "Account".into(),
+                msg: Some((SIDE, users as i64)),
+                on: now == "Users",
+                ..Default::default()
+            }),
+            Item::Gap(4.0),
+        ];
+        for (i, (p, glyph, title, _)) in LIST.iter().enumerate() {
+            if *p == "Users" {
+                continue;
+            }
+            if GROUPS.contains(p) {
+                out.push(Item::Gap(4.0));
+            }
+            out.push(Item::Row(Row {
+                glyph,
+                title: (*title).into(),
+                msg: Some((SIDE, i as i64)),
+                on: now == *p,
+                ..Default::default()
+            }));
+        }
+        out
     }
     fn droid_look(&mut self, cx: &mut Cx) {
         cx.work(|| {
@@ -1235,6 +1278,13 @@ impl App for Prefs {
             .copied()
             .find(|p| *p == what)
             .unwrap_or("About");
+        self.me = people::everyone()
+            .into_iter()
+            .find(|p| p.me)
+            .map(|p| p.full)
+            .filter(|n| !n.is_empty())
+            .or_else(|| std::env::var("USER").ok())
+            .unwrap_or_else(|| "You".into());
         self.go(name, cx);
     }
 
@@ -1328,10 +1378,26 @@ impl App for Prefs {
             }
             _ => {}
         }
+        let two = Self::two_panes(cx);
+        if two && self.from.is_empty() {
+            // The bar is over the list; the page has its name on top.
+            body.insert(
+                0,
+                Item::Text {
+                    text: std::mem::replace(&mut title, "Settings".into()),
+                    size: 24.0,
+                    dim: false,
+                    middle: false,
+                },
+            );
+        }
         View {
             title,
-            back: true,
+            // Beside the list, only pages within a page go back.
+            back: !two || !self.from.is_empty(),
             body,
+            side: if two { self.side() } else { vec![] },
+            side_part: 36,
             said: note,
             dialog: self.dialog(cx),
             ..Default::default()
@@ -1341,6 +1407,12 @@ impl App for Prefs {
     fn tap(&mut self, (kind, n): Msg, cx: &mut Cx) {
         self.note.clear();
         let at = n.max(0) as usize;
+        if kind == SIDE {
+            if let Some(p) = crate::launcher::settings::PAGES.get(at) {
+                self.go(p.0, cx);
+            }
+            return;
+        }
         match kind {
             ITEM => match page(self.page).1.get(at) {
                 Some(Switch(k, ..)) => {
@@ -1597,6 +1669,8 @@ impl App for Prefs {
     fn back(&mut self, cx: &mut Cx) -> bool {
         if !matches!(self.ask, Ask::Nothing) {
             self.ask(Ask::Nothing, None, cx);
+        } else if self.from.is_empty() && Self::two_panes(cx) {
+            cx.out.push(Out::Close);
         } else if self.from.is_empty() {
             cx.out.push(Out::Go("settings", String::new()));
         } else {

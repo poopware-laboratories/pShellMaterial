@@ -575,7 +575,7 @@ fn two_quick_swipes_home() {
 #[test]
 fn native_settings_and_deep_links() {
     use settings::Control::*;
-    let mut a = launcher(1280, 800, 0, &[]);
+    let mut a = launcher(412, 892, 0, &[]);
     for page in [
         "Network",
         "Colour",
@@ -702,7 +702,7 @@ fn panel_density_and_battery() {
 #[test]
 fn panel_damage_and_cancel() {
     use settings::Control::*;
-    let mut a = launcher(1280, 800, 0, &[]);
+    let mut a = launcher(412, 892, 0, &[]);
     a.l.set_system(System {
         volume: Some(0.3),
         ..Default::default()
@@ -1706,4 +1706,42 @@ fn blur_is_taken_once_for_each_opening() {
         let most = 2 * (w * h) as u64 + 2 * 28 * w as u64 + 40 * 32 * 16;
         assert!(a.l.redraws - n <= most, "{} > {most}", a.l.redraws - n);
     }
+}
+
+#[test]
+fn tablet_settings_show_the_list_beside_the_page() {
+    let mut a = launcher(1280, 800, 0, &[]);
+    a.l.launch("settings");
+    a.wait(1.);
+    assert_eq!(a.l.front(), Some("@prefs"));
+    let at = a.l.host_at().unwrap();
+    let v = a.l.hosts.all[at].side_view;
+    assert!(
+        a.l.hosts.all[at].side_pic.h > v.h,
+        "the list is taller than the screen, so it scrolls"
+    );
+    let x = v.x as f32 + v.w as f32 / 2.0;
+    let (from, to) = ((v.y + v.h * 3 / 4) as f32, (v.y + 20) as f32);
+    a.l.finger(Touch::Down, 1, x, from, a.t);
+    for i in 1..=10 {
+        a.wait(1.0 / 60.0);
+        let y = from + (to - from) * i as f32 / 10.0;
+        a.l.finger(Touch::Move, 1, x, y, a.t);
+    }
+    a.l.finger(Touch::Up, 1, x, to, a.t);
+    a.wait(1.);
+    let h = &a.l.hosts.all[at];
+    assert!(h.side_y > 0.0);
+    // The last row, About, where it is now.
+    let r = h.side_hits.last().unwrap().r;
+    let y = (r.y + v.y) as f32 - h.side_y + r.h as f32 / 2.0;
+    a.press(x, y);
+    a.wait(1.);
+    let h = &a.l.hosts.all[at];
+    assert_eq!(h.view.title, "Settings");
+    assert!(
+        matches!(&h.view.body[0], crate::native::Item::Text { text, .. } if text == "About this device"),
+        "the page beside it changed"
+    );
+    assert!(!h.view.back, "the list is there instead of a way back");
 }

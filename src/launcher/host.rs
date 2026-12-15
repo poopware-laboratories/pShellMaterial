@@ -21,8 +21,8 @@ enum What {
 }
 
 #[derive(Clone, Debug)]
-struct Hit {
-    r: Rect,
+pub(super) struct Hit {
+    pub(super) r: Rect,
     what: What,
     /// On the body, which scrolls.
     body: bool,
@@ -38,12 +38,14 @@ struct Hold {
     at: f64,
     /// 0 still, 1 scrolls, 2 goes sideways, 3 a slider, 4 spent.
     way: u8,
+    /// It began on the side, which scrolls by itself.
+    side: bool,
 }
 
 pub(super) struct Host {
     id: &'static str,
     app: Box<dyn App>,
-    view: View,
+    pub(super) view: View,
     drawn: bool,
     hits: Vec<Hit>,
     viewport: Rect,
@@ -68,6 +70,11 @@ pub(super) struct Host {
     busy: usize,
     /// The items on the screen, and how many there are.
     shown: (std::ops::Range<usize>, usize),
+    /// The whole side drawn once, where it is on the screen, how far it is scrolled, and its own hits.
+    pub(super) side_pic: Surface,
+    pub(super) side_view: Rect,
+    pub(super) side_y: f32,
+    pub(super) side_hits: Vec<Hit>,
 }
 
 /// All of them: those that were opened stay as they were.
@@ -1228,7 +1235,7 @@ impl Launcher {
         let id = self.front()?;
         self.hosts.all.iter().find(|h| h.id == id)
     }
-    fn host_at(&self) -> Option<usize> {
+    pub(super) fn host_at(&self) -> Option<usize> {
         let id = self.front()?;
         self.hosts.all.iter().position(|h| h.id == id)
     }
@@ -1267,6 +1274,10 @@ impl Launcher {
                     beat: 0.0,
                     busy: 0,
                     shown: (0..0, 0),
+                    side_pic: Surface::default(),
+                    side_view: Rect::default(),
+                    side_y: 0.0,
+                    side_hits: vec![],
                 });
                 self.hosts.all.len() - 1
             }
@@ -1489,7 +1500,13 @@ impl Launcher {
         let side = if v.side.is_empty() {
             0
         } else {
-            area.w * 54 / 100
+            area.w
+                * if v.side_part == 0 {
+                    54
+                } else {
+                    v.side_part as i32
+                }
+                / 100
         };
         let room = area.w - side;
         let w = if v.full {
@@ -1592,31 +1609,53 @@ impl Launcher {
                 false,
             );
         }
-        if side > 0 {
-            let mut y = top;
-            for (i, it) in v.side.iter().enumerate() {
-                let w = side - pad - px(8.0);
-                let high = pen.height(it, w);
-                let ends = (
+        let side_view = Rect::new(0, top, side, area.y + area.h - foot - top);
+        if side > 0 && frame {
+            // Drawn whole on a picture of its own, of which the screen shows a part.
+            let w = side - pad - px(8.0);
+            let gap = |it: &Item, last: bool| {
+                if joins(it) && !last { px(2.0) } else { px(8.0) }
+            };
+            let ends = |i: usize| {
+                (
                     i == 0 || !joins(&v.side[i - 1]),
                     v.side.get(i + 1).is_none_or(|n| !joins(n)),
-                );
+                )
+            };
+            let mut total = 0;
+            for (i, it) in v.side.iter().enumerate() {
+                total += pen.height(it, w) + gap(it, ends(i).1);
+            }
+            let mut pic = Surface::new(side, total.max(side_view.h));
+            pic.clear(pic.bounds(), back);
+            let mut side_hits = vec![];
+            let mut y = 0;
+            for (i, it) in v.side.iter().enumerate() {
+                let high = pen.height(it, w);
                 pen.draw(
-                    s,
+                    &mut pic,
                     it,
                     Rect::new(pad, y, w, high),
-                    ends,
-                    &mut hits,
+                    ends(i),
+                    &mut side_hits,
                     false,
-                    frame,
+                    true,
                 );
-                y += high
-                    + if joins(it) && !ends.1 {
-                        px(2.0)
-                    } else {
-                        px(8.0)
-                    };
+                y += high + gap(it, ends(i).1);
             }
+            h.side_hits = side_hits;
+            h.side_pic = pic;
+            h.side_y = h
+                .side_y
+                .clamp(0.0, (h.side_pic.h - side_view.h).max(0) as f32);
+        }
+        h.side_view = side_view;
+        if side == 0 {
+            h.side_hits.clear();
+        } else if frame {
+            let y = h.side_y.round() as i32;
+            s.clear(side_view, back);
+            s.draw(&h.side_pic, Rect::new(0, y, side, side_view.h), 0, top, 1.0);
         }
         if foot > 0 {
             let r = Rect::new(0, area.y + area.h - foot, area.w, foot);
@@ -2114,6 +2153,19 @@ impl Launcher {
         beat.unwrap_or(1.0).min(if busy { 0.04 } else { 1.0 })
     }
 
+    /// Shows the side as far as it is scrolled.
+    fn host_side(&mut self, at: usize) {
+        let h = &self.hosts.all[at];
+        let (v, y) = (h.side_view, h.side_y.round() as i32);
+        let s = &mut self.layers[Id::App as usize].s;
+        if v.empty() || h.side_pic.w != v.w || v.clip(&s.bounds()) != v {
+            return;
+        }
+        s.clear(v, 0);
+        s.draw(&h.side_pic, Rect::new(0, y, v.w, v.h), v.x, v.y, 1.0);
+        self.drew(Id::App, v);
+    }
+
     fn host_light(&mut self, hit: &Hit) {
         if !matches!(hit.what, What::Tap(_) | What::Back) || hit.radius < 0.0 {
             return;
@@ -2192,23 +2244,43 @@ impl Launcher {
                 h.roll.v = 0.0;
                 let (v, dy) = (h.viewport, h.roll.x.round());
                 let on = v.has(x, y) && h.view.dialog.is_none() && h.view.picture.is_none();
+                let sv = h.side_view;
+                let side =
+                    !on && h.view.dialog.is_none() && sv.has(x, y) && !h.side_hits.is_empty();
+                let sy = h.side_y.round() as i32;
+                // A hit on the side, where it is on the screen now.
+                let on_side = || {
+                    h.side_hits
+                        .iter()
+                        .rev()
+                        .find(|o| o.r.has(x - sv.x as f32, y - sv.y as f32 + sy as f32))
+                        .map(|o| Hit {
+                            r: Rect::new(o.r.x + sv.x, o.r.y + sv.y - sy, o.r.w, o.r.h).clip(&sv),
+                            ..o.clone()
+                        })
+                };
                 let fab = h
                     .hits
                     .iter()
                     .rev()
                     .find(|h| !h.body && h.radius == -1.0 && h.r.has(x, y));
                 let hit = fab
+                    .cloned()
+                    .or_else(|| side.then(on_side).flatten())
                     .or_else(|| {
-                        h.hits.iter().rev().find(|h| {
-                            h.body == on
-                                && if on {
-                                    h.r.has(x - v.x as f32, y - v.y as f32 + dy)
-                                } else {
-                                    h.r.has(x, y)
-                                }
-                        })
-                    })
-                    .cloned();
+                        h.hits
+                            .iter()
+                            .rev()
+                            .find(|h| {
+                                h.body == on
+                                    && if on {
+                                        h.r.has(x - v.x as f32, y - v.y as f32 + dy)
+                                    } else {
+                                        h.r.has(x, y)
+                                    }
+                            })
+                            .cloned()
+                    });
                 let slide = matches!(
                     hit,
                     Some(Hit {
@@ -2223,6 +2295,7 @@ impl Launcher {
                     last: (x, y),
                     at: t,
                     way: if rolling { 1 } else { 0 },
+                    side,
                 });
                 if let Some(hit) = hit.filter(|_| !rolling && !slide) {
                     self.host_light(&hit);
@@ -2256,6 +2329,11 @@ impl Launcher {
                 let by = (x - o.last.0, y - o.last.1);
                 o.last = (x, y);
                 match (o.way, &o.hit) {
+                    (1, _) if o.side => {
+                        let most = (h.side_pic.h - h.side_view.h).max(0) as f32;
+                        h.side_y = (h.side_y - by.1).clamp(0.0, most);
+                        self.host_side(at);
+                    }
                     (1, _) if h.view.dialog.is_none() => {
                         h.roll.x = (h.roll.x - by.1).clamp(0.0, h.roll.max)
                     }
@@ -2293,6 +2371,7 @@ impl Launcher {
                 }
                 let (vx, vy) = h.speed.get(t);
                 match o.way {
+                    1 if o.side => {}
                     1 => {
                         h.roll.v = if h.roll.max > 0.0 {
                             (-vy).clamp(-8000.0 * k, 8000.0 * k)

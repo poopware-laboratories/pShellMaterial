@@ -26,7 +26,7 @@ mod keys;
 mod locker;
 mod pop;
 mod recents;
-mod settings;
+pub mod settings;
 mod shade;
 mod timepiece;
 mod window;
@@ -236,6 +236,8 @@ pub struct Launcher {
     wall: Surface,
     /// Whether the Behind layer shows the home screen as it is now.
     behind_ok: bool,
+    /// What is behind the keyboard, frosted, taken as it comes up.
+    keys_back: Option<Surface>,
     /// The wallpaper with its shading, to draw on again.
     wall_under: Option<Surface>,
     pub layers: [Layer; LAYERS],
@@ -362,6 +364,7 @@ impl Launcher {
             faces: HashMap::new(),
             wall: Surface::default(),
             behind_ok: false,
+            keys_back: None,
             wall_under: None,
             layers: Default::default(),
             d: Self::dims(w, h, k, &cfg, 0),
@@ -441,6 +444,7 @@ impl Launcher {
         self.faces.clear();
         self.other_wall = None;
         self.wall = self.wallpaper();
+        self.keys_back = None;
         self.draw_all();
     }
 
