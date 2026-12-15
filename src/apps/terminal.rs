@@ -136,43 +136,47 @@ fn curl(args: &[&str]) -> Result<String, String> {
 
 /// Gets the newest version, unless it is there already.
 pub fn install() -> Result<(), String> {
-    // Where this leads says the version; the API allows few requests without an account.
-    let at = curl(&[
-        "-o",
-        "/dev/null",
-        "-w",
-        "%{url_effective}",
-        &format!("https://github.com/{REPO}/releases/latest"),
-    ])?;
-    let tag = at.rsplit('/').next().unwrap_or("");
-    let new = tag
-        .strip_prefix('v')
-        .filter(|v| is_version(v))
-        .ok_or("GitHub answered something unexpected")?;
-    let now = state();
-    if now.ours && parts(&now.version) >= parts(new) {
-        return Err("This is the newest version".into());
-    }
     let arch = match std::env::consts::ARCH {
         "x86_64" => "amd64",
         "aarch64" => "arm64",
         "arm" => "armhf",
         a => a,
     };
-    let release: serde_json::Value = serde_json::from_str(&curl(&[&format!(
-        "https://api.github.com/repos/{REPO}/releases/tags/{tag}"
+    // The newest release with a package for this processor: not every release has one for each.
+    let list: serde_json::Value = serde_json::from_str(&curl(&[&format!(
+        "https://api.github.com/repos/{REPO}/releases?per_page=20"
     )])?)
-    .map_err(|e| e.to_string())?;
-    let asset = release["assets"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|a| {
+    .map_err(|_| "GitHub answered something unexpected")?;
+    let mut found = None;
+    for r in list.as_array().into_iter().flatten() {
+        if r["draft"].as_bool() == Some(true) || r["prerelease"].as_bool() == Some(true) {
+            continue;
+        }
+        let Some(new) = r["tag_name"]
+            .as_str()
+            .and_then(|t| t.strip_prefix('v'))
+            .filter(|v| is_version(v))
+        else {
+            continue;
+        };
+        let asset = r["assets"].as_array().into_iter().flatten().find(|a| {
             a["name"]
                 .as_str()
                 .is_some_and(|n| n.ends_with(&format!("_{arch}.deb")))
-        })
-        .ok_or("There is no package for this processor")?;
+        });
+        if let Some(a) = asset {
+            found = Some((new.to_owned(), a.clone()));
+            break;
+        }
+    }
+    let (new, asset) = found.ok_or(format!(
+        "Poopterm has no release for this processor ({arch}) yet. A package from your system works too"
+    ))?;
+    let new = new.as_str();
+    let now = state();
+    if now.ours && parts(&now.version) >= parts(new) {
+        return Err("This is the newest version".into());
+    }
     let want = asset["digest"]
         .as_str()
         .and_then(|d| d.strip_prefix("sha256:"))
@@ -191,14 +195,7 @@ pub fn install() -> Result<(), String> {
         if run(&["sha256sum", &deb]).split_whitespace().next() != Some(want) {
             return Err("The download does not match its checksum".into());
         }
-        let out = tmp.join("deb").to_string_lossy().into_owned();
-        if !Command::new("dpkg-deb")
-            .args(["-x", &deb, &out])
-            .status()
-            .is_ok_and(|s| s.success())
-        {
-            return Err("The package couldn't be opened. This needs dpkg".into());
-        }
+        unpack(Path::new(&deb), &tmp.join("deb"))?;
         let got = version(&tmp.join("deb/usr/bin/poopterm"));
         if got != new {
             return Err(format!(
@@ -213,6 +210,48 @@ pub fn install() -> Result<(), String> {
     })();
     let _ = std::fs::remove_dir_all(&tmp);
     done
+}
+
+/// Unpacks a Debian package's files: with dpkg-deb where there is one, otherwise by reading its ar
+/// archive here and handing the files' tarball to tar, which every system has.
+fn unpack(deb: &Path, out: &Path) -> Result<(), String> {
+    let ok = |c: &mut Command| c.status().is_ok_and(|s| s.success());
+    if ok(Command::new("dpkg-deb")
+        .arg("-x")
+        .arg(deb)
+        .arg(out)
+        .stderr(Stdio::null()))
+    {
+        return Ok(());
+    }
+    let bad = || "The package couldn't be opened".to_string();
+    let data = std::fs::read(deb).map_err(|e| e.to_string())?;
+    let mut at = 8;
+    if !data.starts_with(b"!<arch>\n") {
+        return Err(bad());
+    }
+    while at + 60 <= data.len() {
+        let head = &data[at..at + 60];
+        let name = String::from_utf8_lossy(&head[..16])
+            .trim()
+            .trim_end_matches('/')
+            .to_owned();
+        let size: usize = String::from_utf8_lossy(&head[48..58])
+            .trim()
+            .parse()
+            .map_err(|_| bad())?;
+        let body = data.get(at + 60..at + 60 + size).ok_or_else(bad)?;
+        if name.starts_with("data.tar") {
+            let tar = out.with_file_name(&name);
+            std::fs::write(&tar, body).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+            let done = ok(Command::new("tar").arg("-xf").arg(&tar).arg("-C").arg(out));
+            let _ = std::fs::remove_file(&tar);
+            return if done { Ok(()) } else { Err(bad()) };
+        }
+        at += 60 + size + size % 2;
+    }
+    Err(bad())
 }
 
 pub fn rollback() -> Result<(), String> {
@@ -366,4 +405,53 @@ fn versions_compare_as_numbers() {
             && !is_version("1.2")
             && !is_version("1.2.x")
     );
+}
+
+#[test]
+fn packages_open_without_dpkg() {
+    let dir = std::env::temp_dir().join(format!("pshell-deb-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("tree/usr/bin")).unwrap();
+    std::fs::write(dir.join("tree/usr/bin/poopterm"), "hi").unwrap();
+    let tar = dir.join("data.tar");
+    assert!(
+        Command::new("tar")
+            .arg("-cf")
+            .arg(&tar)
+            .arg("-C")
+            .arg(dir.join("tree"))
+            .arg("usr")
+            .status()
+            .unwrap()
+            .success()
+    );
+    let tar = std::fs::read(&tar).unwrap();
+    let member = |name: &str, body: &[u8]| {
+        let mut m = format!(
+            "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+            name,
+            0,
+            0,
+            0,
+            100644,
+            body.len()
+        )
+        .into_bytes();
+        m.extend_from_slice(body);
+        if body.len() % 2 == 1 {
+            m.push(b'\n');
+        }
+        m
+    };
+    let mut deb = b"!<arch>\n".to_vec();
+    deb.extend(member("debian-binary", b"2.0\n"));
+    deb.extend(member("control.tar", b"x"));
+    deb.extend(member("data.tar", &tar));
+    std::fs::write(dir.join("p.deb"), deb).unwrap();
+    unpack(&dir.join("p.deb"), &dir.join("out")).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.join("out/usr/bin/poopterm")).unwrap(),
+        "hi"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
