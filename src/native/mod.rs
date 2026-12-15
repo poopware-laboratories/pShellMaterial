@@ -120,6 +120,12 @@ pub enum Item {
         foot: String,
     },
     Gap(f32),
+    /// A symbol on a wavy badge. `big` makes it the large picture at the start and end of the setup;
+    /// "logo" there is the device's own logo.
+    Art {
+        glyph: &'static str,
+        big: bool,
+    },
 }
 impl Item {
     pub fn text(t: impl Into<String>) -> Item {
@@ -193,6 +199,8 @@ pub struct View {
     pub bottom: bool,
     pub fab: Option<(&'static str, Msg)>,
     pub foot: Vec<(String, Look, Msg)>,
+    /// The step this is and how many there are: dots in the foot, with quiet buttons on the left.
+    pub steps: (u8, u8),
     pub said: String,
     pub empty: Option<(&'static str, String)>,
     pub dialog: Option<Dialog>,

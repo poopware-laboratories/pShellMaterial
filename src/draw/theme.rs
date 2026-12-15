@@ -203,6 +203,8 @@ pub struct Theme {
     pub on_primary_container: u32,
     pub secondary_container: u32,
     pub on_secondary_container: u32,
+    pub tertiary: u32,
+    pub tertiary_container: u32,
     pub surface: u32,
     pub container: u32,
     pub container_high: u32,
@@ -216,13 +218,31 @@ impl Theme {
     pub fn new(seed: u32, dark: bool, style: &str) -> Theme {
         let cam = Cam::new();
         let hue = cam.hct(seed)[0];
-        // hue shift and chroma of: primary, secondary, neutral, neutral variant
-        let p: [(f64, f64); 4] = match style {
-            "vibrant" => [(0.0, 200.0), (15.0, 24.0), (0.0, 10.0), (0.0, 12.0)],
-            "expressive" => [(240.0, 40.0), (0.0, 24.0), (15.0, 8.0), (15.0, 12.0)],
-            "neutral" => [(0.0, 12.0), (0.0, 8.0), (0.0, 2.0), (0.0, 2.0)],
-            "mono" => [(0.0, 0.0); 4],
-            _ => [(0.0, 36.0), (0.0, 16.0), (0.0, 6.0), (0.0, 8.0)],
+        // hue shift and chroma of: primary, secondary, neutral, neutral variant, tertiary
+        let p: [(f64, f64); 5] = match style {
+            "vibrant" => [
+                (0.0, 200.0),
+                (15.0, 24.0),
+                (0.0, 10.0),
+                (0.0, 12.0),
+                (30.0, 32.0),
+            ],
+            "expressive" => [
+                (240.0, 40.0),
+                (0.0, 24.0),
+                (15.0, 8.0),
+                (15.0, 12.0),
+                (0.0, 32.0),
+            ],
+            "neutral" => [(0.0, 12.0), (0.0, 8.0), (0.0, 2.0), (0.0, 2.0), (0.0, 16.0)],
+            "mono" => [(0.0, 0.0); 5],
+            _ => [
+                (0.0, 36.0),
+                (0.0, 16.0),
+                (0.0, 6.0),
+                (0.0, 8.0),
+                (60.0, 24.0),
+            ],
         };
         let c = |i: usize, light: f64, night: f64| {
             cam.rgb(
@@ -239,6 +259,8 @@ impl Theme {
             on_primary_container: c(0, 30.0, 90.0),
             secondary_container: c(1, 90.0, 30.0),
             on_secondary_container: c(1, 30.0, 90.0),
+            tertiary: c(4, 40.0, 80.0),
+            tertiary_container: c(4, 90.0, 30.0),
             surface: c(2, 98.0, 6.0),
             container: c(2, 94.0, 12.0),
             container_high: c(2, 92.0, 17.0),

@@ -270,6 +270,8 @@ impl Pen<'_> {
                     + self.px(26.0)
             }
             Item::Gap(h) => self.px(*h),
+            Item::Art { big: false, .. } => self.px(64.0),
+            Item::Art { big: true, .. } => self.px(220.0),
         }
     }
 
@@ -304,6 +306,41 @@ impl Pen<'_> {
         let s = if paint { s } else { &mut none };
         match it {
             Item::Gap(_) => {}
+            Item::Art { glyph, big } => {
+                let size = r.h;
+                let (back, ink) = (t.primary_container, t.on_primary_container);
+                let (bx, by) = if *big {
+                    (r.x + r.w / 2, r.y + size / 2)
+                } else {
+                    (r.x + size / 2, r.y + size / 2)
+                };
+                if *big {
+                    let small = size / 2;
+                    let c = icons::turned_cookie(small, 6.0, 0.1, 0.0, t.tertiary_container);
+                    s.draw(
+                        &c,
+                        c.bounds(),
+                        bx - size / 2 + size * 62 / 100,
+                        r.y - size / 50,
+                        1.0,
+                    );
+                }
+                let d = if *big { size * 9 / 10 } else { size };
+                let c = icons::turned_cookie(d, if *big { 12.0 } else { 9.0 }, 0.05, 0.0, back);
+                s.draw(&c, c.bounds(), bx - d / 2, by - d / 2, 1.0);
+                if *glyph == "logo" {
+                    let form = if r.w > self.px(560.0) {
+                        "tablet"
+                    } else {
+                        "phone"
+                    };
+                    let l = icons::logo(form, d * 66 / 100);
+                    s.draw(&l, l.bounds(), bx - l.w / 2, by - l.h / 2, 1.0);
+                } else {
+                    let g = icons::glyph(glyph, if *big { d / 2 } else { self.px(32.0) }, ink);
+                    s.draw(&g, g.bounds(), bx - g.w / 2, by - g.h / 2, 1.0);
+                }
+            }
             Item::Head(h) => {
                 self.say(
                     s,
@@ -1369,6 +1406,7 @@ impl Launcher {
                 &a.actions,
                 &a.side,
                 &a.foot,
+                a.steps,
                 &a.said,
                 &a.empty,
                 &a.dialog,
@@ -1380,6 +1418,7 @@ impl Launcher {
                 &b.actions,
                 &b.side,
                 &b.foot,
+                b.steps,
                 &b.said,
                 &b.empty,
                 &b.dialog,
@@ -1470,8 +1509,16 @@ impl Launcher {
         }
         if foot > 0 {
             let r = Rect::new(0, area.y + area.h - foot, area.w, foot);
+            let steps = v.steps.1 > 0;
             if frame && !dark {
-                s.clear(r, solid(pen.t.container));
+                s.clear(
+                    r,
+                    solid(if steps {
+                        pen.t.surface
+                    } else {
+                        pen.t.container
+                    }),
+                );
             }
             let w = if v.foot.is_empty() { 0 } else { r.w - 2 * pad };
             if frame && !v.said.is_empty() {
@@ -1488,9 +1535,49 @@ impl Launcher {
                     false,
                 );
             }
+            let (quiet, rest): (Vec<_>, Vec<_>) = v
+                .foot
+                .iter()
+                .cloned()
+                .partition(|b| steps && b.1 == Look::Quiet);
+            if steps {
+                let (on, n) = (v.steps.0 as i32, v.steps.1 as i32);
+                let (d, gap) = (px(8.0), px(6.0));
+                let all = n * d + (n - 1) * gap + px(16.0);
+                let mut x = area.w / 2 - all / 2;
+                let y = r.y + px(6.0) + px(28.0) - d / 2;
+                for i in 0..n {
+                    let wide = if i == on { px(24.0) } else { d };
+                    if frame {
+                        let c = if i == on {
+                            pen.t.primary
+                        } else {
+                            pen.t.outline
+                        };
+                        s.round(Rect::new(x, y, wide, d), d as f32 / 2.0, solid(c));
+                    }
+                    x += wide + gap;
+                }
+                for (i, b) in quiet.into_iter().enumerate() {
+                    let bw = pen
+                        .text
+                        .line(&b.0, 15.0 * f, Weight::Medium, w as f32)
+                        .width as i32
+                        + px(44.0);
+                    pen.draw(
+                        s,
+                        &Item::Buttons(vec![b]),
+                        Rect::new(pad - px(12.0) + i as i32 * bw, r.y + px(6.0), bw, px(56.0)),
+                        (true, true),
+                        &mut hits,
+                        false,
+                        frame,
+                    );
+                }
+            }
             pen.draw(
                 s,
-                &Item::Buttons(v.foot.clone()),
+                &Item::Buttons(rest),
                 Rect::new(pad, r.y + px(6.0), w, px(56.0)),
                 (true, true),
                 &mut hits,

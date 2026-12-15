@@ -53,12 +53,28 @@ pub fn glyph(name: &str, px: i32, rgb: u32) -> Surface {
     svg(format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#{rgb:06x}" d="{d}"/></svg>"##).as_bytes(), px).unwrap_or_else(|| Surface::new(px, px))
 }
 
+/// The project's logo for a kind of device: phone, tablet, laptop or desktop.
+pub fn logo(form: &str, px: i32) -> Surface {
+    let text = match form {
+        "tablet" => include_str!("../../data/logos/tablet.svg"),
+        "laptop" => include_str!("../../data/logos/laptop.svg"),
+        "desktop" => include_str!("../../data/logos/desktop.svg"),
+        _ => include_str!("../../data/logos/phone.svg"),
+    };
+    svg(text.as_bytes(), px).unwrap_or_else(|| Surface::new(px, px))
+}
+
 /// A circle with soft lobes.
 pub fn cookie(px: i32, lobes: f32, depth: f32, rgb: u32) -> Surface {
+    turned_cookie(px, lobes, depth, 0.0, rgb)
+}
+/// The same, turned by `degrees`.
+pub fn turned_cookie(px: i32, lobes: f32, depth: f32, degrees: f32, rgb: u32) -> Surface {
     let mut d = String::new();
+    let turn = degrees.to_radians();
     for i in 0..180 {
         let a = i as f32 / 180.0 * std::f32::consts::TAU;
-        let r = 50.0 * (1.0 - depth + depth * (lobes * a).cos());
+        let r = 50.0 * (1.0 - depth + depth * (lobes * (a - turn)).cos());
         d += &format!(
             "{}{:.2} {:.2}",
             if i == 0 { "M" } else { "L" },

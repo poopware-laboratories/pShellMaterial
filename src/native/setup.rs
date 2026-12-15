@@ -5,37 +5,53 @@ use super::*;
 
 const NEXT: u16 = 100;
 const BACK: u16 = 101;
-/// The page of Settings it shows, title, and what it is about.
-const STEPS: [(&str, &str, &str); 6] = [
+/// The page of Settings it shows, its symbol, title, and what it is about.
+const STEPS: [(&str, &str, &str, &str); 6] = [
     (
         "",
+        "logo",
         "Welcome",
-        "A few questions, then your device is ready. It takes about a minute.",
+        "Let's set up your device. It takes about a minute.",
     ),
     (
         "Network",
+        "wifi",
         "Connect to Wi-Fi",
         "For apps and updates. You can also do this later.",
     ),
     (
         "Colour",
+        "palette",
         "Make it yours",
-        "Other apps follow the colours you pick here.",
+        "Apps follow the colours you pick here.",
     ),
     (
         "Gestures",
+        "smartphone",
         "Getting around",
-        "Flick up from the bottom to go home. Swipe up and stop for recent apps. Swipe from an edge to go back. Swipe up on the home screen for all apps.",
+        "How this screen should work.",
     ),
     (
         "Security",
+        "lock",
         "Protect your device",
         "A PIN or password keeps others out when the screen is off.",
     ),
+    ("", "check", "You're all set", "A few things worth knowing:"),
+];
+/// On the last step.
+const TIPS: [(&str, &str, &str); 4] = [
+    ("apps", "All your apps", "Swipe up on the home screen"),
     (
-        "",
-        "You're all set",
-        "Hold an app to move it. Pull down from the top for notifications and quick settings. Everything here can be changed in Settings.",
+        "home",
+        "Go home",
+        "Swipe up from the bottom edge. Swipe up and stop to see open apps.",
+    ),
+    ("tune", "Quick settings", "Pull down from the top edge"),
+    (
+        "settings",
+        "Change your mind",
+        "Everything here is in Settings too",
     ),
 ];
 
@@ -59,68 +75,56 @@ impl App for Setup {
         self.go(0, cx);
     }
     fn view(&mut self, cx: &Cx) -> View {
-        let (page, title, about) = STEPS[self.step];
+        let (page, glyph, title, about) = STEPS[self.step];
         let last = self.step + 1 == STEPS.len();
         let mut v = if page.is_empty() {
             View::default()
         } else {
             self.page.view(cx)
         };
+        let big = page.is_empty();
         let mut body = vec![];
-        if page.is_empty() {
-            body.extend([
-                Item::Gap(if cx.size.1 > 500.0 { 90.0 } else { 10.0 }),
-                Item::Cells {
-                    cols: 1,
-                    high: 120.0,
-                    gap: 0.0,
-                    list: vec![Cell {
-                        glyph: if last { "check" } else { "smartphone" },
-                        ..Default::default()
-                    }],
-                },
-            ]);
-            body.push(Item::Text {
-                text: title.into(),
-                size: 34.0,
-                dim: false,
-                middle: true,
-            });
-            body.push(Item::Text {
-                text: about.into(),
-                size: 16.0,
-                dim: true,
-                middle: true,
-            });
+        if big {
+            body.push(Item::Gap(if cx.size.1 > 600.0 { 40.0 } else { 4.0 }));
+        }
+        body.push(Item::Art { glyph, big });
+        body.push(Item::Gap(14.0));
+        body.push(Item::Text {
+            text: title.into(),
+            size: if big { 40.0 } else { 32.0 },
+            dim: false,
+            middle: big,
+        });
+        body.push(Item::Text {
+            text: about.into(),
+            size: 16.0,
+            dim: true,
+            middle: big,
+        });
+        body.push(Item::Gap(12.0));
+        if last {
+            body.extend(TIPS.iter().map(|(g, t, a)| Item::info(g, *t, *a)));
         } else {
-            body.push(Item::text(about));
             body.append(&mut v.body);
         }
         let mut foot = vec![];
         if self.step > 0 {
             foot.push(("Back".into(), Look::Quiet, (BACK, 0)));
         }
-        foot.push((
-            if self.step == 0 {
-                "Start"
-            } else if last {
-                "Finish"
-            } else {
-                "Next"
-            }
-            .into(),
-            Look::Filled,
-            (NEXT, 0),
-        ));
+        let next = if self.step == 0 {
+            "Start"
+        } else if last {
+            "Finish"
+        } else {
+            "Next"
+        };
+        foot.push((next.into(), Look::Filled, (NEXT, 0)));
         View {
-            title: if page.is_empty() {
-                String::new()
-            } else {
-                title.into()
-            },
+            title: String::new(),
             back: false,
             body,
             foot,
+            steps: (self.step as u8, STEPS.len() as u8),
             ..v
         }
     }

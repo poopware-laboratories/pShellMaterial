@@ -290,7 +290,7 @@ impl Launcher {
             ink,
         );
         let l = self.text.line(
-            &format!("{}, {}", self.date.0, self.date.1),
+            &self.short_date(),
             13.5 * k,
             Weight::Medium,
             (w - px(68.)) as f32 - l.width,

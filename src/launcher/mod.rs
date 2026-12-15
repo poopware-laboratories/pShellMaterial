@@ -513,9 +513,9 @@ impl Launcher {
         };
         let search = Rect::new(
             (w - sw) / 2,
-            h - px(if searching { 48.0 + 26.0 } else { 14.0 }),
+            h - px(if searching { 52.0 + 40.0 } else { 14.0 }),
             sw,
-            px(if searching { 48.0 } else { 0.0 }),
+            px(if searching { 52.0 } else { 0.0 }),
         );
         let dock = Rect::new(
             margin,
@@ -540,10 +540,8 @@ impl Launcher {
         let top = status
             + px(if !cfg.on("showGlance") || low {
                 12.0
-            } else if wide {
-                72.0
             } else {
-                96.0
+                122.0
             });
         let dots = dock.y - px(12.0);
         let cols = if wide {
@@ -626,22 +624,23 @@ impl Launcher {
         let (a, b, c) = if t.dark {
             (
                 mix(t.surface, t.primary_container, 0.75),
-                mix(t.surface, t.on_primary, 0.8),
+                mix(t.surface, t.tertiary_container, 0.6),
                 mix(t.surface, t.secondary_container, 0.7),
             )
         } else {
             (
                 mix(t.primary_container, t.primary, 0.12),
-                t.primary_container,
+                t.tertiary_container,
                 mix(t.secondary_container, t.primary, 0.08),
             )
         };
-        for (size, x, y, lobes, depth, c) in [
-            (1.25, 0.2, 0.3, 9.0, 0.06, a),
-            (0.7, -0.22, 0.56, 6.0, 0.1, b),
-            (0.42, 0.66, 0.2, 12.0, 0.05, c),
+        // "Bloom", as the Python shell drew it.
+        for (size, x, y, lobes, depth, turn, c) in [
+            (1.25, 0.2, 0.3, 9.0, 0.06, 8.0, a),
+            (0.7, -0.22, 0.56, 6.0, 0.1, 20.0, b),
+            (0.42, 0.66, 0.2, 12.0, 0.05, 0.0, c),
         ] {
-            let i = icons::cookie((w as f32 * size) as i32, lobes, depth, c);
+            let i = icons::turned_cookie((w as f32 * size) as i32, lobes, depth, turn, c);
             s.draw(
                 &i,
                 i.bounds(),
@@ -717,22 +716,12 @@ impl Launcher {
     fn draw_app(&mut self, on: Id, id: &str, cx: i32, top: i32, w: i32, ink: Option<(u32, bool)>) {
         let f = self.face(id);
         let icon = self.d.icon;
-        let (size, base) = (12.5 * self.k, top + icon + self.px(19.0));
+        let (size, base) = (12.0 * self.k, top + icon + self.px(19.0));
         let name = self.label(id);
         let s = &mut self.layers[on as usize].s;
-        if on != Id::Sheet {
-            let i = Rect::new(cx - icon / 2, top, icon, icon);
-            s.shadow(
-                Rect::new(i.x + 2, i.y + 2, icon - 4, icon - 4),
-                icon as f32 / 2.0 - 2.0,
-                4.0 * self.k,
-                (1.5 * self.k) as i32,
-                0.28,
-            );
-        }
         s.draw(&f, f.bounds(), cx - icon / 2, top, 1.0);
         if let Some((c, shade)) = ink {
-            let l = self.text.line(&name, size, Weight::Medium, (w - 8) as f32);
+            let l = self.text.line(&name, size, Weight::Regular, (w - 8) as f32);
             self.text
                 .draw_shaded(s, &l, cx as f32 - l.width / 2.0, base as f32, c, shade);
         }
@@ -762,8 +751,13 @@ impl Launcher {
         if self.d.search.h > 0 {
             let r = self.d.search;
             let t = &self.theme;
+            // Flat, a little see-through, as in the Python shell.
             let (back, ic, dim) = (
-                if t.dark { t.container_high } else { t.surface },
+                mix(
+                    self.wall_at(r.x + r.w / 2, r.y + r.h / 2),
+                    t.container_high,
+                    0.75,
+                ),
                 t.primary,
                 t.text_dim,
             );
@@ -777,9 +771,7 @@ impl Launcher {
                 r.x + self.px(52.0),
                 r.y as f32 + r.h as f32 / 2.0 + 5.4 * self.k,
             );
-            let blur = 6.0 * self.k;
             let s = &mut self.layers[0].s;
-            s.shadow(r, r.h as f32 / 2.0, blur, 2, 0.22);
             s.round(r, r.h as f32 / 2.0, 0xff00_0000 | back);
             s.draw(&g, g.bounds(), gx, gy, 1.0);
             self.text.draw(s, &hint, tx as f32, ty, 0xff00_0000 | dim);
@@ -934,19 +926,25 @@ impl Launcher {
         self.wipe(area);
         self.status_on(Id::Base, 0, ink, shade);
         if self.cfg.on("showGlance") && self.h >= self.px(480.0) && !self.date.0.is_empty() {
-            // One line, as Trebuchet has it: "Monday, 14 Dec".
-            let l = self.text.line(
-                &format!("{}, {}", self.date.0, self.date.1),
-                22.0 * self.k,
-                Weight::Regular,
-                self.w as f32 * 0.8,
-            );
-            let (x, y) = (
-                self.d.margin.max(pad) as f32,
-                self.d.status as f32 + 42.0 * self.k,
-            );
+            // The day, large, and the date under it.
+            let max = self.w as f32 * 0.8;
+            let day = self
+                .text
+                .line(&self.date.0, 34.0 * self.k, Weight::Regular, max);
+            let date = self
+                .text
+                .line(&self.date.1, 16.0 * self.k, Weight::Regular, max);
+            let dim = if shade {
+                ink
+            } else {
+                0xff00_0000 | self.theme.text_dim
+            };
+            let x = self.px(28.0).max(pad) as f32;
+            let y = self.d.status as f32 + 64.0 * self.k;
+            let s = &mut self.layers[0].s;
+            self.text.draw_shaded(s, &day, x, y, ink, shade);
             self.text
-                .draw_shaded(&mut self.layers[0].s, &l, x, y, ink, shade);
+                .draw_shaded(s, &date, x, y + 24.0 * self.k, dim, shade);
         }
         self.drew(Id::Base, area);
     }
@@ -2278,6 +2276,25 @@ impl Launcher {
             self.page.go(0.0, 0.0);
             self.draw_dots();
         }
+    }
+
+    /// The wallpaper's colour at a place on the screen.
+    fn wall_at(&self, x: i32, y: i32) -> u32 {
+        let (w, h) = (self.wall.w, self.wall.h);
+        let i = (y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize;
+        self.wall
+            .px
+            .get(i)
+            .map_or(self.theme.surface, |p| p & 0xff_ffff)
+    }
+
+    /// "Mon, 14 Dec".
+    pub(crate) fn short_date(&self) -> String {
+        let cut = |s: &str| s.chars().take(3).collect::<String>();
+        let (n, month) = self.date.1.split_once(' ').unwrap_or((&self.date.1, ""));
+        format!("{}, {n} {}", cut(&self.date.0), cut(month))
+            .trim()
+            .to_owned()
     }
 
     pub fn set_time(&mut self, time: &str, day: &str, date: &str) {
