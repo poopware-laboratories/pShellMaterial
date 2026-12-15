@@ -24,12 +24,15 @@ Download the package for your system and processor from the
 [build from source](#build). Packages are made for ARM64 and x86-64, and Debian's also for ARMv7
 hard-float, including Tegra 2 without NEON. Releases up to 26.12.0 are the older shell in Python and Qt.
 
+The terminal, [Poopterm](https://github.com/poopware-laboratories/poopterm), comes with it: each release
+has Poopterm's packages beside the shell's. Install both files together, as below.
+
 | System | Command |
 | --- | --- |
-| Debian 13 or newer | `sudo apt install ./pshellmaterial_VERSION_ARCH.deb` (use the actual filename) |
-| Fedora | `sudo dnf install ./pshellmaterial-*.rpm` |
-| Arch, Arch Linux ARM | `sudo pacman -U pshellmaterial-*.pkg.tar.*`, or run `packaging/source.sh packaging/arch` then `makepkg -si` in `packaging/arch` |
-| Alpine edge, postmarketOS edge | `sudo apk add --allow-untrusted ./pshellmaterial-*.apk` |
+| Debian 13 or newer | `sudo apt install ./pshellmaterial_VERSION_ARCH.deb ./poopterm_VERSION_ARCH.deb` (use the actual filenames) |
+| Fedora | `sudo dnf install ./pshellmaterial-*.rpm ./poopterm-*.rpm` (Poopterm's is x86-64 only) |
+| Arch, Arch Linux ARM | `sudo pacman -U pshellmaterial-*.pkg.tar.* poopterm-*.pkg.tar.*`, or run `packaging/source.sh packaging/arch` then `makepkg -si` in `packaging/arch` |
+| Alpine edge, postmarketOS edge | `sudo apk add --allow-untrusted ./pshellmaterial-*.apk ./poopterm-*.apk` |
 | Nix | NixOS: `nixosModules.default` in the flake |
 | Anything else | `cargo build --release`, then `sudo PREFIX=/usr packaging/install.sh` |
 
@@ -139,7 +142,7 @@ S10 sizes are the ones LineageOS uses for these phones, the others are estimates
 the cutout" and move it until the line surrounds your camera.
 
 **Terminal.** [Poopterm](https://github.com/poopware-laboratories/poopterm), with your colours.
-Settings > Terminal installs and updates it, and can undo an update. It takes the newest release
+It comes with the shell's packages. Settings > Terminal can also install a newer one for you alone, and undo that. It takes the newest release
 that has a package for your processor, and needs no `dpkg`. Poopterm's releases have Debian packages
 for ARM64 and ARMv7 and packages for x86-64; elsewhere, build it from its source.
 

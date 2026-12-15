@@ -21,7 +21,7 @@ Priority: optional
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Homepage: https://github.com/poopware-laboratories/pShellMaterial
 Depends: dbus, fonts-inter | fonts-noto-core | fonts-dejavu-core, hicolor-icon-theme
-Recommends: network-manager, modemmanager, greetd, fprintd, qt6ct, libglib2.0-bin, fonts-inter, fonts-noto-color-emoji, pulseaudio-utils, pipewire-pulse, pipewire-bin, ocean-sound-theme
+Recommends: poopterm, network-manager, modemmanager, greetd, fprintd, qt6ct, libglib2.0-bin, fonts-inter, fonts-noto-color-emoji, pulseaudio-utils, pipewire-pulse, pipewire-bin, ocean-sound-theme
 Suggests: mpv, waydroid, feedbackd, firefox-esr, firefox-esr-mobile-config
 Description: Android-style Material 3 shell for Linux phones and tablets
  Home screen, app drawer, quick settings, recent apps, lock screen, on-screen

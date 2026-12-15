@@ -8,6 +8,7 @@ URL:            https://github.com/poopware-laboratories/pShellMaterial
 Requires:       hicolor-icon-theme
 Requires:       dbus-daemon
 Requires:       (rsms-inter-fonts or google-noto-sans-fonts or dejavu-sans-fonts)
+Recommends:     poopterm
 Recommends:     NetworkManager
 Recommends:     google-noto-color-emoji-fonts
 Recommends:     pulseaudio-utils

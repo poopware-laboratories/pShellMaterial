@@ -94,14 +94,19 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-      - run: pacman -Syu --noconfirm --needed base-devel git rust inter-font
+      - run: pacman -Syu --noconfirm --needed base-devel git rust rustup ncurses libxkbcommon inter-font
       - uses: actions/checkout@v7
       - run: |
           useradd -m builder
+          # Poopterm, which comes with it, from the version packaging/alpine/poopterm names, with its own PKGBUILD.
+          v=$(sed -n 's/^pkgver=//p' packaging/alpine/poopterm/APKBUILD)
+          mkdir /home/builder/poopterm
+          curl -fsSL "https://raw.githubusercontent.com/poopware-laboratories/poopterm/v$v/packaging/arch/PKGBUILD" | sed "s/^pkgver=.*/pkgver=$v/" > /home/builder/poopterm/PKGBUILD
+          chown -R builder /home/builder && su builder -c 'cd ~/poopterm && makepkg -d'
           packaging/source.sh /home/builder
           cp packaging/arch/PKGBUILD /home/builder/ && chown -R builder /home/builder
           su builder -c 'cd && makepkg -d'
-          mkdir -p dist && cp /home/builder/*.pkg.tar.* dist/
+          mkdir -p dist && cp /home/builder/*.pkg.tar.* /home/builder/poopterm/poopterm-[0-9]*.pkg.tar.* dist/
           pacman -U --noconfirm dist/*.pkg.tar.*
           $SMOKE
       - uses: actions/upload-artifact@v7
@@ -142,6 +147,9 @@ jobs:
       - run: |
           test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)" = "$GITHUB_REF_NAME"
           rm -f dist/pshell-*
+          # Poopterm's own Debian and Fedora packages, of the version that comes with this release.
+          v=$(sed -n 's/^pkgver=//p' packaging/alpine/poopterm/APKBUILD)
+          gh release download "v$v" --repo poopware-laboratories/poopterm --dir dist --pattern 'poopterm_*.deb' --pattern 'poopterm-*.rpm'
           (cd dist && sha256sum -- * > SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" dist/* --title "pShellMaterial ${GITHUB_REF_NAME#v}" --generate-notes
         env:

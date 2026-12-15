@@ -7,7 +7,7 @@ pkgdesc="Android-style Material 3 shell for Linux phones and tablets"
 url="https://github.com/poopware-laboratories/pShellMaterial"
 arch="x86_64 aarch64 armv7"
 license="AGPL-3.0-or-later AND GPL-3.0-only AND Apache-2.0 AND CC0-1.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND Zlib AND Unicode-3.0 AND MPL-2.0 AND HPND-sell-variant"
-depends="dbus font-inter font-noto-emoji hicolor-icon-theme"
+depends="dbus font-inter font-noto-emoji hicolor-icon-theme poopterm"
 
 makedepends="cargo"
 options="!check net" # the tests take long in emulation; cargo fetches its packages

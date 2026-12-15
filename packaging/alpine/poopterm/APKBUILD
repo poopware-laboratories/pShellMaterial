@@ -1,0 +1,34 @@
+# Maintainer: Poopware Laboratories <poopware-laboratories@users.noreply.github.com>
+# Poopterm, the terminal that comes with pShellMaterial, from its tagged source. It must link musl
+# dynamically to load the Wayland libraries, which its own .cargo/config.toml asks for.
+pkgname=poopterm
+pkgver=26.12.2
+pkgrel=0
+pkgdesc="Fast software-rendered terminal emulator"
+url="https://github.com/poopware-laboratories/poopterm"
+arch="x86_64 aarch64 armv7"
+license="AGPL-3.0-or-later"
+depends="libxkbcommon wayland-libs-client"
+makedepends="rustup ncurses wayland-dev libxkbcommon-dev libx11-dev"
+options="!check net" # its pinned nightly and its crates come from the network
+source="$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"
+builddir="$srcdir/poopterm-$pkgver"
+
+prepare() {
+	default_prepare
+	# Its pinned nightly (rust-toolchain.toml) goes into $srcdir: nothing in $HOME changes.
+	export RUSTUP_HOME="$srcdir/rustup" CARGO_HOME="$srcdir/cargo" PATH="$srcdir/cargo/bin:$PATH"
+	rustup-init -y -q --no-modify-path --default-toolchain none --profile minimal
+	rustup toolchain install --profile minimal
+	cargo fetch --locked
+}
+
+build() {
+	export RUSTUP_HOME="$srcdir/rustup" CARGO_HOME="$srcdir/cargo" PATH="$srcdir/cargo/bin:$PATH"
+	sh scripts/build.sh --release --frozen
+}
+
+package() {
+	DESTDIR="$pkgdir" PREFIX=/usr POOPTERM_BIN=target/release/poopterm sh scripts/install.sh --no-build
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
