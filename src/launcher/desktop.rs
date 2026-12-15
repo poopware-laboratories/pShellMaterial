@@ -101,7 +101,7 @@ impl Launcher {
     }
     /// One of the shell's own apps is open over the desktop. They are not windows yet: the mouse acts as a finger.
     pub fn desk_native(&self) -> bool {
-        self.desk.on && self.window.is_some()
+        self.desk.on && (self.window.is_some() || self.lock.menu || self.locked())
     }
     pub fn desk_cursor(&self) -> (f32, f32) {
         self.desk.cursor
@@ -351,6 +351,16 @@ impl Launcher {
 
     pub fn desk_button(&mut self, code: u32, down: bool) -> Vec<Mouse> {
         let (x, y) = self.desk.cursor;
+        if code == LEFT
+            && (if down {
+                self.popped().is_some_and(|r| r.has(x, y))
+            } else {
+                self.pop.from.is_some()
+            })
+        {
+            self.pop_touch(if down { Touch::Down } else { Touch::Up }, x, y);
+            return vec![];
+        }
         let p = self.desk_part(x, y);
         let mut out = vec![];
         if !down {

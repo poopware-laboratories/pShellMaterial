@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "linux")]
 pub mod kms;
+#[cfg(any(target_os = "linux", test))]
+pub(crate) mod screenshot;
 #[cfg(target_os = "linux")]
 pub mod touch;
 pub mod turn;
