@@ -36,11 +36,38 @@ has Poopterm's packages beside the shell's. Install both files together, as belo
 | Nix | NixOS: `nixosModules.default` in the flake |
 | Anything else | `cargo build --release`, then `sudo PREFIX=/usr packaging/install.sh` |
 
-Then choose **pShellMaterial** on your login screen. To start in it directly, or to use its own
-login screen, see the greetd example in `session/greetd.toml`. The shell reads the touchscreen
-and drives the display itself, so the account needs to be in the `video` and `input` groups:
+Installing doesn't start it by itself. Two more steps:
+
+**1. Let your account use the screen and touchscreen.** The shell drives them itself:
 
     sudo usermod -aG video,input YOUR_NAME
+
+**2. Start it.** Either pick **pShellMaterial** on your login screen, or have the phone start in it
+at every boot. For that, install greetd (`apk add greetd`, `apt install greetd`, `pacman -S greetd`)
+and put this in `/etc/greetd/config.toml`, with your user name:
+
+    [terminal]
+    vt = 7
+
+    # Straight into the shell at boot. It opens on its lock screen, so your PIN still protects it.
+    [initial_session]
+    command = "pshellmaterial-session"
+    user = "YOUR_NAME"
+
+    # After logging out: the shell's own login screen.
+    [default_session]
+    command = "pshellmaterial --greeter --state /var/lib/pshellmaterial-greeter"
+    user = "greeter"
+
+Then switch the old login screen off, greetd on, and restart:
+
+| System | Command |
+| --- | --- |
+| postmarketOS | `sudo rc-update del tinydm; sudo rc-update add greetd; sudo reboot` |
+| Mobian, Debian with Phosh | `sudo systemctl disable phosh; sudo systemctl enable greetd; sudo reboot` |
+| Others with systemd | `sudo systemctl disable display-manager; sudo systemctl enable greetd; sudo reboot` |
+
+To go back, do the opposite: `greetd` off, the old one on.
 
 ### What it uses
 

@@ -1,6 +1,12 @@
-# /etc/greetd/config.toml: log in to the shell through greetd.
+# /etc/greetd/config.toml: start the shell at boot, and log in to it through greetd after that.
 [terminal]
 vt = 7
+
+# Straight into the shell at boot, as this user. It opens on its lock screen, so the PIN still protects it.
+# Leave this part out to always see the login screen instead.
+[initial_session]
+command = "pshellmaterial-session"
+user = "YOUR_NAME"
 
 [default_session]
 command = "pshellmaterial --greeter --state /var/lib/pshellmaterial-greeter"

@@ -94,7 +94,7 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-      - run: pacman -Syu --noconfirm --needed base-devel git rust rustup ncurses libxkbcommon inter-font
+      - run: pacman -Syu --noconfirm --needed base-devel git rustup ncurses libxkbcommon inter-font
       - uses: actions/checkout@v7
       - run: |
           useradd -m builder
@@ -102,7 +102,7 @@ jobs:
           v=$(sed -n 's/^pkgver=//p' packaging/alpine/poopterm/APKBUILD)
           mkdir /home/builder/poopterm
           curl -fsSL "https://raw.githubusercontent.com/poopware-laboratories/poopterm/v$v/packaging/arch/PKGBUILD" | sed "s/^pkgver=.*/pkgver=$v/" > /home/builder/poopterm/PKGBUILD
-          chown -R builder /home/builder && su builder -c 'cd ~/poopterm && makepkg -d'
+          chown -R builder /home/builder && su builder -c 'rustup -q default stable && cd ~/poopterm && makepkg -d'
           packaging/source.sh /home/builder
           cp packaging/arch/PKGBUILD /home/builder/ && chown -R builder /home/builder
           su builder -c 'cd && makepkg -d'
