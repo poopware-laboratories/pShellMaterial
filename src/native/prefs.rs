@@ -149,6 +149,12 @@ fn page(name: &str) -> (&'static str, &'static [P]) {
                     "Turn the picture with the device. Off keeps it as it is now.",
                 ),
                 Switch("dark", "dark_mode", "Dark theme", ""),
+                Switch(
+                    "blur",
+                    "blur_on",
+                    "Blur",
+                    "Behind the app list. Off is faster on older devices",
+                ),
                 Head("Text and motion"),
                 Range("fontScale", "Text size", 0.8, 1.5, 0.05, Percent),
                 Pick(

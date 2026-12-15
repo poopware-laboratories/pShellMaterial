@@ -55,8 +55,10 @@ pub enum Id {
     Lock,
     /// A picture of the screen with something in front: the menu of the power button.
     Cover,
+    /// The home screen as it was when the app list began to rise, and below it the same blurred.
+    Behind,
 }
-pub const LAYERS: usize = 14;
+pub const LAYERS: usize = 15;
 
 /// A picture, and which part of it changed since the screen last took it.
 #[derive(Default)]
@@ -232,6 +234,8 @@ pub struct Launcher {
     text: Text,
     faces: HashMap<String, Surface>,
     wall: Surface,
+    /// Whether the Behind layer shows the home screen as it is now.
+    behind_ok: bool,
     /// The wallpaper with its shading, to draw on again.
     wall_under: Option<Surface>,
     pub layers: [Layer; LAYERS],
@@ -357,6 +361,7 @@ impl Launcher {
             text: Text::new()?,
             faces: HashMap::new(),
             wall: Surface::default(),
+            behind_ok: false,
             wall_under: None,
             layers: Default::default(),
             d: Self::dims(w, h, k, &cfg, 0),
@@ -740,6 +745,8 @@ impl Launcher {
     }
 
     fn draw_base(&mut self) {
+        // The home screen changes, and with it what the app list blurs.
+        self.behind_ok = false;
         self.layers[0].s = self.wall.clone();
         let (w, h) = (self.w, self.h);
         let (ink, shade) = self.ink();
@@ -1108,6 +1115,8 @@ impl Launcher {
     }
 
     fn draw_pages(&mut self) {
+        // The home screen changes, and with it what the app list blurs.
+        self.behind_ok = false;
         self.unflatten();
         let n = self.window();
         self.first = self.page_now().saturating_sub(n / 2).min(self.total() - n);
@@ -1157,10 +1166,7 @@ impl Launcher {
             self.layers[Id::Sheet as usize].s = Surface::new(self.w, h);
         }
         self.draw_head(0);
-        let back = 0xff00_0000 | self.theme.container;
-        self.layers[Id::Sheet as usize]
-            .s
-            .clear(Rect::new(0, self.d.head, self.w, h), back);
+        self.sheet_back(Rect::new(0, self.d.head, self.w, h - self.d.head));
         let ink = self
             .cfg
             .on("labels")
@@ -1206,6 +1212,59 @@ impl Launcher {
     }
 
     /// The top of the app list, at any height of its layer.
+    /// Whether the app list shows the home screen blurred through it.
+    pub fn blurs(&self) -> bool {
+        self.cfg.on("blur")
+    }
+
+    /// The app list's background: its colour, or with blur that colour over what is behind it.
+    fn sheet_back(&mut self, r: Rect) {
+        let back = self.theme.container;
+        let veil = if self.theme.dark { 0.72 } else { 0.66 };
+        let blur = self.blurs();
+        let s = &mut self.layers[Id::Sheet as usize].s;
+        let r = r.clip(&s.bounds());
+        if blur {
+            s.clear(r, 0);
+            s.fill(r, crate::draw::surface::color(back, veil));
+        } else {
+            s.clear(r, 0xff00_0000 | back);
+        }
+    }
+
+    /// Takes the home screen as it is, and a blurred copy below it. Once each time the app list rises: the
+    /// list then only moves over it, as it did before blur.
+    fn snap_behind(&mut self) {
+        let (w, h) = (self.w, self.h);
+        let mut puts = vec![Put {
+            id: Id::Base,
+            from: Rect::new(0, 0, w, h),
+            to: Rect::new(0, 0, w, h),
+        }];
+        let x = self.page.x.round() as i32 - self.first as i32 * w;
+        let seen =
+            Rect::new(x, 0, w, self.d.pages.h).clip(&self.layers[Id::Pages as usize].s.bounds());
+        if !seen.empty() {
+            puts.push(Put {
+                id: Id::Pages,
+                from: seen,
+                to: Rect::new(seen.x - x, self.d.pages.y, seen.w, seen.h),
+            });
+        }
+        let mut home = Surface::new(w, h);
+        self.compose_scene(&mut home, &puts);
+        let soft = home.blurred();
+        let mut s = Surface::new(w, 2 * h);
+        let n = (w * h) as usize;
+        s.px[..n].copy_from_slice(&home.px);
+        s.px[n..].copy_from_slice(&soft.px);
+        self.layers[Id::Behind as usize].s = s;
+        self.layers[Id::Behind as usize].opaque = true;
+        self.behind_ok = true;
+        self.redraws += 2 * (w * h) as u64;
+        self.layers[Id::Behind as usize].touch(Rect::new(0, 0, w, 2 * h));
+    }
+
     fn draw_head(&mut self, at: i32) {
         let (w, head, r) = (self.w, self.d.head, self.px(28.0) as f32);
         let t = &self.theme;
@@ -1246,10 +1305,12 @@ impl Launcher {
             (bar.x + self.px(52.0)) as f32,
             bar.y as f32 + bar.h as f32 / 2.0 + 5.6 * self.k,
         );
+        let _ = back;
+        self.sheet_back(Rect::new(0, at, w, head));
         let s = &mut self.layers[Id::Sheet as usize].s;
-        s.clear(Rect::new(0, at, w, head), 0);
-        let r = if self.square { 0.0 } else { r };
-        s.round_corners(Rect::new(0, at, w, head), [r, r, 0.0, 0.0], back);
+        if !self.square {
+            s.cut_top_corners(Rect::new(0, at, w, head), r);
+        }
         s.round(grip, grip.h as f32 / 2.0, color(dim, 0.5));
         s.round(bar, bar.h as f32 / 2.0, field);
         s.draw(&g, g.bounds(), gx, bar.y + (bar.h - g.h) / 2, 1.0);
@@ -1288,19 +1349,13 @@ impl Launcher {
             return;
         }
         let r = self.px(28.0);
-        let back = 0xff00_0000 | self.theme.container;
         let strip = Rect::new(0, 0, self.w, self.d.status.max(r));
-        let s = &mut self.layers[Id::Sheet as usize].s;
-        s.clear(strip, back);
+        self.sheet_back(strip);
         if square {
             self.status_on(Id::Sheet, 0, 0xff00_0000 | self.theme.text, false);
         } else {
-            let mut c = Surface::new(2 * r, 2 * r);
-            c.round(c.bounds(), r as f32, back);
-            for (from, x) in [(0, 0), (r, self.w - r)] {
-                s.clear(Rect::new(x, 0, r, r), 0);
-                s.draw(&c, Rect::new(from, 0, r, r), x, 0, 1.0);
-            }
+            let s = &mut self.layers[Id::Sheet as usize].s;
+            s.cut_top_corners(strip, r as f32);
         }
         self.drew(Id::Sheet, strip);
     }
@@ -2515,7 +2570,7 @@ impl Launcher {
     /// Whether nothing shines through this layer. The display must know: see the top of this file.
     pub fn solid(&self, id: Id) -> bool {
         self.layers[id as usize].opaque && !(id == Id::App && self.moves())
-            || id == Id::Sheet && self.square && self.sheet.x >= self.h as f32
+            || id == Id::Sheet && self.square && self.sheet.x >= self.h as f32 && !self.blurs()
     }
 
     fn home_scene(&mut self) -> Vec<Put> {
@@ -2524,10 +2579,23 @@ impl Launcher {
         let mut out = Vec::with_capacity(3);
         let full = up >= h;
         let over = self.over != Over::None;
+        let blur = self.blurs() && up > 0;
+        if up == 0 {
+            self.behind_ok = false;
+        } else if blur && !self.behind_ok {
+            self.snap_behind();
+        }
         if full {
             // The list fills the screen: what is below needn't be there at all.
             let y = self.roll.x.round() as i32;
             let head = self.d.head;
+            if blur {
+                out.push(Put {
+                    id: Id::Behind,
+                    from: Rect::new(0, h, w, h),
+                    to: Rect::new(0, 0, w, h),
+                });
+            }
             if y == 0 {
                 out.push(Put {
                     id: Id::Sheet,
@@ -2551,7 +2619,7 @@ impl Launcher {
                     to: Rect::new(0, 0, w, head),
                 });
             }
-            if !over && self.roll.max > 0.0 {
+            if !over && self.roll.max > 0.0 && out.len() < 3 {
                 let t = self.layers[Id::Thumb as usize].s.bounds();
                 let part = (self.roll.x / self.roll.max).clamp(0.0, 1.0);
                 let y = head + (part * (h - head - t.h) as f32) as i32;
@@ -2590,6 +2658,22 @@ impl Launcher {
                     id: Id::Pages,
                     from: seen,
                     to: Rect::new(seen.x - x, self.d.pages.y, seen.w, seen.h),
+                });
+            }
+            if blur && !over {
+                // The home screen as taken, sharp above the list and blurred under it.
+                out.clear();
+                if up < h {
+                    out.push(Put {
+                        id: Id::Behind,
+                        from: Rect::new(0, 0, w, h - up),
+                        to: Rect::new(0, 0, w, h - up),
+                    });
+                }
+                out.push(Put {
+                    id: Id::Behind,
+                    from: Rect::new(0, 2 * h - up, w, up),
+                    to: Rect::new(0, h - up, w, up),
                 });
             }
             if up > 0 && out.len() + (over as usize) < 3 {

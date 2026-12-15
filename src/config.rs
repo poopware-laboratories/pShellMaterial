@@ -28,17 +28,35 @@ fn defaults() -> Map<String, Value> {
         "screenTimeout": 60, "sleepAfter": 0, "powerSleeps": false, "tapToWake": false, "lockOnStart": true, "lockNotes": true,
         "headsUp": true, "dnd": false, "sounds": true, "soundTheme": "", "muted": [], "notifiers": [], "themeApps": true, "island": true,
         "showMobile": true, "showSpeed": false, "language": "", "setupDone": false, "animScale": 1.0,
-        "backEdge": "both", "pill": true, "knowsRecents": false, "autoRotate": true, "turned": 0, "kbdHeight": 1.0, "kbdBorders": true,
+        "backEdge": "both", "pill": true, "knowsRecents": false, "autoRotate": true, "blur": true, "turned": 0, "kbdHeight": 1.0, "kbdBorders": true,
         "termSize": 13.0, "termKeys": true, "termColors": true, "termAuto": false,
         "tiles": ["wifi","mobile","bluetooth","dnd","torch","airplane","dark","themed","rotate"]
     });
     v.as_object().cloned().unwrap_or_default()
 }
 
+/// Whether the device has room for blur: 2 GB of memory and a processor with vector instructions. A Tegra 2,
+/// like the Xoom's, has neither. Without /proc to read, such as on a Mac drawing pictures, it has.
+pub fn strong() -> bool {
+    let Ok(m) = std::fs::read_to_string("/proc/meminfo") else {
+        return true;
+    };
+    let kb: u64 = m
+        .lines()
+        .find_map(|l| l.strip_prefix("MemTotal:"))
+        .and_then(|v| v.trim().trim_end_matches(" kB").trim().parse().ok())
+        .unwrap_or(0);
+    let vectors = cfg!(any(target_arch = "aarch64", target_arch = "x86_64"))
+        || std::fs::read_to_string("/proc/cpuinfo").is_ok_and(|c| c.contains("neon"));
+    kb >= 1_800_000 && vectors
+}
+
 impl Config {
     pub fn load(file: &Path) -> Config {
         let mut all = defaults();
         let mut cut = false;
+        // Blur is for phones that can afford it, unless someone chose.
+        all.insert("blur".into(), Value::Bool(strong()));
         if let Some(Value::Object(saved)) = std::fs::read(file)
             .ok()
             .and_then(|d| serde_json::from_slice(&d).ok())

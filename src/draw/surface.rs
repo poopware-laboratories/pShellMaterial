@@ -345,6 +345,57 @@ impl Surface {
     }
 
     /// Makes round corners that are see-through outside.
+    /// A strongly blurred copy: made small, where averaging does the blurring, and smoothly large again.
+    pub fn blurred(&self) -> Surface {
+        let mut s = self.shrunk((self.w / 2).max(1), (self.h / 2).max(1));
+        for _ in 0..4 {
+            s = s.shrunk((s.w / 2).max(1), (s.h / 2).max(1));
+        }
+        // Up in two steps, so that no squares show.
+        s.grown(self.w / 8, self.h / 8).grown(self.w, self.h)
+    }
+
+    /// Larger, mixing the four nearest pixels, in whole numbers so that it is quick.
+    pub fn grown(&self, w: i32, h: i32) -> Surface {
+        let mut out = Surface::new(w, h);
+        // Where each pixel falls in the small picture, in 256ths.
+        let at = |i: i32, n: i32, of: i32| -> (usize, usize, u32) {
+            let p = (((2 * i + 1) * of * 256) / (2 * n) - 128).max(0);
+            let a = (p >> 8).min(of - 1);
+            (a as usize, (a + 1).min(of - 1) as usize, (p & 255) as u32)
+        };
+        let xs: Vec<_> = (0..w).map(|x| at(x, w, self.w)).collect();
+        let mix = |a: u32, b: u32, t: u32| {
+            let lo = ((a & 0x00ff_00ff) * (256 - t) + (b & 0x00ff_00ff) * t) >> 8 & 0x00ff_00ff;
+            let hi =
+                ((a >> 8 & 0x00ff_00ff) * (256 - t) + (b >> 8 & 0x00ff_00ff) * t) & 0xff00_ff00;
+            lo | hi
+        };
+        let sw = self.w as usize;
+        for (y, line) in out.px.chunks_exact_mut(w.max(1) as usize).enumerate() {
+            let (a, b, t) = at(y as i32, h, self.h);
+            let (ra, rb) = (&self.px[a * sw..][..sw], &self.px[b * sw..][..sw]);
+            for (o, &(i, j, u)) in line.iter_mut().zip(&xs) {
+                *o = mix(mix(ra[i], ra[j], u), mix(rb[i], rb[j], u), t);
+            }
+        }
+        out
+    }
+
+    /// Clears outside the two upper corners only.
+    pub fn cut_top_corners(&mut self, r: Rect, radius: f32) {
+        let mut top = Surface::new(r.w, r.h.min(radius.ceil() as i32 * 2));
+        let band = Rect::new(r.x, r.y, top.w, top.h);
+        top.draw(self, band, 0, 0, 1.0);
+        top.cut_corners(top.bounds(), radius);
+        let n = (radius.ceil() as i32).min(top.h);
+        for y in 0..n {
+            for x in (0..n).chain(top.w - n..top.w) {
+                self.px[((r.y + y) * self.w + r.x + x) as usize] = top.px[(y * top.w + x) as usize];
+            }
+        }
+    }
+
     pub fn cut_corners(&mut self, r: Rect, radius: f32) {
         let n = (radius.ceil() as i32).min(r.w / 2).min(r.h / 2);
         for y in 0..n {

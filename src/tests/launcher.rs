@@ -9,6 +9,8 @@ struct Hand {
 
 fn launcher(w: i32, h: i32, extra: usize, set: &[(&str, serde_json::Value)]) -> Hand {
     let mut c = Config::load(Path::new("/nonexistent"));
+    // As on the Xoom, unless a test asks for blur.
+    c.all.insert("blur".into(), false.into());
     for (k, v) in set {
         c.all.insert((*k).into(), v.clone());
     }
@@ -43,7 +45,9 @@ impl Hand {
                     a.to.clip(&b.to).empty()
                         || self.l.solid(a.id)
                         || self.l.solid(b.id)
-                        || self.l.carried.is_some(),
+                        || self.l.carried.is_some()
+                        // Phones that blur have planes that mix properly.
+                        || self.l.blurs(),
                     "{scene:?}"
                 );
             }
@@ -1678,4 +1682,28 @@ fn the_dock_takes_and_gives_back_apps() {
     a.l.run(Do::OutOfDock("x0".into()));
     a.wait(1.0);
     assert_eq!(a.l.dock(), before);
+}
+
+#[test]
+fn blur_is_taken_once_for_each_opening() {
+    for (w, h) in [(1280, 800), (412, 892)] {
+        let mut a = launcher(w, h, 90, &[("blur", true.into())]);
+        a.wait(0.2);
+        let (wf, hf) = (w as f32, h as f32);
+        let n = a.l.redraws;
+        a.swipe((wf / 2.0, hf * 0.55), (wf / 2.0, hf * 0.1));
+        a.wait(1.0);
+        assert_eq!(a.l.sheet.x, hf);
+        assert!(!a.l.solid(Id::Sheet), "the list lets the blur through");
+        a.swipe((2.0, hf * 0.8), (2.0, hf * 0.3));
+        a.wait(3.0);
+        a.l.roll.to = Some(0.0);
+        a.wait(1.0);
+        a.swipe((2.0, hf * 0.3), (2.0, hf * 0.9));
+        a.wait(1.0);
+        assert_eq!(a.l.sheet.x, 0.0);
+        // The home screen and its blurred copy, once, besides what moving draws without blur.
+        let most = 2 * (w * h) as u64 + 2 * 28 * w as u64 + 40 * 32 * 16;
+        assert!(a.l.redraws - n <= most, "{} > {most}", a.l.redraws - n);
+    }
 }
