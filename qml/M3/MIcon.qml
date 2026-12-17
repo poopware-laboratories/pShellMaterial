@@ -12,7 +12,7 @@ Item {
 
     Loader {
         anchors.centerIn: parent
-        sourceComponent: Backend.symbolFont !== "" ? glyph : shape
+        sourceComponent: Backend.symbolFont !== "" ? glyph : GraphicsInfo.api === GraphicsInfo.Software ? picture : shape
     }
     Component {
         id: glyph
@@ -22,6 +22,19 @@ Item {
             font.family: Backend.symbolFont
             font.pixelSize: root.size
             font.variableAxes: ({ FILL: 1 })
+        }
+    }
+    // Without a GPU, Qt draws a Shape again for every frame and ignores the edges of a scrolling list.
+    Component {
+        id: picture
+        Image {
+            width: root.size; height: root.size
+            sourceSize: Qt.size(width, height)
+            source: {
+                const c = root.color, rgb = [c.r, c.g, c.b].map(v => Math.round(v * 255)).join(",")
+                const d = Icons.path(root.name)
+                return d ? "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="rgb(${rgb})" fill-opacity="${c.a}" d="${d}"/></svg>`) : ""
+            }
         }
     }
     Component {

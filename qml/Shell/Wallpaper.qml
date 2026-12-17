@@ -78,12 +78,39 @@ Rectangle {
             Wave { width: root.width; height: root.height; level: 0.85; phase: 3.4; swell: 0.03; turns: 0.8; color: Theme.mix(root.a, Theme.primary, 0.25) }
         }
     }
+    // Pictures fade in, and move a little less than the home pages in front of them.
+    property bool shaded: false
+    property real pan: 0               // 0 to 1 across the home screen's pages
+    property real reach: 0             // how much wider than the screen the picture is
+    // False for a moment after every change. A copy painted once must not outlive what it shows.
+    property bool settled: false
+    function changed() { settled = false; settle.restart() }
+    onStyleChanged: changed()
+    onColorChanged: changed()
+    onWidthChanged: changed()
+    onHeightChanged: changed()
+    Component.onCompleted: changed()
+    Timer { id: settle; interval: 400; onTriggered: root.settled = photo.status !== Image.Loading }
+    readonly property string picture: style.startsWith("file:") ? style : style.startsWith("picture:") ? Qt.resolvedUrl("../Wallpapers/" + style.slice(8) + ".jpg") : ""
     Image {
-        anchors.fill: parent
-        visible: root.style.startsWith("file:")
-        source: visible ? root.style : ""
+        id: photo
+        width: root.width * (1 + root.reach); height: parent.height
+        x: -root.width * root.reach * root.pan
+        visible: root.picture !== ""
+        source: root.picture
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        sourceSize.height: root.height * Screen.devicePixelRatio
+        sourceSize.height: Math.ceil(root.height * Screen.devicePixelRatio)
+        opacity: Theme.lite || status === Image.Ready ? 1 : 0
+        onStatusChanged: root.changed()
+        Behavior on opacity { NumberAnimation { duration: Theme.slow } }
+    }
+    Rectangle {
+        id: veil
+        // Keeps the clock and status bar readable over a bright sky or a dark one.
+        visible: root.shaded && root.picture !== "" && Theme.onPicture
+        width: root.width; height: root.height * 0.34
+        readonly property color shade: Theme.cfg.wallpaperInk === "light" ? "#000000" : "#ffffff"
+        gradient: Gradient { GradientStop { position: 0; color: Theme.alpha(veil.shade, 0.5) } GradientStop { position: 1; color: Theme.alpha(veil.shade, 0) } }
     }
 }

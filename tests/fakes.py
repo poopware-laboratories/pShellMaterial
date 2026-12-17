@@ -195,6 +195,10 @@ class Login(dbus.service.Object):
         say("power inhibit", what, mode)
         return dbus.types.UnixFd(os.open("/dev/null", os.O_RDONLY))
 
+    @method("org.freedesktop.login1.Manager", out_signature="s")
+    def CanSuspend(self):
+        return "yes"
+
     @method("org.freedesktop.login1.Manager", in_signature="b")
     def PowerOff(self, _):
         say("power off")

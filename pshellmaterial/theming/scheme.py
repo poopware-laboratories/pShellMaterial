@@ -46,6 +46,12 @@ def contrast(a, b):
     return (y + 5) / (x + 5)
 
 
+def ink_on(pixels):
+    """Whether "light" or "dark" text reads better on a picture."""
+    mean = sum(0.2126 * r + 0.7152 * g + 0.0722 * b for r, g, b in pixels) / max(1, len(pixels))
+    return "dark" if mean > 150 else "light"
+
+
 def seed_from_pixels(pixels):
     """Pick a seed from (r, g, b) samples: the hue with most colourful coverage."""
     bins, best = {}, {}

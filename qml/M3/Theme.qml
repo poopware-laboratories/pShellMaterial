@@ -28,6 +28,9 @@ QtObject {
     readonly property color containerHighest: s.surfaceContainerHighest
     readonly property color text: s.onSurface
     readonly property color textDim: s.onSurfaceVariant
+    // Text straight on the wallpaper. Pictures say which kind reads well on them.
+    readonly property bool onPicture: cfg.wallpaperInk !== "" && /^(file|picture):/.test(cfg.wallpaper)
+    readonly property color wallInk: !onPicture ? text : cfg.wallpaperInk === "light" ? "#ffffff" : "#1b1b1f"
     readonly property color outline: s.outline
     readonly property color outlineVariant: s.outlineVariant
     readonly property color inverseSurface: s.inverseSurface
@@ -39,6 +42,8 @@ QtObject {
     readonly property var emphasized: [0.2, 0, 0, 1, 1, 1]
     // Expressive motion overshoots and settles. Plain on weak graphics.
     readonly property bool fx: Backend.fx && cfg.animScale > 0
+    // The processor paints every pixel: move as little as possible, and never repaint the whole screen for an animation.
+    readonly property bool lite: Backend.software
     readonly property var springy: fx ? [0.38, 1.21, 0.22, 1, 1, 1] : emphasized
     readonly property var springyFast: fx ? [0.42, 1.67, 0.21, 0.9, 1, 1] : emphasized
 

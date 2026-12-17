@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Property, QEvent, QFileSystemWatcher, QObject, Qt, QTimer, Signal, Slot
 
-from . import auth, bus, device, fingerprint, media, phone, system, terminal, users, waydroid, wifi
+from . import auth, bus, device, fingerprint, media, phone, sounds, system, terminal, users, waydroid, wifi
 
 
 def thread(f):
@@ -291,6 +291,7 @@ class Power(QObject):
     volumePressed = Signal()
     powerMenu = Signal()
     lockNow = Signal()
+    sleepChanged = Signal()
     _volume_in = Signal(float, bool)
 
     def __init__(self, backend, preview):
@@ -304,6 +305,13 @@ class Power(QObject):
         self._volume_in.connect(self._got_volume)
         self._light = None
         self._held_lock = None
+        self._player, self._plugged, self._low = sounds.Player(), None, False
+        backend.systemChanged.connect(self._battery)
+        self._can_sleep, self._busy, self._dark = False, False, time.monotonic()
+        self._presses, self._woke = None, -9.0
+        # A moment for the lock screen to be drawn, so that it is the first thing seen on waking.
+        self._nap = QTimer(self, singleShot=True, interval=1200)
+        self._nap.timeout.connect(lambda: None if self._on or self._busy else self.act("Suspend"))
         if not preview:
             self._idle.start()
             self.refreshVolume()
@@ -344,7 +352,7 @@ class Power(QObject):
 
     def _power_key(self, down):
         if down:
-            self._was_on = self._on
+            self._was_on = self._on and time.monotonic() - self._woke > 1      # not the press that just woke it
             if not self._on:
                 self.setScreen(True)
             self._hold.start()
@@ -352,13 +360,18 @@ class Power(QObject):
             self._hold.stop()
             if getattr(self, "_was_on", False):
                 self.setScreen(False)
+                if self._can_sleep and self._backend.cfg["powerSleeps"]:
+                    self._nap.start()
 
     def _held(self):
         self.setScreen(True)
         self.powerMenu.emit()
 
     def _check_idle(self):
-        limit = self._backend.cfg["screenTimeout"]
+        limit, rest = self._backend.cfg["screenTimeout"], self._backend.cfg["sleepAfter"]
+        if not self._on and rest and self._can_sleep and not self._busy and time.monotonic() - self._dark > rest:
+            self._dark = time.monotonic()       # when woken by something other than the user, rest again after a while
+            self.act("Suspend")
         if self._on and limit and not self._inhibited and not self._backend.nested and time.monotonic() - self._seen > limit:
             self.setScreen(False)
 
@@ -375,6 +388,7 @@ class Power(QObject):
             self._backlight(False)
         else:
             self._backlight(True)
+        self._dark = time.monotonic()
         self.changed.emit()
         if not on:
             self.lockNow.emit()
@@ -390,6 +404,12 @@ class Power(QObject):
     def setInhibited(self, v):
         self._inhibited = v
         self._seen = time.monotonic()
+
+    @Slot(bool)
+    def setBusy(self, v):
+        """Something goes on that sleep would cut off: a call, music, a timer."""
+        self._busy = v
+        self._dark = time.monotonic()
 
     # --- volume
     @Slot()
@@ -414,6 +434,7 @@ class Power(QObject):
                 self.setVolume(max(0.0, min(1.0, self._volume + step * 0.0625)))
             else:
                 self.setMuted(not self._mute)
+            self.feedback("audio-volume-change")
         self.volumePressed.emit()
 
     @Slot(float)
@@ -441,7 +462,35 @@ class Power(QObject):
         if m:
             if not self._backend.nested:       # inside another desktop the button is not ours
                 self._held_lock = m.Inhibit("handle-power-key", "pShellMaterial", "The shell handles the power button", "block")
-            m.connect_to_signal("PrepareForSleep", lambda going: going and self.lockNow.emit())
+            m.connect_to_signal("PrepareForSleep", self._sleeping)
+            try:
+                self._can_sleep = str(m.CanSuspend()) == "yes"
+            except bus.get().dbus.DBusException:
+                pass
+            self.sleepChanged.emit()
+
+    @staticmethod
+    def _button_presses():
+        """How often a button woke the device or could have. A short press can be over before it arrives as a key."""
+        n = 0
+        for p in Path("/sys/class/wakeup").glob("*"):
+            try:
+                if any(w in (p / "name").read_text().lower() for w in ("pwrbutton", "pwrkey", "pwrctl", "powerkey", "gpio_keys", "gpio-keys")):
+                    n += int((p / "event_count").read_text())
+            except (OSError, ValueError):
+                pass
+        return n
+
+    def _sleeping(self, going):
+        if going:
+            self._presses = self._button_presses()
+            self.lockNow.emit()
+            return
+        self._dark = time.monotonic()
+        if self._presses is not None and self._button_presses() > self._presses and not self._on:
+            self._woke = time.monotonic()
+            self.setScreen(True)
+        self._presses = None
 
     @Slot(str)
     def act(self, what):
@@ -459,6 +508,8 @@ class Power(QObject):
         """Sound, vibration and light for an event name, through feedbackd."""
         if self._preview:
             return
+        cfg = self._backend.cfg
+        sound = cfg["sounds"] and (not cfg["dnd"] or event == "alarm-clock-elapsed")
         b, NAME = bus.get(), "org.sigxcpu.Feedback"
 
         def go():
@@ -467,17 +518,42 @@ class Power(QObject):
                 b.dbus.Interface(s.get_object("org.sigxcpu.Feedback", "/org/sigxcpu/Feedback"), "org.sigxcpu.Feedback").TriggerFeedback(
                     "pshellmaterial", event, b.dbus.Dictionary({}, signature="sv"), b.dbus.Int32(-1 if event != "phone-incoming-call" else 0),
                     reply_handler=lambda i: self._feedbacks.__setitem__(event, i), error_handler=lambda e: None)
+            elif sound:
+                self._player.play(event, cfg["soundTheme"])
         b.run(go)
     _feedbacks = {}
 
+    def _battery(self):
+        """Says when the charger goes in or out and when the battery runs low."""
+        level, plugged = self._backend.battery, self._backend.charging
+        if self._preview or level < 0:
+            return
+        if self._plugged is not None and plugged != self._plugged:
+            self.feedback("power-plug" if plugged else "power-unplug")
+        self._plugged = plugged
+        low = level <= 15 and not plugged
+        if low and not self._low:
+            self._backend.tell("Battery low", f"{level}% left", "battery-low")
+        self._low = low
+
+    @Slot(str, result=bool)
+    def tryTheme(self, name):
+        self._player.stop("message-new-instant")
+        self._player.play("message-new-instant", name)
+        return True
+
+    soundThemes = Property("QVariantList", lambda self: ["ocean", "freedesktop"] if self._preview else sounds.themes(), constant=True)
+
     @Slot(str)
     def endFeedback(self, event):
+        self._player.stop(event)
         b, fid = bus.get(), self._feedbacks.pop(event, None)
         if fid is not None:
             b.run(lambda: b.dbus.Interface(b.connect("session").get_object("org.sigxcpu.Feedback", "/org/sigxcpu/Feedback"),
                                            "org.sigxcpu.Feedback").EndFeedback(fid, reply_handler=lambda *a: None, error_handler=lambda e: None))
 
     screenOn = Property(bool, lambda self: self._on, notify=changed)
+    canSleep = Property(bool, lambda self: self._preview or self._can_sleep, notify=sleepChanged)
     volume = Property(float, lambda self: self._volume, notify=volumeChanged)
     muted = Property(bool, lambda self: self._mute, notify=volumeChanged)
 

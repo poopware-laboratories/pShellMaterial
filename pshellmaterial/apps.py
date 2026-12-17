@@ -6,9 +6,11 @@ import shutil
 from pathlib import Path
 
 BUNDLED = [
+    {"id": "calendar", "name": "Calendar", "glyph": "event", "color": "#1a73e8", "qml": "Apps/Calendar.qml"},
     {"id": "calculator", "name": "Calculator", "glyph": "calculate", "color": "#3c7d3f", "qml": "Apps/Calculator.qml"},
     {"id": "clock", "name": "Clock", "glyph": "schedule", "color": "#3f51b5", "qml": "Apps/Clock.qml"},
     {"id": "files", "name": "Files", "glyph": "folder", "color": "#1a73e8", "qml": "Apps/Files.qml"},
+    {"id": "gallery", "name": "Gallery", "glyph": "image", "color": "#0b57d0", "qml": "Apps/Gallery.qml"},
     {"id": "notes", "name": "Notes", "glyph": "notes", "color": "#e37400", "qml": "Apps/Notes.qml"},
     {"id": "phone", "name": "Phone", "glyph": "call", "color": "#188038", "qml": "Apps/Phone.qml"},
     {"id": "messages", "name": "Messages", "glyph": "chat", "color": "#1a73e8", "qml": "Apps/Messages.qml"},

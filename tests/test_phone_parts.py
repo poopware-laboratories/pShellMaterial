@@ -222,6 +222,20 @@ class TestKeyboard(unittest.TestCase):
         self.assertFalse(has_keyboard(real.replace("/usb1/", "/virtual/")))
         self.assertFalse(has_keyboard(""))
 
+    def test_a_32_bit_kernel_prints_shorter_words(self):
+        from unittest import mock
+
+        from pshellmaterial import system
+        real = "N: Name=\"USB Keyboard\"\nS: Sysfs=/devices/usb1/input/input5\nB: KEY=10000 7 ff9f207a c14057ff febeffdf ffefffff ffffffff fffffffe\n"
+        with mock.patch.object(system, "WORD", 32):
+            self.assertTrue(system.has_keyboard(real))
+
+    def test_a_touchscreen_is_no_mouse(self):
+        from pshellmaterial.system import has_mouse
+        touch = "N: Name=\"Touchscreen\"\nH: Handlers=mouse0 event2\nB: PROP=2\n"
+        self.assertFalse(has_mouse(touch))
+        self.assertTrue(has_mouse(touch + "\nN: Name=\"USB Mouse\"\nH: Handlers=mouse1 event5\nB: PROP=0\n"))
+
 
 class TestWaydroid(unittest.TestCase):
     def test_status(self):

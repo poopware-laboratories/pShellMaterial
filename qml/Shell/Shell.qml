@@ -29,6 +29,8 @@ Item {
     // Calls and videos keep the screen on.
     readonly property bool keepAwake: callScreen.live || !locked && !!activeFrame && !!activeFrame.keepAwake
     onKeepAwakeChanged: Power.setInhibited(keepAwake)
+    readonly property bool busy: callScreen.live || !!Media.now.playing || Object.keys(Backend.activities).length > 0
+    onBusyChanged: Power.setBusy(busy)
     property bool callMinimised: callScreen.minimised
     readonly property alias callLength: callScreen.length
     property var pending: null             // what to do once unlocked
@@ -37,7 +39,7 @@ Item {
     readonly property color barInk: activeFrame && activeFrame.floating ? Theme.text : inkOn(activeFrame ? activeFrame.topColor : Theme.surface)
     readonly property color navInk: inkOn(activeFrame ? activeFrame.bottomColor : Theme.surface)
     function inkOn(c) {
-        if (!activeFrame || activeFrame.openness < 0.6) return Theme.text
+        if (!activeFrame || activeFrame.openness < 0.6) return shade.progress > 0.4 || drawer > 0.4 ? Theme.text : Theme.wallInk
         const light = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 0.45
         return light === !Theme.dark ? Theme.text : Theme.inverseOnSurface
     }
@@ -67,6 +69,7 @@ Item {
             root.dropNote(n.nid)
             if (!n["transient"]) notifications.insert(0, note)
             root.countNotes()
+            Power.feedback(n.sound || (n.appId === "clock" ? "alarm-clock-elapsed" : n.appId === "messages" ? "message-new-sms" : "message-new-instant"))
             if (Theme.cfg.headsUp && (!Theme.cfg.dnd || n.urgency === 2) && shade.progress === 0 && !lockScreen.locked) headsUp.show(note)
         }
         function onNotificationClosed(nid) { root.dropNote(nid) }
@@ -81,13 +84,14 @@ Item {
     }
     Connections {
         target: Tel
-        function onSmsArrived(number, name, text) { Backend.notify("messages", name || number, text); Power.feedback("message-new-sms") }
+        function onSmsArrived(number, name, text) { Backend.notify("messages", name || number, text); }
         function onMissed(number, name) { Backend.notify("phone", "Missed call", name || number || "Unknown number") }
     }
     // --- lock and calls ---------------------------------------------------
-    function lock() { popup.shown = false; iconPicker.shown = false; settleShade(false); settleDrawer(false); surfaceActivated(null); lockScreen.lock() }
+    function lock() { popup.shown = false; folderView.close(); iconPicker.shown = false; settleShade(false); settleDrawer(false); surfaceActivated(null); lockScreen.lock() }
     function whenUnlocked(f) { if (!lockScreen.locked) return f(); pending = f; lockScreen.ask() }
     function unlocked() {
+        if (Theme.fx && activeWid < 0) arrive.restart()
         const f = pending
         pending = null
         if (activeWid >= 0) surfaceActivated(surfaces[activeWid] || null); else forceActiveFocus()
@@ -126,7 +130,7 @@ Item {
     function openById(id) { open(Backend.app(id)) }
     function open(app, origin) {
         if (!app) return
-        settleShade(false); settleDrawer(false); popup.shown = false
+        settleShade(false); settleDrawer(false); popup.shown = false; folderView.close()
         recentsOpen = false; recentsAnim.run(0)
         for (let i = 0; i < windows.count; i++)
             if (windows.get(i).appId === app.id) {
@@ -191,7 +195,7 @@ Item {
         navDrag = 0; recentsOpen = false; recentsAnim.run(0)
         activeWid = -1
         if (floats) for (let i = 0; i < windows.count; i++) frames.itemAt(i).minimised = true
-        settleDrawer(false); settleShade(false)
+        settleDrawer(false); settleShade(false); folderView.close()
         surfaceActivated(null)
     }
     function openRecents() {
@@ -227,6 +231,7 @@ Item {
     function back() {
         if (settingUp) return setup.item && setup.item.back()
         if (popup.shown) popup.shown = false
+        else if (folderView.shown) folderView.close()
         else if (iconPicker.shown) iconPicker.shown = false
         else if (shade.progress > 0) settleShade(false)
         else if (recentsOpen) goHome()
@@ -268,7 +273,13 @@ Item {
         }
     }
 
+    function openFolder(app, r) { folderView.open(app, r) }
+    function changeIcon(id) { iconPicker.open(id) }
     function iconMenu(app, cx, top) {
+        if (app.folder) {
+            popup.show(cx, top, [{ text: "Open", icon: "folder", run: () => folderView.open(app, Qt.rect(cx, top, 0, 0)) }, { text: "Take apart", icon: "apps", run: () => Backend.undoFolder(app.id) }])
+            return
+        }
         const has = (list, id) => list.some(a => a.id === id)
         const onHome = has(Backend.home, app.id), docked = has(Backend.dock, app.id), items = []
         items.push(onHome ? { text: "Remove from home", icon: "close", run: () => Backend.setPinned("home", app.id, false) }
@@ -295,17 +306,24 @@ Item {
     layer.enabled: Theme.fx && root.drawer > 0
     layer.effect: MultiEffect { blurEnabled: true; blurMax: 64; blur: Math.min(1, root.drawer * 1.4); autoPaddingEnabled: false }
     Wallpaper {
-        anchors.fill: parent; scale: 1 + 0.06 * root.drawer
-        layer.enabled: Theme.fx && root.recentsShown
-        layer.effect: MultiEffect { blurEnabled: true; blurMax: 48; blur: recents.progress; autoPaddingEnabled: false }
+        anchors.fill: parent; scale: Theme.lite ? 1 : 1 + 0.06 * root.drawer
+        shaded: true
+        reach: Theme.lite || root.wide ? 0 : 0.12; pan: home.pan
+        id: wall
+        layer.enabled: Theme.lite && settled || Theme.fx && root.recentsShown      // painted once when lite
+        layer.effect: Theme.lite ? null : wallpaperBlur
+        Component { id: wallpaperBlur; MultiEffect { blurEnabled: true; blurMax: 48; blur: recents.progress; autoPaddingEnabled: false } }
     }
     Home {
         id: home
         anchors.fill: parent
         shell: root
         enabled: root.activeWid < 0 && root.drawer < 0.5 && !root.recentsOpen && !lockScreen.locked
-        opacity: root.recentsShown ? 1 - recents.progress : Math.max(0, 1 - root.drawer * 1.6)
-        scale: 1 - 0.06 * root.drawer
+        opacity: root.recentsShown ? 1 - recents.progress : Theme.lite ? (root.drawer < 0.5 ? 1 : 0) : Math.max(0, 1 - root.drawer * 1.6)
+        scale: (Theme.lite ? 1 : 1 - 0.06 * root.drawer) * arriving
+        // Unlocking brings the home screen forward.
+        property real arriving: 1
+        NumberAnimation on arriving { id: arrive; running: false; from: 0.9; to: 1; duration: Theme.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.springy }
         HomeGesture { shell: root }
     }
     Item {
@@ -320,7 +338,19 @@ Item {
     }
     Drawer { id: drawerView; anchors.fill: parent; shell: root; progress: root.drawer; visible: root.drawer > 0; enabled: root.drawer > 0.5 }
     }
-    StatusBar { id: statusBar; width: parent.width; cut: island.cut; now: root.now; notes: root.noteGlyphs; ink: lockScreen.locked ? Theme.text : root.barInk; visible: !root.barHidden }
+    Rectangle {
+        // A ripple from the bottom edge when the charger goes in.
+        id: ripple
+        property real spread: 0
+        readonly property real reach: Math.hypot(root.width / 2, root.height) * 2
+        visible: spread > 0 && spread < 1
+        width: reach * spread; height: width; radius: width / 2
+        x: (root.width - width) / 2; y: root.height - height / 2
+        color: Theme.primary; opacity: 0.35 * (1 - spread)
+        NumberAnimation on spread { id: rippling; running: false; from: 0; to: 1; duration: Theme.slow * 2.4; easing.type: Easing.OutCubic }
+        Connections { target: Backend; property bool was: Backend.charging; function onSystemChanged() { if (Backend.charging && !was && Theme.fx) rippling.restart(); was = Backend.charging } }
+    }
+    StatusBar { id: statusBar; width: parent.width; cut: island.cut; now: root.now; notes: root.noteGlyphs; ink: lockScreen.locked ? (lockScreen.asking ? Theme.text : Theme.wallInk) : root.barInk; visible: !root.barHidden }
     MouseArea {
         // Pull down from the top edge, over anything.
         width: parent.width; height: root.barHeight
@@ -346,12 +376,13 @@ Item {
             onReleased: e => { if ((e.x - from) * way > 50) root.back() }
         }
     }
+    FolderView { id: folderView; shell: root }
     PopupMenu { id: popup }
     IconPicker { id: iconPicker }
     HeadsUp { id: headsUp; shell: root }
     Loader { id: setup; anchors.fill: parent; enabled: !lockScreen.locked; active: root.settingUp; source: active ? "../Setup/Setup.qml" : ""; onLoaded: item.shell = root; onStatusChanged: if (status === Loader.Error) Backend.set("setupDone", true) }
     LockScreen { id: lockScreen; shell: root; Component.onCompleted: if ((!Theme.cfg.lockOnStart || root.settingUp) && !Lock.secure) unlock() }
-    StatusBar { width: parent.width; cut: island.cut; now: root.now; notes: []; ink: Theme.text; visible: lockScreen.locked && lockScreen.y === 0 || root.settingUp && !root.locked }
+    StatusBar { width: parent.width; cut: island.cut; now: root.now; notes: []; ink: lockScreen.locked && !lockScreen.asking ? Theme.wallInk : Theme.text; visible: lockScreen.locked && lockScreen.y === 0 || root.settingUp && !root.locked }
     Loader { active: root.wide; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } visible: !lockScreen.locked && !root.barHidden && !root.settingUp; sourceComponent: Taskbar { shell: root } }
     NavBar { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } shell: root; ink: root.navInk; visible: !lockScreen.locked && !root.wide && !root.settingUp }
     CallScreen { id: callScreen; shell: root }

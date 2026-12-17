@@ -64,6 +64,20 @@ def swipe(x0, y0, x1, y1, steps=12, hold=0, mid=None, after=700):
     wait(after)
 
 
+def carry(x0, y0, *stops, after=700):
+    """Hold an icon, then take it along `stops`: (x, y, ms to stay there)."""
+    QTest.mousePress(win, L, Qt.KeyboardModifier.NoModifier, QPoint(int(x0), int(y0)))
+    wait(1000)
+    for x, y, stay in stops:
+        for i in range(1, 9):
+            QTest.mouseMove(win, QPoint(int(x0 + (x - x0) * i / 8), int(y0 + (y - y0) * i / 8)))
+            wait(16)
+        x0, y0 = x, y
+        wait(stay)
+    QTest.mouseRelease(win, L, Qt.KeyboardModifier.NoModifier, QPoint(int(x0), int(y0)))
+    wait(after)
+
+
 def get(name):
     return shell.property(name)
 
@@ -75,7 +89,7 @@ def check(what, ok):
 
 
 def finish():
-    noise = ("propertyCache.append: Member contentWidth of the object PopupList", "Hunspell dictionary is missing")      # inside Qt's own keyboard
+    noise = ("propertyCache.append: Member contentWidth of the object PopupList", "Hunspell dictionary is missing", "Populating font family aliases")      # inside Qt's own keyboard
     text = [x for x in log.read_text().splitlines() if x.strip() and not any(n in x for n in noise)]
     check("no QML warnings", not text)
     print("\n".join(text[:20]))

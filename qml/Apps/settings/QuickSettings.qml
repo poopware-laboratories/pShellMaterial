@@ -5,7 +5,7 @@ SettingsPage {
     Section {
         title: "Tiles"
         Repeater {
-            model: Tiles.all
+            model: Tiles.all.filter(t => !t.needs || Backend[t.needs])
             ListRow {
                 id: row
                 required property var modelData

@@ -7,6 +7,7 @@ URL:            https://github.com/poopware-laboratories/pShellMaterial
 Source0:        %{name}-%{version}.tar.gz
 BuildArch:      noarch
 Requires:       python3 >= 3.11
+Requires:       hicolor-icon-theme
 Requires:       python3-pyside6
 Requires:       python3-dbus
 Requires:       python3-gobject-base

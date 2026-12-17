@@ -27,7 +27,7 @@ Item {
             Repeater {
                 model: [{ what: "Lock", text: "Lock", icon: "lock" }, { what: "Suspend", text: "Sleep", icon: "bedtime" },
                         { what: "Reboot", text: "Restart", icon: "restart_alt", ask: true }, { what: "PowerOff", text: "Power off", icon: "power_settings_new", ask: true },
-                        { what: "Logout", text: "Switch user", icon: "group", ask: true }].filter(m => m.what !== "Logout" || Lock.users.length > 1 && !root.shell.locked)
+                        { what: "Logout", text: "Switch user", icon: "group", ask: true }].filter(m => m.what !== "Suspend" || Power.canSleep).filter(m => m.what !== "Logout" || Lock.users.length > 1 && !root.shell.locked)
                 Column {
                     id: choice
                     required property var modelData

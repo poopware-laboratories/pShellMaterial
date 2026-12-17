@@ -59,6 +59,7 @@ PyGObject are required. The rest is optional, and the shell leaves out what is m
 | Wi-Fi, calls, SMS, mobile data | NetworkManager, ModemManager |
 | Fingerprint unlock | fprintd |
 | Vibration | feedbackd |
+| Sounds | feedbackd, or `pw-play` (pipewire-bin) and a sound theme such as `ocean-sound-theme` |
 | Several users, and a login screen | greetd |
 | Firefox with its address bar at the bottom | `firefox-esr-mobile-config` (Debian) or `mobile-config-firefox` (postmarketOS, AUR) |
 | Android apps | waydroid, a kernel with binder, and PulseAudio or pipewire-pulse |
@@ -94,6 +95,9 @@ says at the top what it needs; first create a key with
 | Pull down from the top, or on home | Quick settings and notifications |
 | Swipe in from either edge, or Esc | Back |
 | Hold an icon or the wallpaper | Menu |
+| Hold an icon on the home screen, then move | Move it; stay at the edge for another page, drop on an icon to swap |
+| Pull the app drawer down | Close it |
+| Swipe up on the taskbar (tablets) | Home; all apps when already there; hold for recents |
 
 ## First start
 
@@ -197,6 +201,8 @@ Flatpak apps cannot see these files unless you allow it.
     pshellmaterial/terminal.py, waydroid.py
     pshellmaterial/wayland.py   keys for apps with several keyboards, such as Firefox
     pshellmaterial/notifications.py  the notification service for other apps
+    pshellmaterial/sounds.py    event sounds where feedbackd is missing
+    pshellmaterial/gallery.py, agenda.py, files.py, folders.py  what Gallery, Calendar, Files and home folders show
     pshellmaterial/icons.py    icon folder, packs, shapes
     qml/M3/                 Material 3 components
     qml/Shell/              home, drawer, shade, recents, lock screen, windows, taskbar
@@ -210,16 +216,22 @@ Flatpak apps cannot see these files unless you allow it.
 
 If the Material Symbols Rounded font is installed it is used for icons;
 otherwise a small built-in set of Google's Material icons (Apache 2.0) is.
+The app icons are from LineageOS (Apache 2.0) and Fossify Notes (GPL 3.0), see `qml/Icons/README.md`.
+
+Without a GPU (`QT_QUICK_BACKEND=software`) the shell keeps its animations but only moves
+what has to move: no zoom, blur or dimming, and the wallpaper is painted once.
 
 ## Tests
 
     python3 -m unittest discover -s tests
 
-On any computer, with real gestures and screenshots:
+On any computer, with real gestures and screenshots. The test's window must stay in front;
+`QT_QPA_PLATFORM=offscreen` runs without one, slower and without blur:
 
     python3 tests/drive.py out/         # home, drawer, shade, settings
     python3 tests/drive_phone.py out/   # lock, calls, messages, keyboard, island
     python3 tests/drive_wide.py out/    # taskbar and floating windows
+    python3 tests/drive_apps.py out/    # Gallery, Files and Calendar
     python3 tests/drive_setup.py out/   # the first-start setup; SIZE=1280x800 for a tablet
 
 On Linux, the Wayland session (needs xvfb):

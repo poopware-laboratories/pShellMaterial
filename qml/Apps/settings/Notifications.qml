@@ -7,6 +7,27 @@ SettingsPage {
         Rectangle { width: parent.width; height: 76; color: Theme.containerLow; MSlider { x: 18; y: 14; width: parent.width - 36; icon: Power.muted ? "volume_off" : "volume_up"; value: Power.muted ? 0 : Math.max(0, Power.volume); onMoved: v => Power.setVolume(v) } }
     }
     Section {
+        title: "Sounds"
+        visible: Power.soundThemes.length > 0
+        ToggleRow { key: "sounds"; icon: "music_note"; title: "Play sounds"; subtitle: "Notifications, timers, calls, the charger and volume. Quiet while Do not disturb is on." }
+        Rectangle {
+            width: parent.width; height: col.height + 28; color: Theme.containerLow
+            visible: Power.soundThemes.length > 1 && Theme.cfg.sounds
+            Column {
+                id: col
+                x: 18; y: 14; width: parent.width - 36; spacing: 10
+                Label { text: "Sound set"; size: 16 }
+                Flow {
+                    width: parent.width; spacing: 8
+                    Repeater {
+                        model: Power.soundThemes
+                        Chip { required property string modelData; text: modelData.charAt(0).toUpperCase() + modelData.slice(1); selected: (Theme.cfg.soundTheme || Power.soundThemes[0]) === modelData; onClicked: { Backend.set("soundTheme", modelData); Power.tryTheme(modelData) } }
+                    }
+                }
+            }
+        }
+    }
+    Section {
         ToggleRow { key: "headsUp"; icon: "notifications"; title: "Pop up on screen" }
         ToggleRow { key: "dnd"; icon: "do_not_disturb_on"; title: "Do not disturb"; subtitle: "Only urgent notifications pop up" }
         ToggleRow { key: "showNotifIcons"; icon: "smartphone"; title: "Icons in the status bar" }

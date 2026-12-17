@@ -11,3 +11,14 @@ Files: usr/share/pshellmaterial/qml/M3/Icons.js
 Copyright: Google LLC
 License: Apache-2.0
  On Debian systems the full text is in /usr/share/common-licenses/Apache-2.0.
+
+Files: usr/share/pshellmaterial/qml/Wallpapers/*
+Copyright: The Android Open Source Project
+License: Apache-2.0
+Comment: The photos are in the public domain or CC0. README.md in that folder names
+ the author and source of each one.
+
+Files: usr/share/pshellmaterial/qml/Icons/*
+Copyright: The LineageOS Project
+License: Apache-2.0
+Comment: notes.svg is from Fossify Notes, under the GPL 3.0.
