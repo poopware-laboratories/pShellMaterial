@@ -984,7 +984,7 @@ dependencies = [
 
 [[package]]
 name = "pshell"
-version = "26.12.4"
+version = "26.12.5"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",

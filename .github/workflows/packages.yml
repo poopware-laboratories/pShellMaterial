@@ -66,6 +66,13 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ./dist/*.deb
           $SMOKE
+      - if: matrix.arch == 'armhf'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends qemu-user fonts-inter
+          root=$(mktemp -d)
+          dpkg-deb -x ./dist/*_armhf.deb "$root"
+          PATH="$root/usr/bin:$PATH" PSHELL_SMOKE_RUNNER=qemu-arm "$SMOKE"
       - uses: actions/upload-artifact@v7
         with: { name: 'deb-${{ matrix.arch }}', path: dist/*.deb }
 

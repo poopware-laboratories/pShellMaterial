@@ -1,7 +1,7 @@
 { lib, rustPlatform, dbus, inter, noto-fonts-color-emoji, makeWrapper }:
 rustPlatform.buildRustPackage {
   pname = "pshellmaterial";
-  version = "26.12.4";
+  version = "26.12.5";
   src = lib.cleanSource ../..;
   cargoLock = {
     lockFile = ../../Cargo.lock;
