@@ -46,6 +46,9 @@ several users with their own login screen.
 
 **Apps:** Settings, Phone, Messages, Files, Gallery, Music, Flick (YouTube), Notes, Calendar,
 Calculator, Clock, and [Poopterm](https://github.com/poopware-laboratories/poopterm), the terminal.
+Flick is built into the shell. Choose an Invidious or Piped API, or select **Direct YouTube** in
+Flick with `yt-dlp` installed. Direct mode sends search and playback requests to YouTube.
+
 Other Linux apps run beside them, and Android apps through Waydroid. On big screens, **desktop mode**
 (Settings > Display) gives windows, a taskbar and a mouse.
 

@@ -28,9 +28,11 @@ pub struct Details {
     pub seconds: u64,
     /// Picture and sound together, for a video player.
     pub video: Option<String>,
-    /// The sound alone, AAC, for Music.
+    /// The sound alone, AAC.
     pub audio: Option<String>,
 }
+
+pub const DIRECT: &str = "direct";
 
 static SERVER: Mutex<String> = Mutex::new(String::new());
 
@@ -42,7 +44,7 @@ pub fn set_server(s: &str) {
 }
 fn server() -> Result<String, String> {
     let s = SERVER.lock().map(|s| s.clone()).unwrap_or_default();
-    if s.starts_with("https://") || s.starts_with("http://") {
+    if s == DIRECT || s.starts_with("https://") || s.starts_with("http://") {
         Ok(s)
     } else {
         Err("Choose an Invidious or Piped server first.".into())
@@ -51,11 +53,18 @@ fn server() -> Result<String, String> {
 
 fn get(url: &str) -> Result<Value, String> {
     let o = Command::new("curl")
-        // Not -f: a refusal comes with an error status, and its reason is in the body.
         .args([
             "-sSL",
             "--max-time",
-            "20",
+            "12",
+            "--connect-timeout",
+            "5",
+            "--write-out",
+            "\n%{http_code}",
+            "--proto",
+            "=http,https",
+            "--proto-redir",
+            "=http,https",
             "-H",
             "Accept: application/json",
             url,
@@ -65,11 +74,38 @@ fn get(url: &str) -> Result<Value, String> {
         .output()
         .map_err(|_| "curl is needed to reach the server.".to_string())?;
     if !o.status.success() {
-        return Err("The server didn't answer.".into());
+        let reason = match o.status.code() {
+            Some(6) => "The server name could not be resolved.",
+            Some(28) => "The server timed out.",
+            _ => "The server could not be reached.",
+        };
+        return Err(reason.into());
     }
-    // A web page instead, such as one asking to prove one is a person: not a server for apps.
-    serde_json::from_slice(&o.stdout)
-        .map_err(|_| "The server didn't answer as Invidious or Piped would.".into())
+    response(&o.stdout)
+}
+
+fn response(output: &[u8]) -> Result<Value, String> {
+    let offset = output
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .ok_or_else(|| "The server did not provide an HTTP status.".to_string())?;
+    let (body, status) = (&output[..offset], &output[offset + 1..]);
+    let code = std::str::from_utf8(status)
+        .ok()
+        .and_then(|s| s.parse::<u16>().ok())
+        .ok_or_else(|| "The server returned an invalid HTTP status.".to_string())?;
+    if !(200..300).contains(&code) {
+        return Err(format!("The server returned HTTP {code}."));
+    }
+    let value: Value = serde_json::from_slice(body)
+        .map_err(|_| "The server returned a page instead of API data.".to_string())?;
+    if let Some(error) = value["error"]
+        .as_str()
+        .or_else(|| value["message"].as_str())
+    {
+        return Err(refused(error));
+    }
+    Ok(value)
 }
 
 /// For a web address: letters and digits as they are, the rest as %XX.
@@ -85,32 +121,60 @@ fn escape(q: &str) -> String {
 }
 
 pub fn search(q: &str) -> Result<Vec<Video>, String> {
-    let s = server()?;
-    let q = escape(q.trim());
-    // Invidious first, then Piped: the same server answers only one of them.
-    match get(&format!("{s}/api/v1/search?q={q}&type=video")) {
-        Ok(v) if v.is_array() => Ok(invidious_list(&v, &s)),
-        _ => get(&format!("{s}/search?q={q}&filter=videos")).map(|v| piped_list(&v)),
+    search_at(&server()?, q)
+}
+
+pub fn search_at(s: &str, q: &str) -> Result<Vec<Video>, String> {
+    if s == DIRECT {
+        let value = yt_dlp(&format!("ytsearch20:{}", q.trim()), true)?;
+        return Ok(direct_list(&value));
     }
+    let q = escape(q.trim());
+    let invidious = get(&format!("{s}/api/v1/search?q={q}&type=video"));
+    if let Ok(v) = &invidious
+        && v.is_array()
+    {
+        return Ok(invidious_list(v, s));
+    }
+    let piped = get(&format!("{s}/search?q={q}&filter=videos"));
+    if let Ok(v) = &piped
+        && v["items"].is_array()
+    {
+        return Ok(piped_list(v));
+    }
+    Err(provider_errors(invidious, piped))
+}
+
+fn provider_errors(invidious: Result<Value, String>, piped: Result<Value, String>) -> String {
+    let reason = |result: Result<Value, String>| {
+        result
+            .err()
+            .unwrap_or_else(|| "Unexpected API data.".into())
+    };
+    format!("Invidious: {} Piped: {}", reason(invidious), reason(piped))
 }
 
 /// Where the sound of a video can be downloaded: AAC in MP4, which the player decodes.
 pub fn audio(id: &str) -> Result<String, String> {
-    details(id)?
+    details_at(&server()?, id)?
         .audio
         .ok_or_else(|| "This video has no sound that can be played here.".into())
 }
 
 /// A video's page: what it is, and where its picture and sound are.
-pub fn details(id: &str) -> Result<Details, String> {
-    let s = server()?;
-    let v = match get(&format!("{s}/api/v1/videos/{}?local=true", escape(id))) {
-        Ok(v) if v["adaptiveFormats"].is_array() => v,
-        _ => get(&format!("{s}/streams/{}", escape(id)))?,
-    };
-    if let Some(e) = v["error"].as_str() {
-        return Err(refused(e));
+pub fn details_at(s: &str, id: &str) -> Result<Details, String> {
+    if s == DIRECT {
+        let value = yt_dlp(&youtube_url(id).ok_or("Invalid YouTube video ID.")?, false)?;
+        return Ok(direct_details(&value));
     }
+    let invidious = get(&format!("{s}/api/v1/videos/{}?local=true", escape(id)));
+    let v = match invidious {
+        Ok(v) if v["adaptiveFormats"].is_array() => v,
+        other => match get(&format!("{s}/streams/{}", escape(id))) {
+            Ok(v) if v["videoStreams"].is_array() || v["audioStreams"].is_array() => v,
+            piped => return Err(provider_errors(other, piped)),
+        },
+    };
     Ok(if v["adaptiveFormats"].is_array() {
         Details {
             title: v["title"].as_str().unwrap_or("").into(),
@@ -118,8 +182,8 @@ pub fn details(id: &str) -> Result<Details, String> {
             description: v["description"].as_str().unwrap_or("").trim().into(),
             views: v["viewCount"].as_u64().unwrap_or(0),
             seconds: v["lengthSeconds"].as_u64().unwrap_or(0),
-            video: invidious_video(&v, &s),
-            audio: invidious_audio(&v, &s),
+            video: invidious_video(&v, s),
+            audio: invidious_audio(&v, s),
         }
     } else {
         Details {
@@ -132,6 +196,106 @@ pub fn details(id: &str) -> Result<Details, String> {
             audio: piped_audio(&v),
         }
     })
+}
+
+/// Only canonical video IDs are turned into direct YouTube URLs.
+pub fn youtube_url(id: &str) -> Option<String> {
+    (id.len() == 11
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+    .then(|| format!("https://www.youtube.com/watch?v={id}"))
+}
+
+fn yt_dlp(input: &str, search: bool) -> Result<Value, String> {
+    let mut cmd = Command::new("yt-dlp");
+    cmd.args([
+        "--ignore-config",
+        "--socket-timeout",
+        "8",
+        "--retries",
+        "0",
+        "--extractor-retries",
+        "0",
+        "--skip-download",
+        "--dump-single-json",
+    ]);
+    cmd.arg(if search {
+        "--flat-playlist"
+    } else {
+        "--no-playlist"
+    });
+    let result = cmd
+        .args(["--", input])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|_| "Install yt-dlp to use Direct YouTube.".to_string())?;
+    if !result.status.success() {
+        let err = String::from_utf8_lossy(&result.stderr);
+        if err.contains("Sign in") {
+            return Err(
+                "YouTube requires sign-in for this request. Open it in your browser.".into(),
+            );
+        }
+        return Err("yt-dlp could not reach YouTube or read this video. Check the connection and yt-dlp version.".into());
+    }
+    serde_json::from_slice(&result.stdout)
+        .map_err(|_| "yt-dlp did not return valid video data.".into())
+}
+
+fn direct_list(value: &Value) -> Vec<Video> {
+    value["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let id = entry["id"].as_str()?;
+            youtube_url(id)?;
+            Some(Video {
+                id: id.into(),
+                title: entry["title"].as_str()?.into(),
+                author: entry["channel"]
+                    .as_str()
+                    .or_else(|| entry["uploader"].as_str())
+                    .unwrap_or("")
+                    .into(),
+                seconds: entry["duration"].as_f64().unwrap_or(0.0) as u64,
+                thumb: entry["thumbnails"]
+                    .as_array()
+                    .and_then(|v| v.last())
+                    .and_then(|v| v["url"].as_str())
+                    .unwrap_or("")
+                    .into(),
+            })
+        })
+        .collect()
+}
+
+fn direct_details(value: &Value) -> Details {
+    let formats = value["formats"].as_array().into_iter().flatten();
+    let choose = |picture: bool| {
+        formats.clone().rev().find_map(|format| {
+            let has_picture = format["vcodec"].as_str().is_some_and(|s| s != "none");
+            let has_sound = format["acodec"].as_str().is_some_and(|s| s != "none");
+            let url = format["url"].as_str()?;
+            (has_sound
+                && has_picture == picture
+                && (!picture || format["height"].as_u64().is_some_and(|h| h <= 720))
+                && matches!(format["protocol"].as_str(), Some("https" | "http"))
+                && (url.starts_with("https://") || url.starts_with("http://")))
+            .then(|| url.to_owned())
+        })
+    };
+    let text = |key: &str| value[key].as_str().unwrap_or("").to_owned();
+    Details {
+        title: text("title"),
+        author: text("uploader"),
+        description: text("description"),
+        views: value["view_count"].as_u64().unwrap_or(0),
+        seconds: value["duration"].as_f64().unwrap_or(0.0) as u64,
+        video: choose(true),
+        audio: choose(false),
+    }
 }
 
 /// A web address the server gave, which may be on the server itself.
@@ -301,6 +465,41 @@ pub fn length(s: u64) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn http_errors_keep_the_status() {
+        assert_eq!(
+            response(b"<html>Forbidden</html>\n403").unwrap_err(),
+            "The server returned HTTP 403."
+        );
+        assert!(response(b"<html>Challenge</html>\n200").is_err());
+        assert_eq!(
+            response(b"{\"items\":[]}\n200").unwrap(),
+            json!({"items":[]})
+        );
+    }
+
+    #[test]
+    fn direct_search_and_stream_selection() {
+        let results = direct_list(&json!({"entries":[
+            {"id":"aqz-KE-bpKQ", "title":"Big Buck Bunny", "channel":"Blender","duration":633.1},
+            {"id":"../../local", "title":"Bad ID"}
+        ]}));
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].seconds, 633);
+        assert_eq!(
+            youtube_url(&results[0].id).unwrap(),
+            "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+        );
+        let details = direct_details(&json!({"formats":[
+            {"url":"https://test/muxed","protocol":"https","height":360,"vcodec":"avc1","acodec":"aac"},
+            {"url":"https://test/audio","protocol":"https","vcodec":"none","acodec":"aac"},
+            {"url":"https://test/video-only","protocol":"https","height":720,"vcodec":"avc1","acodec":"none"},
+            {"url":"https://test/hls","protocol":"m3u8","height":720,"vcodec":"avc1","acodec":"aac"}
+        ]}));
+        assert_eq!(details.video.as_deref(), Some("https://test/muxed"));
+        assert_eq!(details.audio.as_deref(), Some("https://test/audio"));
+    }
 
     #[test]
     fn invidious_and_piped_answers() {

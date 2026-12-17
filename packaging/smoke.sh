@@ -17,7 +17,7 @@ for file in copyright licences.txt wallpapers.md licences/AGPL-3.0-or-later.txt 
 done
 try home-phone --size 1080x2400 --picture "$out/home-phone.png"
 try tablet --size 1280x800 --picture "$out/tablet.png"
-for app in settings setup calculator clock files notes calendar phone messages gallery; do
+for app in settings setup calculator clock files notes calendar phone messages gallery music flick; do
 	try $app --size 1080x2400 --app-picture $app "$out/$app.png"
 done
 rm -rf "$out"
