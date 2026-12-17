@@ -65,7 +65,7 @@ hardware where it can, blurs only where memory allows, and leaves out what isn't
 | Swipe along the bottom bar | The app before this one |
 | Pull down from the top | Quick settings and notifications |
 | Swipe in from a side, or Esc | Back |
-| Hold an icon or the wallpaper | Menu: dock, home screen, remove, wallpaper |
+| Hold an icon or the wallpaper | Home settings, widgets and icon actions |
 | Hold an icon on home, then move | Move it; drop it on another for a folder |
 | Press the power button | Screen off |
 | Hold the power button | Screenshot, lock, sleep, switch user, restart, power off |
@@ -73,6 +73,18 @@ hardware where it can, blurs only where memory allows, and leaves out what isn't
 
 Screenshots go to **Pictures/Screenshots** (using your configured Pictures folder). Tap the saved
 notification to open that image in Gallery. Capture is available in an unlocked session after leaving setup.
+
+### Home widgets
+
+Hold the wallpaper, choose **Widgets**, then select **Clock** or **Calendar Agenda**. Hold a
+widget to move, resize or remove it. Drag it by its body to move it, or choose **Resize** and
+drag or tap the new bottom-right cell. Hold a moving widget by a side of the screen to change
+pages. A highlighted rectangle shows a valid destination. Tap outside the grid to cancel.
+
+The Clock opens the Clock app. The Agenda shows events from the built-in Calendar and opens
+the selected event on tap. Positions and sizes are saved per user. If rotation temporarily
+leaves less room, the widgets fit the available grid and recover their saved layout when you
+rotate back.
 
 ### Settings worth knowing
 

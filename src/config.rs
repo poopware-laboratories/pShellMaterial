@@ -32,7 +32,7 @@ fn defaults() -> Map<String, Value> {
         "columns": 4, "rows": 4, "drawerColumns": 5, "labels": true, "showSearch": true, "showGlance": true, "clock24": true,
         "home": ["calculator", "clock", "files", "notes", "settings"],
         "dock": ["phone", "messages", "firefox-esr", "org.mozilla.firefox", "firefox", "poopterm"],
-        "homeAt": {}, "folders": {}, "themedIcons": true, "iconSize": 56, "iconShape": "circle", "cropIcons": true,
+        "homeAt": {}, "folders": {}, "widgets": [], "themedIcons": true, "iconSize": 56, "iconShape": "circle", "cropIcons": true,
         "iconTheme": "", "icons": {}, "statusPad": 20, "clockPos": "left", "clockSeconds": false, "clockDate": false, "musicServer": "", "lockClockPos": "center", "lockClockSize": 1.0, "lockNotesShow": "cards", "lockLeft": "none", "lockRight": "none", "showWifi": true, "netSpeed": false,
         "cutout": "none", "cutX": 0.5, "cutY": 8.0, "cutW": 24.0, "cutH": 24.0, "cutOutline": false, "batteryStyle": "pill", "showNotifIcons": true, "fontScale": 1.0,
         "screenTimeout": 60, "sleepAfter": 0, "powerSleeps": false, "tapToWake": false, "lockOnStart": true, "lockNotes": true,
