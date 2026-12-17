@@ -12,6 +12,8 @@ const WATCH: u16 = 2;
 const LISTEN: u16 = 3;
 const SAVE: u16 = 4;
 const SERVER_AGAIN: u16 = 5;
+const DIRECT: u16 = 6;
+const BROWSER: u16 = 7;
 
 const SEARCH: u16 = 1;
 const SERVER: u16 = 2;
@@ -19,7 +21,7 @@ const SERVER: u16 = 2;
 /// Side of the small pictures in the list, in pixels.
 const SMALL: u32 = 160;
 
-struct Found(Result<Vec<Video>, String>);
+struct Found(u64, Result<Vec<Video>, String>);
 struct Page(String, Result<Details, String>);
 struct Thumb(String, Option<Surface>);
 
@@ -28,6 +30,7 @@ pub struct Flick {
     query: String,
     found: Option<Result<Vec<Video>, String>>,
     searching: bool,
+    search_id: u64,
     /// The video shown, and its page once the server sent it.
     open: Option<usize>,
     page: Option<Result<Details, String>>,
@@ -63,6 +66,10 @@ fn thumbs_dir() -> PathBuf {
     player::cache().with_file_name("thumbs")
 }
 
+fn web_url(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
 /// "1.2 million views", as people say it.
 fn views(n: u64) -> String {
     match n {
@@ -77,6 +84,14 @@ fn views(n: u64) -> String {
 }
 
 impl Flick {
+    fn configured(cx: &Cx) -> String {
+        if cx.cfg.on("flickDirect") {
+            tube::DIRECT.into()
+        } else {
+            cx.cfg.str("musicServer").into()
+        }
+    }
+
     fn list(&self) -> &[Video] {
         match &self.found {
             Some(Ok(l)) => l,
@@ -87,21 +102,24 @@ impl Flick {
     fn server_page(&self, body: &mut Vec<Item>) {
         body.push(Item::text(
             "Flick finds videos on YouTube through an Invidious or Piped server, without an account. \
-             Type the address of one you trust. Music uses the same one.",
+             Enter an API address you trust, or use Direct YouTube with yt-dlp. Direct mode sends your requests to YouTube.",
         ));
         body.push(Item::Field {
             id: SERVER,
             hint: "https://…".into(),
-            text: self.server.clone(),
+            text: if self.server == tube::DIRECT {
+                String::new()
+            } else {
+                self.server.clone()
+            },
             secret: false,
             lines: 1,
             digits: false,
         });
-        body.push(Item::Buttons(vec![(
-            "Save".into(),
-            Look::Filled,
-            (SAVE, 0),
-        )]));
+        body.push(Item::Buttons(vec![
+            ("Use server".into(), Look::Tonal, (SAVE, 0)),
+            ("Direct YouTube".into(), Look::Filled, (DIRECT, 0)),
+        ]));
     }
 
     fn video_page(&self, v: &Video) -> View {
@@ -141,12 +159,16 @@ impl Flick {
                     buttons.push(("Watch".into(), Look::Filled, (WATCH, 0)));
                 }
                 if d.audio.is_some() {
-                    buttons.push(("Listen in Music".into(), Look::Tonal, (LISTEN, 0)));
+                    if self.server == tube::DIRECT && player.is_some() {
+                        buttons.push(("Listen".into(), Look::Tonal, (LISTEN, 0)));
+                    } else if self.server != tube::DIRECT {
+                        buttons.push(("Listen in Music".into(), Look::Tonal, (LISTEN, 0)));
+                    }
                 }
                 body.push(Item::Buttons(buttons));
                 if player.is_none() {
                     body.push(Item::text(
-                        "To watch, install a video player such as mpv. Listening needs nothing more.",
+                        "To watch or listen, install a player such as mpv.",
                     ));
                 }
                 if !d.description.is_empty() {
@@ -159,6 +181,13 @@ impl Flick {
                     });
                 }
             }
+        }
+        if tube::youtube_url(&v.id).is_some() {
+            body.push(Item::Buttons(vec![(
+                "Open in browser".into(),
+                Look::Quiet,
+                (BROWSER, 0),
+            )]));
         }
         View {
             back: true,
@@ -173,8 +202,11 @@ impl Flick {
             return;
         }
         self.searching = true;
+        self.search_id = self.search_id.wrapping_add(1);
+        let request = self.search_id;
         cx.focus(None);
-        cx.work(move || Found(tube::search(&q)));
+        let source = self.server.clone();
+        cx.work(move || Found(request, tube::search_at(&source, &q)));
     }
 
     /// The next small picture that is wanted and not there yet, one at a time.
@@ -191,12 +223,24 @@ impl Flick {
         self.loading = true;
         let (id, url) = (v.id, v.thumb);
         cx.work(move || {
+            if !web_url(&url) {
+                return Thumb(id, None);
+            }
             let dir = thumbs_dir();
             let file = dir.join(format!("{}.jpg", id.replace(['/', '.'], "_")));
             if !file.exists() {
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = std::process::Command::new("curl")
-                    .args(["-fsSL", "--max-time", "15", "-o"])
+                    .args([
+                        "-fsSL",
+                        "--proto",
+                        "=http,https",
+                        "--proto-redir",
+                        "=http,https",
+                        "--max-time",
+                        "15",
+                        "-o",
+                    ])
                     .arg(&file)
                     .arg(&url)
                     .stdin(std::process::Stdio::null())
@@ -210,8 +254,7 @@ impl Flick {
 
 impl App for Flick {
     fn opened(&mut self, _: &str, cx: &mut Cx) {
-        self.server = cx.cfg.str("musicServer").to_string();
-        tube::set_server(&self.server);
+        self.server = Self::configured(cx);
     }
 
     fn view(&mut self, _: &Cx) -> View {
@@ -257,7 +300,11 @@ impl App for Flick {
             })),
         }
         body.push(Item::Buttons(vec![(
-            format!("Server: {}", self.server.trim_start_matches("https://")),
+            if self.server == tube::DIRECT {
+                "Source: Direct YouTube".into()
+            } else {
+                format!("Server: {}", self.server.trim_start_matches("https://"))
+            },
             Look::Quiet,
             (SERVER_AGAIN, 0),
         )]));
@@ -277,20 +324,10 @@ impl App for Flick {
                 (self.open, self.page) = (Some(n as usize), None);
                 cx.focus(None);
                 cx.out.push(Out::Top);
-                cx.work(move || Page(v.id.clone(), tube::details(&v.id)));
+                let source = self.server.clone();
+                cx.work(move || Page(v.id.clone(), tube::details_at(&source, &v.id)));
             }
-            WATCH => {
-                if let (Some(Ok(d)), Some(p)) = (&self.page, video_player())
-                    && let Some(url) = &d.video
-                {
-                    // The music would play over it.
-                    if player::state().playing {
-                        player::pause(true);
-                    }
-                    cx.out.push(Out::Run(watch(p, url, &d.title)));
-                }
-            }
-            LISTEN => {
+            LISTEN if self.server != tube::DIRECT => {
                 let Some(i) = self.open else {
                     return;
                 };
@@ -306,14 +343,46 @@ impl App for Flick {
                 player::play(songs, i);
                 cx.out.push(Out::Go("music", String::new()));
             }
-            SAVE => {
-                let s = self.server.trim().trim_end_matches('/').to_string();
-                if !(s.starts_with("https://") || s.starts_with("http://")) {
+            WATCH | LISTEN => {
+                if let (Some(Ok(d)), Some(player)) = (&self.page, video_player())
+                    && let Some(url) = if kind == WATCH { &d.video } else { &d.audio }
+                    && web_url(url)
+                {
+                    if crate::services::player::state().playing {
+                        crate::services::player::pause(true);
+                    }
+                    cx.out.push(Out::Run(watch(player, url, &d.title)));
+                }
+            }
+            BROWSER => {
+                if let Some(url) = self
+                    .open
+                    .and_then(|i| self.list().get(i))
+                    .and_then(|video| tube::youtube_url(&video.id))
+                {
+                    cx.out.push(Out::Run(vec!["xdg-open".into(), url]));
+                }
+            }
+            SAVE | DIRECT => {
+                let s = if kind == DIRECT {
+                    tube::DIRECT.into()
+                } else {
+                    self.server.trim().trim_end_matches('/').to_owned()
+                };
+                if !(s == tube::DIRECT || web_url(&s)) {
                     return;
                 }
                 (self.server, self.changing) = (s.clone(), false);
-                tube::set_server(&s);
-                cx.set("musicServer", s);
+                let direct = s == tube::DIRECT;
+                cx.set("flickDirect", direct);
+                if !direct {
+                    tube::set_server(&s);
+                    cx.set("musicServer", s);
+                }
+                self.search_id = self.search_id.wrapping_add(1);
+                (self.found, self.searching) = (None, false);
+                self.thumbs.clear();
+                self.search(cx);
                 cx.focus(None);
             }
             SERVER_AGAIN => self.changing = true,
@@ -345,7 +414,7 @@ impl App for Flick {
         }
         if self.changing {
             self.changing = false;
-            self.server = cx.cfg.str("musicServer").to_string();
+            self.server = Self::configured(cx);
             return true;
         }
         false
@@ -364,7 +433,10 @@ impl App for Flick {
     }
 
     fn done(&mut self, r: Done, cx: &mut Cx) {
-        if let Some(Found(f)) = r.downcast_ref() {
+        if let Some(Found(id, f)) = r.downcast_ref() {
+            if *id != self.search_id {
+                return;
+            }
             self.searching = false;
             self.found = Some(f.clone());
             self.thumbs.clear();
@@ -440,7 +512,6 @@ mod tests {
             .collect();
         assert_eq!(texts[0], "A song");
         assert_eq!(texts[1], "Band · 1.2 million views · 3:07");
-        // Watch only where a player is installed; listening always.
         let buttons = &texts[2];
         assert!(buttons.ends_with("Listen in Music"));
         assert_eq!(buttons.starts_with("Watch"), video_player().is_some());
