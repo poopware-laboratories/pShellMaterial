@@ -30,6 +30,7 @@ mod recents;
 pub mod settings;
 mod shade;
 mod timepiece;
+mod widgets;
 mod window;
 #[cfg(target_os = "linux")]
 pub use keys::key_for;
