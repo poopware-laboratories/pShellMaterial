@@ -162,6 +162,10 @@ enum Do {
     Settings(&'static str),
     AllApps,
     Recent,
+    WidgetPicker,
+    AddWidget(widgets::Kind),
+    EditWidget(usize, widgets::EditKind),
+    RemoveWidget(usize),
     Open(String),
     AddHome(String),
     Remove(String),
@@ -182,6 +186,7 @@ enum Over {
 enum Hit {
     Nothing,
     Home(String),
+    Widget(usize),
     Dock(String),
     Drawer(String),
     Search,
@@ -284,6 +289,7 @@ pub struct Launcher {
     speed: Speed,
     clock: f64,
     carried: Option<String>,
+    widgets: widgets::Widgets,
     mode: Mode,
     watch: timepiece::Clock,
     calc: calculator::Calculator,
@@ -411,6 +417,7 @@ impl Launcher {
             speed: Speed::default(),
             clock: 0.0,
             carried: None,
+            widgets: Default::default(),
             mode: Mode::Home,
             owners: vec![],
             watch: Default::default(),
@@ -476,6 +483,7 @@ impl Launcher {
             return;
         }
         let same = (w, h) == (self.w, self.h);
+        self.cancel_widget_edit();
         self.stamp_list();
         self.stamp_host();
         let app = self
@@ -511,8 +519,14 @@ impl Launcher {
     }
 
     fn draw_all(&mut self) {
+        self.widgets.edit = None;
         (self.flat, self.lit) = (None, None);
         self.arrange();
+        let last = (self.pages - 1) as f32 * self.w as f32;
+        if self.page.to > last {
+            self.page.jump(last);
+        }
+        self.refresh_widgets();
         self.draw_base();
         self.draw_pages();
         self.search();
@@ -1100,6 +1114,7 @@ impl Launcher {
 
     /// Gives every icon a place. Icons that were never moved fill the free ones, low on the page where thumbs reach.
     fn arrange(&mut self) {
+        self.arrange_widgets();
         let (cols, rows) = (self.d.cols as usize, self.d.rows as usize);
         let (mut out, mut rest): (Vec<(String, Place)>, Vec<String>) = (vec![], vec![]);
         for id in self.cfg.list("home") {
@@ -1116,6 +1131,7 @@ impl Launcher {
                     if p.column < cols
                         && p.row < rows
                         && p.page < 30
+                        && !self.widget_occupied(p)
                         && !out.iter().any(|o| o.1 == p) =>
                 {
                     out.push((id, p))
@@ -1136,13 +1152,18 @@ impl Launcher {
                 if i >= cols * rows {
                     (i, page) = (0, page + 1);
                 }
-                if !out.iter().any(|o| o.1 == p) {
+                if !self.widget_occupied(p) && !out.iter().any(|o| o.1 == p) {
                     out.push((id, p));
                     break;
                 }
             }
         }
-        self.pages = out.iter().map(|o| o.1.page + 1).max().unwrap_or(1);
+        self.pages = out
+            .iter()
+            .map(|o| o.1.page + 1)
+            .chain(self.widgets.layout.iter().map(|w| w.place.page + 1))
+            .max()
+            .unwrap_or(1);
         self.placed = out;
     }
 
@@ -1151,7 +1172,7 @@ impl Launcher {
     }
     /// Pages, with an empty one to drop on while an icon is carried.
     fn total(&self) -> usize {
-        self.pages + self.carried.is_some() as usize
+        self.pages + usize::from(self.carried.is_some() || self.widget_extra_page())
     }
     fn page_now(&self) -> usize {
         (self.page.to / self.w as f32)
@@ -1214,6 +1235,9 @@ impl Launcher {
             let c = self.cell(p);
             let x = (p.page - self.first) as i32 * self.w + c.x + c.w / 2;
             self.draw_app(Id::Pages, &id, x, self.icon_top(c), c.w, ink);
+        }
+        for i in 0..n {
+            self.paint_widgets(Id::Pages, self.first + i, i as i32 * self.w, 0);
         }
         let b = self.layers[Id::Pages as usize].s.bounds();
         self.drew(Id::Pages, b);
@@ -1458,6 +1482,10 @@ impl Launcher {
                 areas.push(r);
             }
         }
+        for r in self.paint_widgets(Id::Base, page, 0, self.d.pages.y) {
+            self.drew(Id::Base, r);
+            areas.push(r);
+        }
         (self.flat, self.flat_left) = (Some(areas), 2);
     }
     fn unflatten(&mut self) {
@@ -1689,6 +1717,10 @@ impl Launcher {
             Do::Settings(page) => self.settings_shortcut(page),
             Do::AllApps => self.sheet.go(self.h as f32, 0.0),
             Do::Recent => self.open_recents(),
+            Do::WidgetPicker => self.widget_picker(),
+            Do::AddWidget(kind) => self.add_widget(kind),
+            Do::EditWidget(index, kind) => self.edit_widget(index, kind, (0, 0)),
+            Do::RemoveWidget(index) => self.remove_widget(index),
             Do::Open(id) => self.launch(&id),
             Do::ToDock(id) => {
                 self.cfg.add_dock(&id);
@@ -1809,6 +1841,9 @@ impl Launcher {
             if r.has(x, y) {
                 return (Hit::Dock(id), r);
             }
+        }
+        if let Some((i, r)) = self.widget_hit(x, y) {
+            return (Hit::Widget(i), r);
         }
         if let Some(p) = self.place_at(x, y)
             && let Some((id, _)) = self.placed.iter().find(|o| o.1 == p)
@@ -2026,6 +2061,27 @@ impl Launcher {
     }
 
     fn home_touch(&mut self, what: Touch, x: f32, y: f32, t: f64) {
+        if self.widgets.edit.is_some() {
+            return self.touch_widget_edit(what, x, y);
+        }
+        if what == Touch::Move
+            && self.grip == Grip::Held
+            && let Hit::Widget(index) = self.hit
+            && (x - self.down.0).hypot(y - self.down.1) > self.px(12.0) as f32
+        {
+            let start = self.widgets.layout[index].place;
+            let offset = self
+                .widget_place_at(self.down.0, self.down.1)
+                .map_or((0, 0), |p| {
+                    (
+                        p.column.saturating_sub(start.column),
+                        p.row.saturating_sub(start.row),
+                    )
+                });
+            self.grip = Grip::None;
+            self.edit_widget(index, widgets::EditKind::Move, offset);
+            return self.touch_widget_edit(what, x, y);
+        }
         match what {
             Touch::Down => {
                 (self.down, self.last, self.since) = ((x, y), (x, y), t);
@@ -2236,6 +2292,11 @@ impl Launcher {
                 let (_, r) = self.find(self.down.0, self.down.1);
                 self.open_folder(&id, r);
             }
+            (_, Hit::Widget(index)) => {
+                if let Some((_, r)) = self.widget_hit(self.down.0, self.down.1) {
+                    self.open_widget(index, r, self.down.1);
+                }
+            }
             (_, Hit::Home(id) | Hit::Dock(id) | Hit::Drawer(id)) => self.launch(&id),
             (_, Hit::Search) if !self.opened() => {
                 self.sheet.go(self.h as f32, 0.0);
@@ -2277,6 +2338,10 @@ impl Launcher {
                 );
                 self.grip = Grip::Dead;
             }
+            (Over::None, Hit::Widget(index)) => {
+                self.widget_menu(index, r);
+                self.grip = Grip::Held;
+            }
             (Over::None, Hit::Home(id)) => {
                 let mut m = vec![];
                 if !id.starts_with("folder-") {
@@ -2317,6 +2382,7 @@ impl Launcher {
                     vec![
                         ("Wallpaper and style", "palette", Do::Settings("Colour")),
                         ("Home settings", "settings", Do::Settings("Home")),
+                        ("Widgets", "grid_view", Do::WidgetPicker),
                         ("All apps", "apps", Do::AllApps),
                         ("Recent apps", "view_list", Do::Recent),
                     ],
@@ -2330,7 +2396,9 @@ impl Launcher {
 
     fn dropped(&mut self, cancel: bool, x: f32, y: f32) {
         // While it is still carried: the empty page at the end only exists until then.
-        let at = self.place_at(x, y).filter(|_| !cancel);
+        let at = self
+            .place_at(x, y)
+            .filter(|p| !cancel && !self.widget_occupied(*p));
         let Some(id) = self.carried.take() else {
             return;
         };
@@ -2364,7 +2432,9 @@ impl Launcher {
             used.sort();
             used.dedup();
             for p in &mut places {
-                p.1.page = used.iter().position(|u| *u == p.1.page).unwrap_or(0);
+                if self.widgets.layout.is_empty() {
+                    p.1.page = used.iter().position(|u| *u == p.1.page).unwrap_or(0);
+                }
             }
             self.cfg.set_places(&places);
         }
@@ -2394,6 +2464,7 @@ impl Launcher {
     pub fn tick(&mut self, t: f64, dt: f32) -> bool {
         self.clock = t;
         self.timepiece_tick(t);
+        self.widget_turn_page(t);
         if self.grip == Grip::Pressed && t - self.since > HOLD {
             self.held();
         }
@@ -2483,6 +2554,7 @@ impl Launcher {
     }
 
     pub fn home(&mut self) {
+        self.cancel_widget_edit();
         self.close_recents();
         self.close_over();
         self.hide_keys(true);
@@ -2516,6 +2588,9 @@ impl Launcher {
 
     pub fn set_time(&mut self, time: &str, day: &str, date: &str) {
         self.activity();
+        if self.refresh_widgets() {
+            self.draw_pages();
+        }
         if self.now != time || self.date.0 != day {
             (self.now, self.date) = (time.into(), (day.into(), date.into()));
             self.status_changed();

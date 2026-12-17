@@ -1953,3 +1953,112 @@ fn lock_screen_shortcuts_want_a_hold() {
     a.wait(0.1);
     assert!(a.l.cfg.on("dnd"));
 }
+
+#[test]
+fn widgets_can_be_added_moved_resized_and_restored() {
+    let dir = crate::native::storage::home().join("widget-session");
+    let file = dir.join("settings.json");
+    std::fs::create_dir_all(&dir).unwrap();
+    let make = |w, h| {
+        let mut cfg = Config::load(&file);
+        cfg.all.insert("blur".into(), false.into());
+        Hand {
+            l: Launcher::new(w, h, 1.0, cfg, crate::apps::all(false)).unwrap(),
+            t: 1.0,
+        }
+    };
+    let mut a = make(412, 840);
+    let hold = |a: &mut Hand, point: (f32, f32)| {
+        a.l.finger(Touch::Down, 0, point.0, point.1, a.t);
+        a.wait(0.55);
+        a.l.finger(Touch::Up, 0, point.0, point.1, a.t);
+        a.wait(0.4);
+    };
+    let choose = |a: &mut Hand, choice: Do| {
+        let Over::Menu(rows) = &a.l.over else {
+            panic!("menu is missing")
+        };
+        let (r, _) = rows.iter().find(|(_, what)| *what == choice).unwrap();
+        let (x, y) = r.middle();
+        a.press(x + a.l.over_at.x as f32, y + a.l.over_at.y as f32);
+        a.wait(0.5);
+    };
+    let cell = |a: &Hand, column, row| {
+        let (x, y) =
+            a.l.cell(Place {
+                page: a.l.page_now(),
+                column,
+                row,
+            })
+            .middle();
+        (x, y + a.l.d.pages.y as f32)
+    };
+    let wallpaper = (27.0, (a.l.d.status + 30) as f32);
+    hold(&mut a, wallpaper);
+    choose(&mut a, Do::WidgetPicker);
+    choose(&mut a, Do::AddWidget(widgets::Kind::Clock));
+    assert_eq!(a.l.widgets.layout[0].kind, widgets::Kind::Clock);
+    let clock_at = cell(&a, 0, 0);
+    hold(&mut a, clock_at);
+    choose(&mut a, Do::EditWidget(0, widgets::EditKind::Move));
+    let to = cell(&a, 1, 0);
+    a.press(to.0, to.1);
+    assert_eq!(a.l.widgets.layout[0].place.column, 1);
+    hold(&mut a, to);
+    choose(&mut a, Do::EditWidget(0, widgets::EditKind::Resize));
+    let corner = cell(&a, 3, 0);
+    a.press(corner.0, corner.1);
+    assert_eq!(a.l.widgets.layout[0].width, 3);
+
+    hold(&mut a, wallpaper);
+    choose(&mut a, Do::WidgetPicker);
+    choose(&mut a, Do::AddWidget(widgets::Kind::Agenda));
+    assert_eq!(a.l.widgets.layout[1].kind, widgets::Kind::Agenda);
+    let event = crate::native::agenda::Event {
+        id: 1,
+        title: "Dentist".into(),
+        date: crate::native::agenda::now().date() + chrono::TimeDelta::days(1),
+        time: None,
+        minutes: 60,
+        repeat: String::new(),
+        remind: -1,
+    };
+    std::fs::create_dir_all(dir.join("apps")).unwrap();
+    std::fs::write(
+        dir.join("apps/calendar.json"),
+        crate::native::agenda::write(&[event]),
+    )
+    .unwrap();
+    a.l.set_time("10:30", "Thursday", "17 December");
+    let agenda = a.l.widgets.layout[1];
+    let (x, y) = cell(&a, agenda.place.column, agenda.place.row);
+    let (_, r) = a.l.widget_hit(x, y).unwrap();
+    a.press(x, (r.y + 36) as f32);
+    a.wait(0.8);
+    assert_eq!(a.l.front(), Some("@calendar"));
+    assert_eq!(a.l.hosts.all[a.l.host_at().unwrap()].view.title, "Event");
+    let saved = a.l.cfg.all["widgets"].clone();
+    let portrait = a.l.widgets.layout.clone();
+    for action in a.l.actions() {
+        crate::act(&a.l, action, false);
+    }
+    drop(a);
+    let mut a = make(412, 840);
+    assert_eq!(a.l.widgets.layout, portrait);
+
+    a.l.resize(840, 412, 1);
+    a.wait(0.5);
+    assert_eq!(a.l.cfg.all["widgets"], saved);
+    for widget in &a.l.widgets.layout {
+        assert!(widget.place.column + widget.width <= a.l.d.cols as usize);
+        assert!(widget.place.row + widget.height <= a.l.d.rows as usize);
+        assert!(!a.l.placed.iter().any(|(_, p)| widget.covers(*p)));
+    }
+    drop(a);
+    let mut a = make(840, 412);
+    a.l.resize(840, 412, 1);
+    assert_eq!(a.l.cfg.all["widgets"], saved);
+    a.l.resize(412, 840, 0);
+    assert_eq!(a.l.widgets.layout, portrait);
+    std::fs::remove_dir_all(dir).unwrap();
+}

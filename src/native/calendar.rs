@@ -199,11 +199,23 @@ impl Calendar {
 }
 
 impl App for Calendar {
-    fn opened(&mut self, _: &str, cx: &mut Cx) {
+    fn opened(&mut self, what: &str, cx: &mut Cx) {
         let e = agenda::read(&cx.load("calendar").unwrap_or_default());
         self.broken = e.is_none();
         self.events = e.unwrap_or_default();
         self.beat(cx);
+        if let Some(date) = what
+            .split(':')
+            .next()
+            .and_then(|s| s.parse::<NaiveDate>().ok())
+        {
+            self.pick(date);
+            self.draft = what
+                .split_once(':')
+                .and_then(|(_, id)| id.parse::<i64>().ok())
+                .and_then(|id| self.events.iter().find(|e| e.id == id).cloned());
+            cx.out.push(Out::Top);
+        }
     }
     fn view(&mut self, cx: &Cx) -> View {
         if let Some(e) = &self.draft {
