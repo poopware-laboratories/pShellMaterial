@@ -21,7 +21,7 @@ impl std::fmt::Debug for Media {
 pub(super) struct Pop {
     pub(super) until: f64,
     pub(super) note: u32,
-    from: Option<(f32, f32)>,
+    pub(super) from: Option<(f32, f32)>,
     /// Something that goes on, its symbol, and the app for it.
     pub(super) doing: Option<(&'static str, String, &'static str)>,
     /// Where that is in the status bar.
@@ -41,20 +41,20 @@ impl Launcher {
 
     /// A new notification: it makes a sound and pops up, if it may.
     pub(super) fn announce(&mut self, n: &Note) {
+        let screenshot = n.id == super::shade::SCREENSHOT_NOTE;
         let quiet = self.cfg.on("dnd") && !n.urgent;
         if !quiet {
             self.sound(match n.from.as_str() {
                 "clock" => "alarm-clock-elapsed",
                 "messages" => "message-new-sms",
+                "screenshot" => "camera-shutter",
                 _ => "message-new-instant",
             });
         }
         let own = self
             .front()
             .is_some_and(|f| f.trim_start_matches('@') == n.from);
-        if quiet
-            || own
-            || !self.cfg.on("headsUp")
+        if (!screenshot && (quiet || own || !self.cfg.on("headsUp")))
             || self.lock.on
             || self.lock.dark
             || self.shade.open.x > 0.0

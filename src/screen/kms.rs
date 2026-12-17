@@ -4,6 +4,7 @@
 
 use crate::draw::surface::{Rect, Surface};
 use crate::launcher::{Action, Change, Id, LAYERS, Launcher, Put, Touch, Typing};
+use crate::screen::screenshot;
 use crate::screen::touch::{self, Event};
 use crate::screen::turn::{self, Spin, Turn};
 use crate::screen::wl::{News, Server};
@@ -830,15 +831,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     if !o.open_settings || !l.open_settings() {
         device.change(Change::Refresh);
     }
-    if !o.greeter
-        && !o.open_settings
-        && !desktop
-        && !l.cfg.on("setupDone")
-        && matches!(
-            std::env::var("PSHELLMATERIAL_SKIP_SETUP").as_deref(),
-            Err(_) | Ok("" | "0")
-        )
-    {
+    if !o.greeter && !o.open_settings && !desktop && !l.cfg.on("setupDone") && !o.skip_setup {
         l.show("setup", "");
     }
     // Nobody is logged in yet at the login screen, so nothing opens there.
@@ -870,17 +863,27 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
     // For the demo: the number of the screen's refresh at every frame while something moved.
     let (mut seen, mut steps, mut moving): (Option<u32>, Vec<u32>, bool) = (None, vec![], false);
     let mut work = vec![];
-    // SIGUSR1 saves what is on the screen.
+    type Shot = std::thread::JoinHandle<io::Result<std::path::PathBuf>>;
+    let (mut take_shot, mut debug_shot) = (false, false);
+    let mut saving: Option<(bool, Shot)> = None;
+    // SIGUSR1 keeps the developer preview path in the session runtime folder.
     // SAFETY: the handler only sets a flag.
     unsafe { libc::signal(libc::SIGUSR1, shot as *const () as libc::sighandler_t) };
     loop {
         let t = now();
-        if SHOT.swap(false, std::sync::atomic::Ordering::Relaxed) {
-            let mut s = Surface::new(l.w, l.h);
-            l.compose(&mut s);
-            let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or("/tmp".into());
-            if let Err(e) = s.save(&format!("{dir}/pshell.png")) {
-                eprintln!("screenshot: {e}");
+        debug_shot |= SHOT.swap(false, std::sync::atomic::Ordering::Relaxed);
+        if saving.as_ref().is_some_and(|(_, work)| work.is_finished()) {
+            let (debug, work) = saving.take().unwrap();
+            let result = work
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("screenshot worker stopped")));
+            if debug {
+                if let Err(e) = result {
+                    eprintln!("screenshot: {e}");
+                }
+            } else {
+                l.screenshot_finished(result);
+                dirty = true;
             }
         }
         if t >= minute {
@@ -1089,6 +1092,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
                 (Action::Leave(crate::launcher::Leave::Out), _) => return Ok(()),
                 (Action::Leave(w), _) => crate::services::system::leave(w),
                 (Action::Phone(o), _) => drop(device.phone.send(o)),
+                (Action::Screenshot, _) => take_shot = true,
                 (Action::NoteOpen(n), _) => device.note(n, true),
                 (Action::NoteGone(n), _) => device.note(n, false),
                 (a @ Action::Save(_), _) => {
@@ -1168,6 +1172,10 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             }
             s.flush();
         }
+        if !l.can_screenshot() {
+            take_shot = false;
+            debug_shot = false;
+        }
         // In the dark there is nothing to draw for, only the clock goes on.
         if l.is_dark() && !waiting {
             l.tick(t, 1.0 / 60.0);
@@ -1178,6 +1186,25 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             let moved = (t - last).min(0.1) as f32;
             moving = l.tick(t, if was { moved } else { 1.0 / 60.0 });
             last = t;
+            if saving.is_none() && spin.is_none() && (take_shot || debug_shot) {
+                let debug = !take_shot;
+                if debug {
+                    debug_shot = false;
+                } else {
+                    take_shot = false;
+                }
+                if l.can_screenshot() {
+                    let image = screenshot::frame(&mut l);
+                    match std::thread::Builder::new()
+                        .name(crate::native::WORK.into())
+                        .spawn(move || screenshot::save(&image, debug))
+                    {
+                        Ok(work) => saving = Some((debug, work)),
+                        Err(e) if debug => eprintln!("screenshot: {e}"),
+                        Err(e) => l.screenshot_finished(Err(e)),
+                    }
+                }
+            }
             if let Some(s) = &mut spin {
                 s.step(
                     if was { moved } else { 1.0 / 60.0 },
@@ -1242,7 +1269,7 @@ pub fn run(o: &Options, cfg: Config, apps: Vec<App>) -> Result<(), String> {
             100.0
         } else if moving {
             4.0
-        } else if apps.as_ref().is_some_and(|a| a.s.waiting()) {
+        } else if saving.is_some() || apps.as_ref().is_some_and(|a| a.s.waiting()) {
             16.0
         } else {
             ((minute.min(next) - now()) * 1000.0).clamp(1.0, 1000.0 * l.clock_wait())

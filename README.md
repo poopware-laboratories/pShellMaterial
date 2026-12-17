@@ -68,7 +68,11 @@ hardware where it can, blurs only where memory allows, and leaves out what isn't
 | Hold an icon or the wallpaper | Home settings, widgets and icon actions |
 | Hold an icon on home, then move | Move it; drop it on another for a folder |
 | Press the power button | Screen off |
-| Hold the power button | Lock, sleep, switch user, restart, power off |
+| Hold the power button | Screenshot, lock, sleep, switch user, restart, power off |
+| Press Print Screen | Take a screenshot |
+
+Screenshots go to **Pictures/Screenshots** (using your configured Pictures folder). Tap the saved
+notification to open that image in Gallery. Capture is available in an unlocked session after leaving setup.
 
 ### Home widgets
 
@@ -91,7 +95,8 @@ rotate back.
 - **Keyboard:** QWERTY, QWERTZ or AZERTY; hold a key for accents and numbers; an emoji page.
 - **Terminal:** install a newer Poopterm for yourself, and undo it.
 - `PSHELLMATERIAL_SCALE=2` in `/etc/environment` overrides the automatic size;
-  `PSHELLMATERIAL_SKIP_SETUP=1` skips the first-start setup on ready-made images.
+  `--skip-setup` or `PSHELLMATERIAL_SKIP_SETUP=1` skips first-start setup for the session.
+  You can also skip from the Welcome screen or run setup again from **Settings > About this device**.
 
 ### What it uses
 

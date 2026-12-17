@@ -59,6 +59,16 @@ the shell.
 - `packaging/build.sh armhf` relies on Rust's plain ARMv7 target. Flags that name the processor produce
   instructions a Tegra 2 doesn't have.
 
+## Screenshots
+
+The power menu and Print Screen capture the compositor's current scene in its logical orientation.
+They use the same layers as scanout, including Wayland app buffers. Only a capture needs to compose
+the layers on the CPU when scanout normally uses hardware planes. A background worker encodes and
+saves the PNG. Completed images are available through Gallery, including from the capture notification.
+
+For development, `SIGUSR1` writes the latest capture to `$XDG_RUNTIME_DIR/pshell.png`
+in an unlocked session outside setup.
+
 ## Pictures
 
     pshell --size 1440x3040 --app-picture files out.png --hand "tap 300,900; wait 1"

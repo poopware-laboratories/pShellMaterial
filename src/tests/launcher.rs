@@ -1432,14 +1432,93 @@ fn the_first_setup_ends() {
         a.l.show("setup", "");
         a.wait(1.0);
         let next = (w as f32 - 50.0, h as f32 - a.l.nav() as f32 - 36.0);
-        // Five steps: there is no Wi-Fi here to ask about.
-        for _ in 0..5 {
+        // Six steps: there is no Wi-Fi here to ask about.
+        for _ in 0..6 {
             assert_eq!(a.l.front(), Some("@setup"));
             a.press(next.0, next.1);
             a.wait(1.0);
         }
         assert!(a.l.front().is_none() && a.l.cfg.on("setupDone"), "{w}x{h}");
     }
+}
+
+#[test]
+fn first_setup_can_be_skipped_and_run_again() {
+    let mut a = launcher(360, 640, 0, &[("setupDone", false.into())]);
+    a.l.show("setup", "");
+    a.wait(1.0);
+    a.press(55.0, (a.l.h - a.l.nav() - 36) as f32);
+    a.wait(1.0);
+    assert!(a.l.front().is_none() && a.l.cfg.on("setupDone"));
+    assert!(a.l.actions().contains(&Action::Save(vec!["setupDone"])));
+    a.l.show("setup", "");
+    a.wait(0.8);
+    assert_eq!(a.l.front(), Some("@setup"));
+    assert!(!a.l.can_screenshot());
+}
+
+#[test]
+fn the_drawer_searches_with_a_physical_keyboard() {
+    let mut a = launcher(412, 840, 0, &[]);
+    a.swipe((200.0, 610.0), (200.0, 120.0));
+    a.wait(1.0);
+    assert!(a.l.opened());
+    assert_eq!(a.l.keys.to, Typing::Nobody);
+    for key in [46, 30, 38] {
+        a.l.hard_key(key, 1);
+        a.l.hard_key(key, 0);
+    }
+    assert_eq!(a.l.query, "cal");
+    assert_eq!(a.l.keys.to, Typing::Nobody);
+    a.l.hard_key(1, 1);
+    assert!(a.l.opened() && a.l.query.is_empty());
+    for key in [50, 22, 31, 28] {
+        a.l.hard_key(key, 1);
+    }
+    assert_eq!(a.launched(), ["music"]);
+}
+
+#[test]
+fn screenshot_shortcuts_respect_the_lock_and_open_gallery() {
+    let mut a = launcher(412, 840, 0, &[]);
+    for state in [1, 2, 0] {
+        a.l.hard_key(99, state);
+    }
+    assert_eq!(a.l.actions(), [Action::Screenshot]);
+
+    a.l.power_button(true, a.t);
+    a.wait(1.5);
+    let choice =
+        a.l.lock
+            .choices
+            .iter()
+            .find(|(_, what)| *what == super::locker::MenuChoice::Screenshot)
+            .unwrap()
+            .0;
+    let (x, y) = choice.middle();
+    a.l.finger(Touch::Up, 0, x, y, a.t);
+    assert!(!a.l.lock.menu && a.l.actions().contains(&Action::Screenshot));
+    let mut original = Surface::new(a.l.w, a.l.h);
+    a.l.compose(&mut original);
+    let shot = crate::screen::screenshot::frame(&mut a.l);
+    assert!(shot.px == original.px);
+
+    a.l.screenshot_finished(Ok("/test/Screenshot.png".into()));
+    a.wait(0.2);
+    assert!(a.l.scene().iter().any(|p| p.id == Id::Level));
+    a.l.open_note(super::shade::SCREENSHOT_NOTE);
+    a.wait(1.0);
+    assert_eq!(a.l.front(), Some("@gallery"));
+
+    a.l.set_screen(false);
+    a.l.actions();
+    a.l.hard_key(210, 1);
+    assert!(a.l.is_dark() && a.l.actions().is_empty());
+    a.l.lock_now();
+    a.l.set_screen(true);
+    a.l.actions();
+    a.l.hard_key(99, 1);
+    assert!(a.l.actions().is_empty());
 }
 
 #[test]
@@ -1750,8 +1829,17 @@ fn tablet_settings_show_the_list_beside_the_page() {
     a.wait(1.);
     let h = &a.l.hosts.all[at];
     assert!(h.side_y > flung, "{} {flung}", h.side_y);
-    // The last row, About, where it is now.
-    let r = h.side_hits.last().unwrap().r;
+    // Test scene motion on a static page. About refreshes when its device probes return.
+    let n = crate::launcher::settings::PAGES
+        .iter()
+        .position(|p| p.0 == "Gestures")
+        .unwrap();
+    let r = h
+        .side_hits
+        .iter()
+        .find(|hit| matches!(hit.what, pshell_kit::pen::What::Tap((_, i)) if i == n as i64))
+        .unwrap()
+        .r;
     let y = (r.y + v.y) as f32 - h.side_y + r.h as f32 / 2.0;
     a.press(x, y);
     // The new page slides in from the right, and only moves to get there.
@@ -1764,7 +1852,7 @@ fn tablet_settings_show_the_list_beside_the_page() {
     let h = &a.l.hosts.all[at];
     assert_eq!(h.view.title, "Settings");
     assert!(
-        matches!(&h.view.body[0], crate::native::Item::Text { text, .. } if text == "About this device"),
+        matches!(&h.view.body[0], crate::native::Item::Text { text, .. } if text == "Gestures"),
         "the page beside it changed"
     );
     assert!(!h.view.back, "the list is there instead of a way back");

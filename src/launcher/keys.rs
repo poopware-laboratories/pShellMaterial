@@ -660,15 +660,18 @@ impl Launcher {
                 }
             }
             (Typing::Search, Key::Enter) => {
-                if let Some(&i) = self.listed.first().filter(|_| !self.query.is_empty()) {
-                    let id = self.apps[i].id.clone();
-                    let r = self.slot(0);
-                    self.launch_from(&id, r);
-                } else {
-                    self.hide_keys(false);
-                }
+                self.launch_first_result();
             }
             _ => {}
+        }
+    }
+
+    fn launch_first_result(&mut self) {
+        if let Some(&i) = self.listed.first().filter(|_| !self.query.is_empty()) {
+            let id = self.apps[i].id.clone();
+            self.launch_from(&id, self.slot(0));
+        } else {
+            self.hide_keys(false);
         }
     }
 
@@ -683,6 +686,13 @@ impl Launcher {
     }
     /// A key of a real keyboard, which is taken for an American one.
     pub fn hard_key(&mut self, code: u16, v: i32) {
+        // Linux sends either KEY_SYSRQ or KEY_PRINT for Print Screen.
+        if matches!(code, 99 | 210) {
+            if v == 1 {
+                self.request_screenshot();
+            }
+            return;
+        }
         const ESC: u16 = 1;
         const META: u16 = 125;
         let down = v > 0;
@@ -734,6 +744,27 @@ impl Launcher {
                 },
             };
             return self.lock_hard(k);
+        }
+        if self.opened()
+            && self.window.is_none()
+            && !self.recents.on
+            && self.shade.open.x == 0.0
+            && matches!(self.over, Over::None)
+            && (self.keys.to == Typing::Search || self.keys.to == Typing::Nobody)
+        {
+            match (code, self.written(code)) {
+                (ESC, _) if !self.query.is_empty() => return self.clear_query(),
+                (14, _) if !self.query.is_empty() => {
+                    self.query.pop();
+                    return self.search();
+                }
+                (28 | 96, _) if !self.query.is_empty() => return self.launch_first_result(),
+                (_, Some(c)) if !c.is_control() => {
+                    self.query.push(c);
+                    return self.search();
+                }
+                _ => {}
+            }
         }
         match (code, self.keys.to) {
             (ESC, _) if self.shade.open.to > 0.0 => self.shade.open.go(0.0, 0.0),
@@ -856,6 +887,7 @@ impl Launcher {
     /// Which apps the list shows for what was typed: names that start with it first, then words that do, then any part.
     pub(super) fn search(&mut self) {
         let q = self.query.trim().to_lowercase();
+        let words: Vec<_> = q.split_whitespace().collect();
         let mut found: Vec<(u8, usize)> = self
             .apps
             .iter()
@@ -868,6 +900,13 @@ impl Launcher {
                     1
                 } else if n.contains(&q) {
                     2
+                } else if words
+                    .iter()
+                    .all(|q| n.split_whitespace().any(|w| w.starts_with(q)))
+                {
+                    3
+                } else if words.iter().all(|q| a.id.to_lowercase().contains(q)) {
+                    4
                 } else {
                     return None;
                 };

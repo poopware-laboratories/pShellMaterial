@@ -35,7 +35,7 @@ const BUNDLED: [(&str, &str, &str, u32); 11] = [
 ];
 
 /// The first match wins, so the most specific come first.
-const GLYPHS: [(&str, &str); 16] = [
+const GLYPHS: &[(&str, &str)] = &[
     ("Telephony", "call"),
     ("InstantMessaging", "chat"),
     ("Chat", "chat"),
@@ -47,10 +47,16 @@ const GLYPHS: [(&str, &str); 16] = [
     ("Clock", "schedule"),
     ("TextEditor", "notes"),
     ("Settings", "settings"),
-    ("Photography", "image"),
+    ("Video", "movie"),
+    ("Photography", "photo_camera"),
+    ("Calendar", "event"),
+    ("Office", "draft"),
+    ("Development", "terminal"),
+    ("Accessibility", "person"),
     ("Graphics", "image"),
     ("Audio", "music_note"),
     ("Music", "music_note"),
+    ("AudioVideo", "video_library"),
     ("Network", "language"),
 ];
 

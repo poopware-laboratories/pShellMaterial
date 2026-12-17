@@ -79,7 +79,7 @@ pub(super) struct Desk {
     /// Each window's frame, drawn once: what it was drawn for, and the picture.
     chrome: std::collections::HashMap<u32, (String, Surface)>,
     /// Everything is drawn again at the next chance.
-    all: bool,
+    pub(super) all: bool,
 }
 
 impl Launcher {
@@ -101,7 +101,7 @@ impl Launcher {
     }
     /// One of the shell's own apps is open over the desktop. They are not windows yet: the mouse acts as a finger.
     pub fn desk_native(&self) -> bool {
-        self.desk.on && self.window.is_some()
+        self.desk.on && (self.window.is_some() || self.lock.menu || self.locked())
     }
     pub fn desk_cursor(&self) -> (f32, f32) {
         self.desk.cursor
@@ -351,6 +351,16 @@ impl Launcher {
 
     pub fn desk_button(&mut self, code: u32, down: bool) -> Vec<Mouse> {
         let (x, y) = self.desk.cursor;
+        if code == LEFT
+            && (if down {
+                self.popped().is_some_and(|r| r.has(x, y))
+            } else {
+                self.pop.from.is_some()
+            })
+        {
+            self.pop_touch(if down { Touch::Down } else { Touch::Up }, x, y);
+            return vec![];
+        }
         let p = self.desk_part(x, y);
         let mut out = vec![];
         if !down {
@@ -828,6 +838,20 @@ mod tests {
         l.set_desktop(true);
         l.desk_windows(vec![win(1, 100, 100, false), win(2, 300, 200, true)]);
         l
+    }
+
+    #[test]
+    fn desktop_repaints_after_rotation_without_window_damage() {
+        let mut l = desk();
+        let mut draw = |_: &mut Surface, _: Rect, _: u32| {};
+        assert!(l.desk_paint(&[], &mut draw).is_some());
+        assert!(l.desk_paint(&[], &mut draw).is_none());
+        l.resize(800, 1280, 1);
+        assert_eq!(
+            l.desk_paint(&[], &mut draw),
+            Some(Rect::new(0, 0, 800, 1280))
+        );
+        assert!(l.desk_paint(&[], &mut draw).is_none());
     }
 
     #[test]

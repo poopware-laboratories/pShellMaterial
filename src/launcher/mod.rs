@@ -136,6 +136,7 @@ pub enum Action {
     Change(Change),
     NoteOpen(u32),
     NoteGone(u32),
+    Screenshot,
 }
 
 /// Who follows a finger until it is lifted.
@@ -487,15 +488,16 @@ impl Launcher {
         self.cancel_widget_edit();
         self.stamp_list();
         self.stamp_host();
-        let app = self
-            .window
-            .is_some()
+        let app = (self.desk.on || self.window.is_some())
             .then(|| self.layers[Id::App as usize].s.clone());
         let (page, opened) = (self.page_now(), self.opened());
         self.hide_keys(true);
         self.close_over();
         (self.grip, self.want_keys, self.stamped) = (Grip::None, false, false);
         (self.w, self.h, self.turn) = (w, h, turn);
+        if self.desk.on {
+            self.desk_step(0.0, 0.0);
+        }
         self.d = Self::dims(w, h, self.k, &self.cfg, turn);
         if !same {
             let wall = self
@@ -521,6 +523,7 @@ impl Launcher {
 
     fn draw_all(&mut self) {
         self.widgets.edit = None;
+        self.desk.all = self.desk.on;
         (self.flat, self.lit) = (None, None);
         self.arrange();
         let last = (self.pages - 1) as f32 * self.w as f32;
@@ -1373,18 +1376,26 @@ impl Launcher {
         self.layers[Id::Behind as usize].touch(Rect::new(0, 0, w, 2 * h));
     }
 
+    fn drawer_search_bar(&self, at: i32) -> Rect {
+        let w = (self.w - 2 * self.d.margin - self.px(12.0)).min(self.px(640.0));
+        Rect::new(
+            (self.w - w) / 2,
+            at + self.d.status + self.px(18.0),
+            w,
+            self.px(48.0),
+        )
+    }
+
     fn draw_head(&mut self, at: i32) {
         let (w, head, r) = (self.w, self.d.head, self.px(28.0) as f32);
         let t = &self.theme;
-        let (back, field, dim, ic) = (
-            0xff00_0000 | t.container,
+        let (field, dim, ic) = (
             0xff00_0000 | t.container_highest,
             0xff00_0000 | t.text_dim,
             t.text_dim,
         );
-        let wide = (w - 2 * self.d.margin - self.px(12.0)).min(self.px(640.0));
         let top = at + self.d.status;
-        let bar = Rect::new((w - wide) / 2, top + self.px(18.0), wide, self.px(48.0));
+        let bar = self.drawer_search_bar(at);
         let g = icons::glyph("search", self.px(22.0), ic);
         let (typing, asked) = (self.keys.to == Typing::Search, !self.query.is_empty());
         let words = if asked {
@@ -1413,7 +1424,6 @@ impl Launcher {
             (bar.x + self.px(52.0)) as f32,
             bar.y as f32 + bar.h as f32 / 2.0 + 5.6 * self.k,
         );
-        let _ = back;
         self.sheet_back(Rect::new(0, at, w, head));
         let s = &mut self.layers[Id::Sheet as usize].s;
         if !self.square {
@@ -1823,7 +1833,12 @@ impl Launcher {
         }
         if self.opened() {
             if y < self.d.head as f32 {
-                return (Hit::Search, Rect::new(0, 0, self.w, self.d.head));
+                let bar = self.drawer_search_bar(0);
+                return if bar.has(x, y) {
+                    (Hit::Search, bar)
+                } else {
+                    (Hit::Nothing, Rect::default())
+                };
             }
             for (i, a) in self.listed.iter().map(|a| &self.apps[*a]).enumerate() {
                 let r = self.slot(i);
@@ -2304,8 +2319,9 @@ impl Launcher {
                 self.want_keys = true;
             }
             (_, Hit::Search) => {
-                let wide = (self.w - 2 * self.d.margin - self.px(12.0)).min(self.px(640.0));
-                if self.down.0 > ((self.w + wide) / 2 - self.px(48.0)) as f32 {
+                let bar = self.drawer_search_bar(0);
+                let clear = Rect::new(bar.x + bar.w - bar.h, bar.y, bar.h, bar.h);
+                if clear.has(self.down.0, self.down.1) {
                     self.clear_query();
                 }
                 self.show_keys(Typing::Search);
@@ -2678,11 +2694,13 @@ impl Launcher {
         }
         if self.desk.on && self.window.is_none() {
             let all = Rect::new(0, 0, w, h);
-            return vec![Put {
+            return std::iter::once(Put {
                 id: Id::App,
                 from: all,
                 to: all,
-            }];
+            })
+            .chain(self.level_put())
+            .collect();
         }
         if self.recents.on {
             return self.recents_scene();
