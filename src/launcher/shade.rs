@@ -68,7 +68,10 @@ enum Hold {
     Away(u32),
 }
 
+pub(super) const SCREENSHOT_NOTE: u32 = u32::MAX - 1;
+
 pub struct Shade {
+    screenshot: Option<std::path::PathBuf>,
     pub open: Spring,
     pub notes: Vec<Note>,
     pub(super) hits: Vec<(Rect, Item)>,
@@ -86,6 +89,7 @@ impl Shade {
         Shade {
             open: Spring::new(0.0, 16.0, 0.002),
             notes: vec![],
+            screenshot: None,
             hits: vec![],
             card: Rect::default(),
             hold: Hold::Nothing,
@@ -529,7 +533,9 @@ impl Launcher {
     /// A new notification, or a new text for one that is there.
     pub fn note(&mut self, n: Note) {
         // Other programs' names are kept, so that Settings can offer to silence them.
-        if !n.app.is_empty() && !matches!(n.from.as_str(), "prefs" | "clock" | "call") {
+        if !n.app.is_empty()
+            && !matches!(n.from.as_str(), "prefs" | "clock" | "call" | "screenshot")
+        {
             let mut known = self.cfg.list("notifiers");
             if !known.contains(&n.app) && known.len() < 100 {
                 known.push(n.app.clone());
@@ -562,7 +568,7 @@ impl Launcher {
             .notes
             .iter()
             .map(|n| n.id)
-            .filter(|i| *i > u32::MAX / 2 && *i < u32::MAX)
+            .filter(|i| *i > u32::MAX / 2 && *i < SCREENSHOT_NOTE)
             .min()
             .unwrap_or(u32::MAX - 1)
             - 1;
@@ -576,7 +582,50 @@ impl Launcher {
             urgent: from == "phone",
         });
     }
+    #[cfg(any(target_os = "linux", test))]
+    pub fn dismiss_screenshot_popup(&mut self) {
+        self.pop_gone(SCREENSHOT_NOTE);
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    pub fn screenshot_finished(&mut self, result: std::io::Result<std::path::PathBuf>) {
+        use std::io::ErrorKind;
+        let (title, body) = match result {
+            Ok(path) => {
+                let body = path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                self.shade.screenshot = Some(path);
+                ("Screenshot saved", body)
+            }
+            Err(e) => {
+                eprintln!("screenshot: {e}");
+                self.shade.screenshot = None;
+                let reason = match e.kind() {
+                    ErrorKind::PermissionDenied => "The Screenshots folder can't be written to.",
+                    ErrorKind::StorageFull => "There is no space left.",
+                    _ => "Check that the Pictures folder is writable.",
+                };
+                ("Couldn't save screenshot", reason.into())
+            }
+        };
+        self.note(Note {
+            id: SCREENSHOT_NOTE,
+            app: "Screenshots".into(),
+            from: "screenshot".into(),
+            title: title.into(),
+            body,
+            opens: self.shade.screenshot.is_some(),
+            urgent: false,
+        });
+    }
+
     pub fn note_gone(&mut self, id: u32) {
+        if id == SCREENSHOT_NOTE {
+            self.shade.screenshot = None;
+        }
         self.pop_gone(id);
         self.shade.notes.retain(|o| o.id != id);
         self.notes_changed();
@@ -827,6 +876,7 @@ impl Launcher {
                 return self.launch_from("settings", Rect::new(at.x + at.w - 40, at.y + 30, 1, 1));
             }
             Item::Clear => {
+                self.shade.screenshot = None;
                 for n in std::mem::take(&mut self.shade.notes) {
                     self.actions.push(Action::NoteGone(n.id));
                 }
@@ -839,33 +889,35 @@ impl Launcher {
     }
 
     pub(super) fn open_note(&mut self, id: u32) {
-        {
-            {
-                let Some(n) = self.shade.notes.iter().find(|n| n.id == id).cloned() else {
-                    return;
-                };
-                self.note_gone(id);
-                if n.opens {
-                    self.actions.push(Action::NoteOpen(id));
-                }
-                self.actions.push(Action::NoteGone(id));
-                let app = self
-                    .apps
-                    .iter()
-                    .find(|a| {
-                        a.id == n.from
-                            || Some(a.id.as_str()) == n.from.strip_prefix("pshellmaterial.")
-                    })
-                    .map(|a| a.id.clone());
-                match app {
-                    Some(a) if self.front() != Some(&a) => {
-                        return self.launch_from(&a, self.shade_at());
-                    }
-                    _ => self.shade.open.go(0.0, 0.0),
-                }
+        let Some(n) = self.shade.notes.iter().find(|n| n.id == id).cloned() else {
+            return;
+        };
+        if id == SCREENSHOT_NOTE {
+            let path = self.shade.screenshot.take();
+            self.note_gone(id);
+            if let Some(path) = path {
+                self.shade.open.go(0.0, 0.0);
+                self.show("gallery", &path.to_string_lossy());
+            }
+            return;
+        }
+        self.note_gone(id);
+        if n.opens {
+            self.actions.push(Action::NoteOpen(id));
+        }
+        self.actions.push(Action::NoteGone(id));
+        let app = self.apps.iter().find(|a| {
+            a.id == n.from || Some(a.id.as_str()) == n.from.strip_prefix("pshellmaterial.")
+        });
+        match app {
+            Some(a) if self.front() != Some(&a.id) => {
+                self.launch_from(&a.id.clone(), self.shade_at());
+            }
+            _ => {
+                self.shade.open.go(0.0, 0.0);
+                self.shade_changed();
             }
         }
-        self.shade_changed();
     }
 
     pub(super) fn shade_put(&self) -> Option<Put> {

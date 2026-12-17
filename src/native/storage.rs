@@ -131,22 +131,39 @@ pub fn xdg(key: &str, usual: &str) -> PathBuf {
         .map_or_else(|| home().join(usual), PathBuf::from)
 }
 
+fn user_dirs() -> String {
+    std::fs::read_to_string(xdg("XDG_CONFIG_HOME", ".config").join("user-dirs.dirs"))
+        .unwrap_or_default()
+}
+
+fn user_dir(text: &str, home: &Path, key: &str) -> Option<PathBuf> {
+    let key = format!("XDG_{key}_DIR=");
+    let value = text.lines().find_map(|l| l.trim().strip_prefix(&key))?;
+    let value = value.trim_matches('"');
+    let path = if value == "$HOME" {
+        home.to_owned()
+    } else if let Some(rest) = value.strip_prefix("$HOME/") {
+        home.join(rest)
+    } else {
+        PathBuf::from(value)
+    };
+    path.is_absolute().then_some(path)
+}
+
+fn pictures_dir_in(text: &str, home: &Path) -> PathBuf {
+    user_dir(text, home, "PICTURES")
+        .filter(|p| p != home)
+        .unwrap_or_else(|| home.join("Pictures"))
+}
+
+#[cfg(target_os = "linux")]
+pub fn pictures_dir() -> PathBuf {
+    pictures_dir_in(&user_dirs(), &home())
+}
+
 /// The usual folders, wherever xdg-user-dirs put them: name, glyph, folder.
 pub fn shelves(home: &Path) -> Vec<(&'static str, &'static str, PathBuf)> {
-    let text = std::fs::read_to_string(xdg("XDG_CONFIG_HOME", ".config").join("user-dirs.dirs"))
-        .unwrap_or_default();
-    let named = |key: &str| {
-        text.lines()
-            .find_map(|l| {
-                Some(
-                    l.trim()
-                        .strip_prefix(&format!("XDG_{key}_DIR="))?
-                        .trim_matches('"')
-                        .replace("$HOME", &home.to_string_lossy()),
-                )
-            })
-            .map(PathBuf::from)
-    };
+    let text = user_dirs();
     [
         ("Downloads", "download", "DOWNLOAD"),
         ("Pictures", "image", "PICTURES"),
@@ -155,7 +172,13 @@ pub fn shelves(home: &Path) -> Vec<(&'static str, &'static str, PathBuf)> {
         ("Videos", "movie", "VIDEOS"),
     ]
     .into_iter()
-    .map(|(name, glyph, key)| (name, glyph, named(key).unwrap_or_else(|| home.join(name))))
+    .map(|(name, glyph, key)| {
+        (
+            name,
+            glyph,
+            user_dir(&text, home, key).unwrap_or_else(|| home.join(name)),
+        )
+    })
     .filter(|(_, _, p)| p != home && p.is_dir())
     .collect()
 }
@@ -436,7 +459,11 @@ pub fn pictures(home: &Path) -> Vec<Entry> {
         .into_iter()
         .filter(|s| matches!(s.0, "Downloads" | "Pictures"))
         .map(|s| s.2)
-        .chain([home.join("DCIM"), home.join("Download")])
+        .chain([
+            home.join("DCIM"),
+            home.join("Download"),
+            pictures_dir_in(&user_dirs(), home).join("Screenshots"),
+        ])
         .chain(cards(&user))
         .collect();
     let (mut seen, mut out) = (std::collections::HashSet::new(), vec![]);

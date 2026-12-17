@@ -21,6 +21,10 @@ Copyright: The LineageOS Project
 License: Apache-2.0
 Comment: From LineageOS's apps, converted from Android's vector format. Built into the program.
 
+Files: data/icons/music.svg data/icons/flick.svg
+Copyright: pShellMaterial contributors
+License: AGPL-3.0-or-later
+
 Files: data/icons/notes.svg
 Copyright: Fossify
 License: GPL-3.0-only

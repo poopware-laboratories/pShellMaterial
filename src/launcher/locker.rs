@@ -30,6 +30,12 @@ pub enum Leave {
     Off,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum MenuChoice {
+    Leave(Leave),
+    Screenshot,
+}
+
 /// Seconds from turning the screen off by the button to sleeping.
 const NAP: f64 = 6.0;
 
@@ -75,7 +81,7 @@ pub(super) struct Locker {
     // --- the menu
     pub(super) menu: bool,
     sure: Option<Leave>,
-    pub(super) choices: Vec<(Rect, Leave)>,
+    pub(super) choices: Vec<(Rect, MenuChoice)>,
 }
 
 impl Locker {
@@ -944,6 +950,16 @@ impl Launcher {
         })
     }
 
+    pub fn can_screenshot(&self) -> bool {
+        !self.lock.on && !self.lock.dark && !self.greeting() && self.front() != Some("@setup")
+    }
+
+    pub(super) fn request_screenshot(&mut self) {
+        if self.can_screenshot() && !self.lock.menu {
+            self.actions.push(Action::Screenshot);
+        }
+    }
+
     // --- the menu
 
     /// Over a picture of what is there, which stands still meanwhile: one layer is all it takes.
@@ -978,8 +994,17 @@ impl Launcher {
             (Leave::Restart, "Restart", "restart_alt"),
             (Leave::Off, "Power off", "power_settings_new"),
         ]);
-        let (cw, ch, gap) = (px(120.0), px(76.0), px(14.0));
+        let mut list: Vec<_> = list
+            .into_iter()
+            .map(|(what, name, glyph)| (MenuChoice::Leave(what), name, glyph))
+            .collect();
+        if self.can_screenshot() {
+            list.insert(1, (MenuChoice::Screenshot, "Screenshot", "screenshot"));
+        }
         let rows = list.len().div_ceil(2) as i32;
+        let gap = px(14.0);
+        let cw = px(120.0).min((self.w - gap - px(48.0)) / 2);
+        let ch = px(76.0).min(((self.h - px(54.0)) / rows - px(34.0)).max(px(34.0)));
         let step = ch + px(34.0);
         let (w, h) = (2 * cw + gap + px(48.0), rows * step + px(38.0));
         let card = Rect::new((self.w - w) / 2, (self.h - h) / 2, w, h);
@@ -994,7 +1019,7 @@ impl Launcher {
                 cw,
                 ch,
             );
-            let sure = self.lock.sure == Some(what);
+            let sure = self.lock.sure.map(MenuChoice::Leave) == Some(what);
             let (back, ink) = if sure {
                 (0xba1a1a, 0xffffff)
             } else {
@@ -1040,7 +1065,7 @@ impl Launcher {
             .iter()
             .find(|c| c.0.has(x, y))
             .map(|c| c.1);
-        if let Some(c @ (Leave::Out | Leave::Restart | Leave::Off)) = hit
+        if let Some(MenuChoice::Leave(c @ (Leave::Out | Leave::Restart | Leave::Off))) = hit
             && self.lock.sure != Some(c)
         {
             self.lock.sure = Some(c);
@@ -1049,8 +1074,9 @@ impl Launcher {
         self.lock.menu = false;
         self.layers[Id::Cover as usize].set(Surface::new(1, 1));
         match hit {
-            Some(Leave::Lock) => self.lock_now(),
-            Some(c) => {
+            Some(MenuChoice::Screenshot) => self.request_screenshot(),
+            Some(MenuChoice::Leave(Leave::Lock)) => self.lock_now(),
+            Some(MenuChoice::Leave(c)) => {
                 if c == Leave::Sleep {
                     self.set_screen(false);
                 }

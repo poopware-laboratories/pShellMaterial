@@ -21,6 +21,7 @@ const HELP: &str = "pshell: an Android-style shell for Linux phones and tablets
   --scale N          pixels per dp (automatic on high-density phone displays)
   --picture FILE     draw the home screen into a PNG and stop; more pictures show the app list and a menu
   --open-settings    open Settings at startup
+  --skip-setup       skip first-run setup for this session
   --greeter          be the login screen, started by greetd
   --settings-picture FILE   render and time the native overview offscreen
   --app-picture ID FILE     render settings, calculator or clock
@@ -36,6 +37,7 @@ pub struct Options {
     pub state: PathBuf,
     pub scale: f32,
     pub open_settings: bool,
+    pub skip_setup: bool,
     /// Only the login screen, started by greetd.
     pub greeter: bool,
     pub settings_picture: bool,
@@ -76,6 +78,8 @@ fn options() -> Result<Options, String> {
         what: String::new(),
         hand: String::new(),
         open_settings: false,
+        skip_setup: std::env::var_os("PSHELLMATERIAL_SKIP_SETUP")
+            .is_some_and(|value| !value.is_empty() && value != "0"),
         greeter: false,
         size: (1280, 800),
         seconds: None,
@@ -96,6 +100,7 @@ fn options() -> Result<Options, String> {
                     .ok_or("--scale must be between 0.5 and 6")?
             }
             "--open-settings" => o.open_settings = true,
+            "--skip-setup" => o.skip_setup = true,
             "--greeter" => o.greeter = true,
             "--open" => o.what = v()?,
             "--hand" => o.hand = v()?,

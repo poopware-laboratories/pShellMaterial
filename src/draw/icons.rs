@@ -15,12 +15,25 @@ const OWN: &[(&str, &str)] = own!(
     "calendar",
     "clock",
     "files",
+    "flick",
     "gallery",
     "messages",
+    "music",
     "notes",
     "phone",
     "settings"
 );
+
+/// Shell controls specific to pShellMaterial live beside its app icons.
+pub fn glyph(name: &str, px: i32, rgb: u32) -> Surface {
+    if name == "screenshot" {
+        let art = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#{rgb:06x}" d="M7 3H5a2 2 0 0 0-2 2v2h2V5h2zm10 0v2h2v2h2V5a2 2 0 0 0-2-2zM3 17v2a2 2 0 0 0 2 2h2v-2H5v-2zm16 0v2h-2v2h2a2 2 0 0 0 2-2v-2zM9 7h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm0 2v6h6V9z"/></svg>"##
+        );
+        return svg(art.as_bytes(), px).unwrap_or_else(|| Surface::new(px, px));
+    }
+    pshell_kit::draw::icons::glyph(name, px, rgb)
+}
 
 /// The project's logo for a kind of device: phone, tablet, laptop or desktop.
 pub fn logo(form: &str, px: i32) -> Surface {
@@ -207,5 +220,9 @@ mod tests {
         for (n, t) in OWN {
             assert!(svg(t.as_bytes(), 48).is_some(), "{n}");
         }
+        assert_ne!(
+            glyph("screenshot", 24, 0xffffff).px,
+            glyph("apps", 24, 0xffffff).px
+        );
     }
 }

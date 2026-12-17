@@ -5,13 +5,22 @@ use super::*;
 
 const NEXT: u16 = 100;
 const BACK: u16 = 101;
+const SKIP: u16 = 102;
+const LANGUAGE: usize = 1;
+const WIFI: usize = 2;
 /// The page of Settings it shows, its symbol, title, and what it is about.
-const STEPS: [(&str, &str, &str, &str); 6] = [
+const STEPS: [(&str, &str, &str, &str); 7] = [
     (
         "",
         "logo",
         "Welcome",
         "Let's set up your device. It takes about a minute.",
+    ),
+    (
+        "Language",
+        "language",
+        "App language",
+        "Choose the language apps use when they start.",
     ),
     (
         "Network",
@@ -40,7 +49,7 @@ const STEPS: [(&str, &str, &str, &str); 6] = [
     ("", "check", "You're all set", "A few things worth knowing:"),
 ];
 /// On the last step.
-const TIPS: [(&str, &str, &str); 4] = [
+const TIPS: [(&str, &str, &str); 5] = [
     ("apps", "All your apps", "Swipe up on the home screen"),
     (
         "home",
@@ -48,6 +57,11 @@ const TIPS: [(&str, &str, &str); 4] = [
         "Swipe up from the bottom edge. Swipe up and stop to see open apps.",
     ),
     ("tune", "Quick settings", "Pull down from the top edge"),
+    (
+        "photo_camera",
+        "Take a screenshot",
+        "Hold the power button and choose Screenshot.",
+    ),
     (
         "settings",
         "Change your mind",
@@ -58,9 +72,15 @@ const TIPS: [(&str, &str, &str); 4] = [
 #[derive(Default)]
 pub struct Setup {
     step: usize,
+    skipped_wifi: bool,
     page: prefs::Prefs,
 }
 impl Setup {
+    fn finish(cx: &mut Cx) {
+        cx.set("setupDone", true);
+        cx.close();
+    }
+
     fn go(&mut self, to: usize, cx: &mut Cx) {
         self.step = to;
         cx.focus(None);
@@ -121,6 +141,8 @@ impl App for Setup {
         let mut foot = vec![];
         if self.step > 0 {
             foot.push(("Back".into(), Look::Quiet, (BACK, 0)));
+        } else {
+            foot.push(("Skip setup".into(), Look::Quiet, (SKIP, 0)));
         }
         let next = if self.step == 0 {
             "Start"
@@ -143,14 +165,15 @@ impl App for Setup {
     }
     fn tap(&mut self, m: Msg, cx: &mut Cx) {
         match m.0 {
-            NEXT if self.step + 1 == STEPS.len() => {
-                cx.set("setupDone", true);
-                cx.close();
-            }
+            SKIP if self.step == 0 => Self::finish(cx),
+            NEXT if self.step + 1 == STEPS.len() => Self::finish(cx),
             NEXT => {
                 // Nothing to connect with: no question about it.
-                let skip = self.step == 0 && cx.sys.wifi.is_none();
-                self.go(self.step + 1 + skip as usize, cx);
+                if self.step == LANGUAGE {
+                    self.skipped_wifi = cx.sys.wifi.is_none();
+                }
+                let skip = self.step == LANGUAGE && self.skipped_wifi;
+                self.go(self.step + 1 + usize::from(skip), cx);
             }
             BACK => {
                 self.back(cx);
@@ -162,7 +185,7 @@ impl App for Setup {
         if self.page.asking() {
             return self.page.back(cx);
         }
-        let skip = self.step == 2 && cx.sys.wifi.is_none();
+        let skip = self.step == WIFI + 1 && self.skipped_wifi;
         self.go(self.step.saturating_sub(1 + skip as usize), cx);
         true
     }
